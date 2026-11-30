@@ -582,7 +582,8 @@ private slots:
     {
         QTest::addColumn<int>("font");
         QTest::addColumn<int>("height");
-        for (const int font : { 9, 12, 14, 16 }) {
+        // La de 28 no cabe de alto en la ventana baja, pero tampoco debe cortarse de ancho.
+        for (const int font : { 9, 12, 14, 16, 28 }) {
             for (const int height : { 640, 760 })
                 QTest::addRow("letra %d, alto %d", font, height) << font << height;
         }
@@ -607,9 +608,15 @@ private slots:
             area = qobject_cast<QScrollArea *>(p);
         QVERIFY(area);
         const QRect place(box->mapTo(area->viewport(), QPoint(0, 0)), box->size());
-        const bool visible = area->viewport()->rect().contains(place);
+        const QRect view = area->viewport()->rect();
+        const bool visible = view.left() <= place.left() && place.right() <= view.right()
+            && (font > 16 || place.bottom() <= view.bottom());
         f.settings->setFontSize(0);
-        QVERIFY2(visible, qPrintable(QStringLiteral("acaba en %1 de %2").arg(place.bottom()).arg(area->viewport()->height())));
+        QVERIFY2(visible, qPrintable(QStringLiteral("de ancho acaba en %1 de %2; de alto, en %3 de %4")
+                                .arg(place.right())
+                                .arg(view.right())
+                                .arg(place.bottom())
+                                .arg(view.bottom())));
     }
 
     // También está en el menú Ver, y los dos dicen lo mismo.

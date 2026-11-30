@@ -110,6 +110,12 @@ MainWindow::MainWindow(
     }
     applyFont();
     retranslate();
+    // Los paneles de los lados, según la letra (ya aplicada): si no, los nombres de las carpetas
+    // se cortan. La próxima vez, como los deje quien lo usa.
+    if (settings_.splitter().isEmpty()) {
+        const int unit = QFontMetrics(QApplication::font()).averageCharWidth();
+        splitter_->setSizes({ std::max(230, unit * 34), 700, std::max(290, unit * 40) });
+    }
 }
 
 QWidget *MainWindow::buildWelcome()
@@ -221,20 +227,18 @@ QWidget *MainWindow::buildLibrary()
 
     splitter_ = new QSplitter(Qt::Horizontal, page);
     // Con la letra grande o en una pantalla baja no cabe todo: se puede bajar.
-    auto *filterArea = new QScrollArea(page);
-    filterArea->setWidgetResizable(true);
-    filterArea->setFrameShape(QFrame::NoFrame);
-    filterArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    filterArea->setWidget(filters_);
-    splitter_->addWidget(filterArea);
+    filterArea_ = new QScrollArea(page);
+    filterArea_->setWidgetResizable(true);
+    filterArea_->setFrameShape(QFrame::NoFrame);
+    filterArea_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    filterArea_->setWidget(filters_);
+    filters_->installEventFilter(this);
+    splitter_->addWidget(filterArea_);
     splitter_->addWidget(views_);
     splitter_->addWidget(panel_);
     splitter_->setStretchFactor(0, 0);
     splitter_->setStretchFactor(1, 1);
     splitter_->setStretchFactor(2, 0);
-    // Los paneles de los lados crecen con la letra: si no, los nombres de las carpetas se cortan.
-    const int unit = QFontMetrics(QApplication::font()).averageCharWidth();
-    splitter_->setSizes({ std::max(230, unit * 34), 700, std::max(290, unit * 40) });
     splitter_->setCollapsible(1, false);
 
     auto *layout = new QVBoxLayout(page);
@@ -1027,6 +1031,11 @@ void MainWindow::openCurrent()
 
 bool MainWindow::eventFilter(QObject *object, QEvent *event)
 {
+    // El panel no se puede estrechar más que su contenido, que cambia con la letra y el idioma: no
+    // hay barra horizontal, y lo que no cupiera quedaría cortado.
+    if (object == filters_ && event->type() == QEvent::LayoutRequest)
+        filterArea_->setMinimumWidth(
+            filters_->minimumSizeHint().width() + filterArea_->verticalScrollBar()->sizeHint().width());
     if (event->type() == QEvent::Resize && object == list_->viewport())
         QTimer::singleShot(0, this, &MainWindow::fitGrid);
     if (event->type() == QEvent::KeyPress) {
