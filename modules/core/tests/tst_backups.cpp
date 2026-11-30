@@ -11,6 +11,8 @@
 #include <QTest>
 #include <QTimeZone>
 
+#include <zlib.h>
+
 using namespace libros;
 
 namespace {
@@ -54,6 +56,22 @@ QByteArray contents(const QString &path)
 {
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+QByteArray gzip(const QByteArray &data)
+{
+    z_stream s {};
+    deflateInit2(&s, 1, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY);
+    QByteArray out(qsizetype(deflateBound(&s, uLong(data.size()))) + 64, '\0');
+    QByteArray in = data;
+    s.next_in = reinterpret_cast<Bytef *>(in.data());
+    s.avail_in = uInt(in.size());
+    s.next_out = reinterpret_cast<Bytef *>(out.data());
+    s.avail_out = uInt(out.size());
+    deflate(&s, Z_FINISH);
+    out.resize(qsizetype(s.total_out));
+    deflateEnd(&s);
+    return out;
 }
 
 } // namespace
@@ -142,6 +160,35 @@ private slots:
         QVERIFY(!QFile::exists(f.path + QStringLiteral(".antes-de-recuperar")));
         QVERIFY(!QFile::exists(f.path + QStringLiteral(".recuperado.parcial")));
         QVERIFY(!attempt(good));
+    }
+
+    // Bien comprimida, pero lo de dentro no es un catálogo, o está estropeado.
+    void whatIsInsideIsChecked()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        const QString backup = f.backups.make(*f.store, at(0));
+        f.close();
+        const QByteArray before = contents(f.path);
+        const auto attempt = [&](const QByteArray &inside) {
+            QFile file(backup);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                return false;
+            file.write(gzip(inside));
+            file.close();
+            return fails([&] { f.backups.restore(backup); });
+        };
+        QVERIFY(attempt("hola"));
+        QVERIFY(attempt(QByteArray()));
+        QByteArray damaged = before;
+        for (qsizetype i = 4096; i < damaged.size(); ++i)
+            damaged[i] = char(damaged[i] ^ 0x5A);
+        QVERIFY(attempt(damaged));
+        QByteArray foreign = before;
+        foreign[68] = 'X'; // la marca que dice que es un catálogo de Libros
+        QVERIFY(attempt(foreign));
+        QCOMPARE(contents(f.path), before);
+        QVERIFY(!attempt(before));
     }
 
     void anOpenCatalogIsNotReplaced()
