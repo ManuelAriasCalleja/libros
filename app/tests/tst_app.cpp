@@ -1116,6 +1116,27 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
     }
 
+    // Al cerrar, el catálogo queda en un solo fichero: lo último no se queda en el diario.
+    void closingLeavesASingleFile()
+    {
+        Fixture f;
+        int left = 0;
+        for (int i = 0; i < 40; ++i) {
+            f.library = std::make_unique<Library>(f.path(QStringLiteral("datos/c.sqlite")), f.readers);
+            QSignalSpy ready(f.library.get(), &Library::searchDone);
+            f.library->open();
+            f.library->saveSearch(QStringLiteral("b%1").arg(i), QStringLiteral("x"));
+            f.library->scanAll();
+            f.library->loadFacets();
+            f.library->search({});
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 15000);
+            QTest::qWait(10);
+            f.library.reset();
+            left += QFile::exists(f.path(QStringLiteral("datos/c.sqlite-wal"))) ? 1 : 0;
+        }
+        QCOMPARE(left, 0);
+    }
+
     // El ciclo entero, como lo hace el programa: se estropea el catálogo, se ofrece la copia, se
     // recupera y la ventana vuelve a abrirse con los libros.
     void theWholeRecovery()

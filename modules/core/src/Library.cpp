@@ -59,10 +59,12 @@ Library::~Library()
 {
     closing_ = true;
     *cancel_ = true;
-    for (QThread &t : threads_)
+    // De uno en uno: SQLite recoge el diario al cerrar la última conexión, y si dos se cierran a la
+    // vez, ninguna es la última.
+    for (QThread &t : threads_) {
         t.quit();
-    for (QThread &t : threads_)
         t.wait();
+    }
 }
 
 void Library::post(Worker *worker, Task task)
