@@ -3,8 +3,10 @@
 
 add_library(libros_core STATIC
     src/AuthorNames.cpp
+    src/Backups.cpp
     src/DirectoryWalker.cpp
     src/Errors.cpp
+    src/Export.cpp
     src/FileNames.cpp
     src/FormatReader.cpp
     src/Hash.cpp
@@ -25,7 +27,7 @@ add_library(libros_core STATIC
 add_library(Libros::core ALIAS libros_core)
 
 target_include_directories(libros_core PUBLIC include)
-target_link_libraries(libros_core PUBLIC Libros::common Qt6::Core Qt6::Sql Threads::Threads)
+target_link_libraries(libros_core PUBLIC Libros::common Qt6::Core Qt6::Sql Threads::Threads PRIVATE Libros::zlib)
 
 if(LIBROS_BUILD_TESTS)
     add_subdirectory(tests)

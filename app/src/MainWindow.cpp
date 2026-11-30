@@ -3,6 +3,7 @@
 #include "CoverDelegate.hpp"
 #include "DuplicatesDialog.hpp"
 #include "EditDialog.hpp"
+#include "BackupsDialog.hpp"
 #include "IssuesDialog.hpp"
 #include "PreferencesDialog.hpp"
 #include "VerticalScrollArea.hpp"
@@ -12,6 +13,8 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QFileDialog>
+#include <QStandardPaths>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -51,6 +54,17 @@ MainWindow::MainWindow(
         box.setDefaultButton(box.addButton(tr("Cancelar"), QMessageBox::RejectRole));
         box.exec();
         return box.clickedButton() == yes;
+    };
+    askSaveFile = [this] {
+        QFileDialog dialog(this, tr("Exportar esta lista"), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+        dialog.setAcceptMode(QFileDialog::AcceptSave);
+        const QString csv = tr("Hoja de cálculo (*.csv)"), json = tr("JSON (*.json)");
+        dialog.setNameFilters({ csv, json });
+        dialog.setDefaultSuffix(QStringLiteral("csv"));
+        connect(&dialog, &QFileDialog::filterSelected, &dialog, [&dialog, json](const QString &filter) {
+            dialog.setDefaultSuffix(filter == json ? QStringLiteral("json") : QStringLiteral("csv"));
+        });
+        return dialog.exec() == QDialog::Accepted ? dialog.selectedFiles().value(0) : QString();
     };
     showError = [this](const QString &text) {
         QMessageBox box(QMessageBox::Information, windowTitle(), text, QMessageBox::NoButton, this);
@@ -321,6 +335,9 @@ void MainWindow::buildMenus()
     moveAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::moveSelectedCollection);
     removeAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::removeSelectedCollection);
     collectionsMenu_->addSeparator();
+    exportAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::exportList);
+    backupsAction_ = collectionsMenu_->addAction(QString(), this, [this] { library_.loadBackups(); });
+    collectionsMenu_->addSeparator();
     preferencesAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::showPreferences);
     quitAction_ = collectionsMenu_->addAction(QString(), this, &QWidget::close);
     quitAction_->setShortcut(QKeySequence::Quit);
@@ -328,6 +345,7 @@ void MainWindow::buildMenus()
         const bool one = filters_->selectedCollection().has_value();
         moveAction_->setEnabled(one);
         removeAction_->setEnabled(one);
+        exportAction_->setEnabled(!model_->works().isEmpty());
     });
 
     editMenu_ = menuBar()->addMenu(QString());
@@ -405,8 +423,17 @@ void MainWindow::connectLibrary()
         library_.scanAll();
     });
     connect(&library_, &Library::openFailed, this, [this](const QString &message) {
-        showError(message);
+        // Si hay una copia de seguridad, es el momento de usarla.
+        const QList<Backup> backups = Backups(library_.catalogPath()).list();
+        if (backups.isEmpty() || !requestRestore)
+            showError(message);
+        else if (confirmRestore(message, backups.first()))
+            return;
         close();
+    });
+    connect(&library_, &Library::backupsReady, this, &MainWindow::showBackups);
+    connect(&library_, &Library::exported, this, [this](int books, const QString &path) {
+        bar_->showChange(tr("Se han exportado %Ln libro(s) a «%1».", nullptr, books).arg(QFileInfo(path).fileName()), false);
     });
     connect(&library_, &Library::problem, this, [this](const QString &message) { showError(message); });
     connect(&library_, &Library::collectionsChanged, this, [this] {
@@ -553,6 +580,8 @@ void MainWindow::retranslate()
     updateAction_->setText(tr("Act&ualizar"));
     moveAction_->setText(tr("&Cambiar de sitio la colección…"));
     removeAction_->setText(tr("&Quitar la colección…"));
+    exportAction_->setText(tr("&Exportar esta lista…"));
+    backupsAction_->setText(tr("C&opias de seguridad…"));
     preferencesAction_->setText(tr("&Preferencias…"));
     quitAction_->setText(tr("&Salir"));
     editMenu_->setTitle(tr("&Editar"));
@@ -693,6 +722,41 @@ void MainWindow::showPreferences()
         if (applyLanguage)
             applyLanguage(dialog.language());
     }
+}
+
+// Lo que se está viendo: sin nada escrito ni filtrado, todos los libros.
+void MainWindow::exportList()
+{
+    const QString path = askSaveFile();
+    if (path.isEmpty())
+        return;
+    const bool json = path.endsWith(QLatin1String(".json"), Qt::CaseInsensitive);
+    // Las hojas de cálculo separan las columnas con punto y coma donde los decimales llevan coma.
+    const QChar separator = QLocale().decimalPoint() == QLatin1String(",") ? QLatin1Char(';') : QLatin1Char(',');
+    library_.exportTo(model_->works(), path, json ? ExportFormat::Json : ExportFormat::Csv, separator);
+}
+
+void MainWindow::showBackups(const QList<Backup> &backups)
+{
+    auto *dialog = new BackupsDialog(backups, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &BackupsDialog::restoreRequested, this,
+        [this](const Backup &backup) { confirmRestore(QString(), backup); });
+    dialog->open();
+}
+
+bool MainWindow::confirmRestore(const QString &reason, const Backup &backup)
+{
+    const QString when = QLocale().toString(backup.when.toLocalTime(), QLocale::LongFormat);
+    QString text = tr("¿Recuperar la copia de seguridad del %1?\n\nLas correcciones hechas después de esa fecha dejarán de "
+                      "verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.")
+                       .arg(when);
+    if (!reason.isEmpty())
+        text.prepend(reason + QStringLiteral("\n\n"));
+    if (!requestRestore || !askConfirmation(text, tr("&Recuperar")))
+        return false;
+    requestRestore(backup.path);
+    return true;
 }
 
 void MainWindow::showIssues(const QList<Issue> &issues)

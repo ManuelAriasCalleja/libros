@@ -2,6 +2,116 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="es">
 <context>
+    <name>Backups</name>
+    <message>
+        <source>No se ha podido hacer la copia de seguridad del catálogo. Puede que no quede sitio en el disco.</source>
+        <translation>The catalog could not be backed up. The disk may be full.</translation>
+    </message>
+    <message>
+        <source>Esta copia de seguridad está estropeada. El catálogo no se ha tocado.</source>
+        <translation>This backup is damaged. The catalog has not been changed.</translation>
+    </message>
+    <message>
+        <source>No se ha podido recuperar la copia. Comprueba que queda sitio en el disco.</source>
+        <translation>The backup could not be restored. Check that there is enough disk space.</translation>
+    </message>
+    <message>
+        <source>Esta copia de seguridad es de una versión más moderna del programa. Actualiza el programa para usarla.</source>
+        <translation>This backup was made by a newer version of the program. Update the program to use it.</translation>
+    </message>
+    <message>
+        <source>No se ha podido recuperar la copia: no se puede escribir en la carpeta del catálogo.</source>
+        <translation>The backup could not be restored: the catalog folder is not writable.</translation>
+    </message>
+    <message>
+        <source>El catálogo está abierto en otro programa. Ciérralo y vuelve a intentarlo.</source>
+        <translation>The catalog is open in another program. Close it and try again.</translation>
+    </message>
+</context>
+<context>
+    <name>Export</name>
+    <message>
+        <source>La carpeta en la que quieres guardar no existe.</source>
+        <translation>The folder you want to save to does not exist.</translation>
+    </message>
+    <message>
+        <source>Ahí están los libros de «%1», y el programa no escribe en las carpetas de libros. Elige otra carpeta.</source>
+        <translation>The books of “%1” are there, and the program never writes to book folders. Choose another folder.</translation>
+    </message>
+    <message>
+        <source>Ahí está el catálogo del programa. Elige otra carpeta.</source>
+        <translation>The program’s catalog is there. Choose another folder.</translation>
+    </message>
+    <message>
+        <source>Título</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Autores</source>
+        <translation>Authors</translation>
+    </message>
+    <message>
+        <source>Serie</source>
+        <translation>Series</translation>
+    </message>
+    <message>
+        <source>Número</source>
+        <translation>Number</translation>
+    </message>
+    <message>
+        <source>Idioma</source>
+        <translation>Language</translation>
+    </message>
+    <message>
+        <source>Editorial</source>
+        <translation>Publisher</translation>
+    </message>
+    <message>
+        <source>Fecha</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>ISBN</source>
+        <translation>ISBN</translation>
+    </message>
+    <message>
+        <source>Etiquetas</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Valoración</source>
+        <translation>Rating</translation>
+    </message>
+    <message>
+        <source>Formatos</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>Colecciones</source>
+        <translation>Collections</translation>
+    </message>
+    <message>
+        <source>Ficheros</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Datos incompletos</source>
+        <translation>Incomplete data</translation>
+    </message>
+    <message>
+        <source>Sí</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>No se ha podido guardar el fichero. Comprueba que tienes permiso para escribir en esa carpeta y que queda sitio en el disco.</source>
+        <translation>The file could not be saved. Check that you are allowed to write to that folder and that there is enough disk space.</translation>
+    </message>
+</context>
+<context>
     <name>Issue</name>
     <message>
         <source>El fichero está vacío</source>
@@ -277,6 +387,37 @@
     <message>
         <source>Libros</source>
         <translation>Books</translation>
+    </message>
+</context>
+<context>
+    <name>libros::BackupsDialog</name>
+    <message>
+        <source>Copias de seguridad</source>
+        <translation>Backups</translation>
+    </message>
+    <message>
+        <source>Todavía no hay ninguna copia. El programa hace una al día, por su cuenta, cuando el catálogo cambia.</source>
+        <translation>There are no backups yet. The program makes one a day, by itself, when the catalog changes.</translation>
+    </message>
+    <message>
+        <source>El programa copia el catálogo una vez al día, por su cuenta. Las copias guardan los datos de los libros y tus correcciones; los libros no están en ellas.</source>
+        <translation>The program backs up the catalog once a day, by itself. Backups hold the books’ data and your corrections; the books themselves are not in them.</translation>
+    </message>
+    <message>
+        <source>Fecha</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Tamaño</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>&amp;Recuperar esta copia…</source>
+        <translation>&amp;Restore this backup…</translation>
+    </message>
+    <message>
+        <source>&amp;Cerrar</source>
+        <translation>&amp;Close</translation>
     </message>
 </context>
 <context>
@@ -1106,6 +1247,45 @@ Searches all your book collections at once. It never moves, changes or deletes a
         <source>&amp;Revisar los libros</source>
         <translation>Re&amp;view books</translation>
     </message>
+    <message>
+        <source>Exportar esta lista</source>
+        <translation>Export this list</translation>
+    </message>
+    <message>
+        <source>Hoja de cálculo (*.csv)</source>
+        <translation>Spreadsheet (*.csv)</translation>
+    </message>
+    <message>
+        <source>JSON (*.json)</source>
+        <translation>JSON (*.json)</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se han exportado %Ln libro(s) a «%1».</source>
+        <translation>
+            <numerusform>%Ln book exported to “%1”.</numerusform>
+            <numerusform>%Ln books exported to “%1”.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>&amp;Exportar esta lista…</source>
+        <translation>&amp;Export this list…</translation>
+    </message>
+    <message>
+        <source>C&amp;opias de seguridad…</source>
+        <translation>&amp;Backups…</translation>
+    </message>
+    <message>
+        <source>¿Recuperar la copia de seguridad del %1?
+
+Las correcciones hechas después de esa fecha dejarán de verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.</source>
+        <translation>Restore the backup of %1?
+
+Corrections made after that date will no longer be shown. The current catalog is not deleted: it is set aside in the same folder. The books are not touched.</translation>
+    </message>
+    <message>
+        <source>&amp;Recuperar</source>
+        <translation>&amp;Restore</translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>
@@ -1211,6 +1391,13 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message>
         <source>Ver</source>
         <translation>View</translation>
+    </message>
+</context>
+<context>
+    <name>main</name>
+    <message>
+        <source>Se ha recuperado la copia de seguridad.</source>
+        <translation>The backup has been restored.</translation>
     </message>
 </context>
 </TS>

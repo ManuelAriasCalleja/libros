@@ -7,6 +7,8 @@
 // colecciones) y otro para escanear.
 #pragma once
 
+#include "libros/Backups.hpp"
+#include "libros/Export.hpp"
 #include "libros/FormatReader.hpp"
 #include "libros/Scanner.hpp"
 #include "libros/Search.hpp"
@@ -65,6 +67,12 @@ public:
     void saveSearch(const QString &name, const QString &data);
     void deleteSearch(qint64 id);
 
+    // Las copias de seguridad se hacen solas, al acabar de escanear (NF-9). Recuperar una se hace
+    // con la biblioteca cerrada: véase Backups::restore.
+    void loadBackups();
+    // Responde con `exported`, o con `problem`.
+    void exportTo(const QList<qint64> &workIds, const QString &path, ExportFormat format, QChar separator);
+
     void addFolder(const QString &path);
     void moveCollection(qint64 id, const QString &path);
     void removeCollection(qint64 id);
@@ -96,6 +104,10 @@ signals:
     void authorsReady(const QList<libros::AuthorInfo> &authors, const QList<QList<qint64>> &similar);
     void savedSearchesReady(const QList<libros::SavedSearch> &searches);
 
+    void backupsReady(const QList<libros::Backup> &backups);
+    void backupDone(const QString &path);
+    void exported(int books, const QString &path);
+
     // Ha cambiado la lista de colecciones.
     void collectionsChanged();
 
@@ -113,6 +125,7 @@ private:
     void emitHistory(Store &store);
     void scanInBackground(qint64 collectionId);
     void finishScan();
+    void backupIfDue();
 
     QString catalogPath_;
     std::shared_ptr<const ReaderRegistry> readers_;
@@ -122,6 +135,7 @@ private:
     std::shared_ptr<std::atomic<bool>> cancel_ = std::make_shared<std::atomic<bool>>(false);
     std::atomic<bool> closing_ { false };
     int scansPending_ = 0;
+    bool backupFailed_ = false; // solo lo usa el hilo del escaneo
     QThread threads_[3];
     Worker *quick_ = nullptr;
     Worker *slow_ = nullptr;

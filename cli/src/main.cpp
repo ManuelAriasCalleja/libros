@@ -1,5 +1,7 @@
 // libros-cli — línea de órdenes de Libros.
 
+#include "libros/Backups.hpp"
+#include "libros/Export.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Scanner.hpp"
 #include "libros/Search.hpp"
@@ -73,6 +75,10 @@ const char usage[] = R"(Órdenes:
   duplicados                            ficheros idénticos
   estado                                totales del catálogo
   comprobar                             integridad del catálogo
+  exportar <fichero.csv|.json> [texto]  los libros que coinciden, o todos
+  copias                                las copias de seguridad del catálogo
+  copias hacer                          hace una ahora
+  copias recuperar <fichero>            pone una en el lugar del catálogo, que se aparta
 )";
 
 int fail(const QString &message)
@@ -316,6 +322,35 @@ int runCommand(Store &store, const ReaderRegistry &readers, const QStringList &a
               << Qt::endl;
         return problems.isEmpty() ? 0 : 1;
     }
+    if (command == QLatin1String("exportar") && args.size() >= 2) {
+        const bool json = args[1].endsWith(QLatin1String(".json"), Qt::CaseInsensitive);
+        SearchQuery query;
+        query.text = args.mid(2).join(QLatin1Char(' '));
+        const std::optional<int> books = exportBooks(store, searchIds(store, query), QFileInfo(args[1]).absoluteFilePath(),
+            json ? ExportFormat::Json : ExportFormat::Csv, QLatin1Char(';'), &cancelRequested);
+        if (!books)
+            return fail(QStringLiteral("Cancelado."));
+        out() << QStringLiteral("%1 libros exportados").arg(*books) << Qt::endl;
+        return 0;
+    }
+    if (command == QLatin1String("copias") && args.size() <= 2) {
+        Backups backups(store.path());
+        if (args.size() == 2 && args[1] == QLatin1String("hacer")) {
+            const QString path = backups.make(store, QDateTime::currentDateTimeUtc(), &cancelRequested);
+            if (path.isEmpty())
+                return fail(QStringLiteral("No se ha hecho: se ha cancelado, o la está haciendo otro programa."));
+            out() << path << Qt::endl;
+            return 0;
+        }
+        if (args.size() == 1) {
+            const QList<Backup> all = backups.list();
+            for (const Backup &b : all)
+                out() << QLocale().toString(b.when.toLocalTime(), QLocale::ShortFormat) << QStringLiteral("  ") << size(b.bytes)
+                      << QStringLiteral("  ") << b.path << Qt::endl;
+            out() << QStringLiteral("%1 copias").arg(all.size()) << Qt::endl;
+            return 0;
+        }
+    }
     return fail(QString::fromUtf8(usage));
 }
 
@@ -354,6 +389,14 @@ int main(int argc, char *argv[])
     try {
         ReaderRegistry readers;
         formats::registerAllFormats(readers);
+        // Con el catálogo cerrado, que es el que se va a cambiar.
+        if (args.size() == 3 && args[0] == QLatin1String("copias") && args[1] == QLatin1String("recuperar")) {
+            const QString aside = Backups(parser.value(QStringLiteral("catalogo"))).restore(args[2]);
+            out() << QStringLiteral("Copia recuperada.") << Qt::endl;
+            if (!aside.isEmpty())
+                out() << QStringLiteral("El catálogo de antes está en %1").arg(aside) << Qt::endl;
+            return 0;
+        }
         const auto store = Store::open(parser.value(QStringLiteral("catalogo")));
         return runCommand(*store, readers, args, parser);
     } catch (const Error &e) {

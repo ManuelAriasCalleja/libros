@@ -45,6 +45,10 @@ public:
     std::function<bool(const QString &text, const QString &button)> askConfirmation;
     std::function<void(const QString &text)> showError;
     std::function<QString(const QString &text, const QString &value)> askText;
+    std::function<QString()> askSaveFile;
+    // Lo llama para recuperar una copia de seguridad: quien crea la ventana la cierra, cambia el
+    // catálogo y abre otra.
+    std::function<void(const QString &backup)> requestRestore;
     // Lo llama al cambiar de idioma; quien crea la ventana instala las traducciones.
     std::function<void(const QString &code)> applyLanguage;
 
@@ -83,6 +87,9 @@ private:
     void moveSelectedCollection();
     void showPreferences();
     void showIssues(const QList<Issue> &issues);
+    void exportList();
+    void showBackups(const QList<Backup> &backups);
+    bool confirmRestore(const QString &reason, const Backup &backup);
     void editSelected();
     void showEditor(const QList<BookView> &books);
     void confirmSelected();
@@ -150,6 +157,8 @@ private:
     QAction *updateAction_;
     QAction *moveAction_;
     QAction *removeAction_;
+    QAction *exportAction_;
+    QAction *backupsAction_;
     QAction *preferencesAction_;
     QAction *quitAction_;
     QAction *undoAction_;

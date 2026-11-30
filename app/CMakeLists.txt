@@ -8,6 +8,8 @@ include(GNUInstallDirs)
 add_library(libros_gui STATIC
     src/AuthorsDialog.cpp
     src/AuthorsDialog.hpp
+    src/BackupsDialog.cpp
+    src/BackupsDialog.hpp
     src/BookModel.cpp
     src/BookModel.hpp
     src/BookPanel.cpp
@@ -56,9 +58,11 @@ set_target_properties(libros PROPERTIES WIN32_EXECUTABLE TRUE)
 #   cmake --build build --target libros_lupdate
 qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libros_es.ts
     SOURCES
-        src/AuthorsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CoverDelegate.cpp src/DuplicatesDialog.cpp
+        src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CoverDelegate.cpp src/DuplicatesDialog.cpp
         src/EditDialog.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
         src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/main.cpp
+        ${PROJECT_SOURCE_DIR}/modules/core/src/Backups.cpp
+        ${PROJECT_SOURCE_DIR}/modules/core/src/Export.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/FormatReader.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Library.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Store.cpp

@@ -4,12 +4,15 @@
 #include "Opener.hpp"
 #include "Settings.hpp"
 
+#include "libros/Backups.hpp"
+#include "libros/Errors.hpp"
 #include "libros/formats/Formats.hpp"
 
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QLibraryInfo>
 #include <QLocale>
+#include <QTimer>
 #include <QTranslator>
 
 #include <thread>
@@ -73,18 +76,43 @@ int main(int argc, char *argv[])
     auto readers = std::make_shared<ReaderRegistry>();
     formats::registerAllFormats(*readers);
     const QString cache = parser.value(QStringLiteral("cache"));
-    covers::CoverLoader covers(cache, readers);
-    Library library(parser.value(QStringLiteral("catalogo")), readers);
-    DesktopOpener opener;
-
-    MainWindow window(library, covers, settings, opener);
-    window.applyLanguage = [&translations](const QString &code) { translations.apply(code); };
-    window.show();
-    window.start();
+    const QString catalog = parser.value(QStringLiteral("catalogo"));
 
     // Que la caché de portadas no crezca sin fin.
     std::thread cleaner([cache] { covers::CoverLoader::trim(cache, qint64(500) * 1024 * 1024); });
-    const int code = app.exec();
+
+    // Recuperar una copia de seguridad cierra la ventana y la biblioteca, cambia el catálogo y
+    // vuelve a abrirlas.
+    QString notice;
+    int code = 0;
+    for (;;) {
+        QString backup;
+        {
+            covers::CoverLoader covers(cache, readers);
+            Library library(catalog, readers);
+            DesktopOpener opener;
+            MainWindow window(library, covers, settings, opener);
+            window.applyLanguage = [&translations](const QString &language) { translations.apply(language); };
+            window.requestRestore = [&](const QString &path) {
+                backup = path;
+                window.close();
+                QCoreApplication::exit(0);
+            };
+            window.show();
+            window.start();
+            if (!notice.isEmpty())
+                QTimer::singleShot(0, &window, [&window, notice] { window.showError(notice); });
+            code = QApplication::exec();
+        }
+        if (backup.isEmpty())
+            break;
+        try {
+            Backups(catalog).restore(backup);
+            notice = QCoreApplication::translate("main", "Se ha recuperado la copia de seguridad.");
+        } catch (const Error &e) {
+            notice = e.message();
+        }
+    }
     cleaner.join();
     return code;
 }

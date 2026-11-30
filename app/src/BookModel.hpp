@@ -28,6 +28,7 @@ public:
     // Los datos pueden haber cambiado: se vuelven a pedir los que se estén viendo.
     void invalidate();
     qint64 workId(int row) const { return ids_.value(row); }
+    const QList<qint64> &works() const { return ids_; }
     int rowOf(qint64 workId) const { return rowOf_.value(workId, -1); }
 
     int rowCount(const QModelIndex &parent = {}) const override;

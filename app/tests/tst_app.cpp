@@ -1,6 +1,7 @@
 // La ventana, sin pantalla: lo que ve y hace quien la usa.
 
 #include "AuthorsDialog.hpp"
+#include "BackupsDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DuplicatesDialog.hpp"
 #include "EditDialog.hpp"
@@ -24,6 +25,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QScrollArea>
+#include <QSignalSpy>
 #include <QStyleOptionViewItem>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1048,6 +1050,109 @@ private slots:
         const QModelIndex last = f.window->model()->index(599, BookModel::TitleColumn);
         QVERIFY(last.data().toString().isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(last.data().toString(), QStringLiteral("Libro 0599"), 15000);
+    }
+
+    // Al acabar de escanear se hace una copia, sin que nadie la pida; y solo una al día.
+    void backupsAreAutomatic()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const Backups backups(f.path(QStringLiteral("datos/c.sqlite")));
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        // `scanIdle` sale del hilo de la ventana: aquí sí vale un QSignalSpy.
+        QSignalSpy idle(f.library.get(), &Library::scanIdle);
+        f.library->scanAll();
+        QTRY_COMPARE_WITH_TIMEOUT(idle.size(), 1, 15000);
+        QTest::qWait(300);
+        QCOMPARE(backups.list().size(), 1);
+        QVERIFY(f.errors.isEmpty());
+    }
+
+    void aBackupCanBeRecovered()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const Backups backups(f.path(QStringLiteral("datos/c.sqlite")));
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        QString wanted;
+        f.window->requestRestore = [&](const QString &path) { wanted = path; };
+        f.library->loadBackups();
+        QTRY_VERIFY(f.window->findChild<BackupsDialog *>());
+        auto *dialog = f.window->findChild<BackupsDialog *>();
+        QCOMPARE(dialog->table()->rowCount(), 1);
+        QVERIFY(!dialog->restoreButton()->isEnabled());
+        dialog->table()->selectRow(0);
+        QVERIFY(dialog->restoreButton()->isEnabled());
+        // Antes pregunta.
+        f.answer = false;
+        dialog->restoreButton()->click();
+        QCOMPARE(f.questions.size(), 1);
+        QVERIFY(wanted.isEmpty());
+        f.answer = true;
+        dialog->restoreButton()->click();
+        QCOMPARE(wanted, backups.list().first().path);
+
+        // Lo que hace el programa a continuación: cerrarlo todo, cambiarlo y volver a empezar.
+        dialog->close();
+        f.window.reset();
+        f.library.reset();
+        Backups(f.path(QStringLiteral("datos/c.sqlite"))).restore(wanted);
+        f.start();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+    }
+
+    // Si el catálogo no se puede abrir y hay una copia, se ofrece.
+    void aDamagedCatalogOffersTheBackup()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const Backups backups(f.path(QStringLiteral("datos/c.sqlite")));
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        f.window.reset();
+        f.library.reset();
+        f.write(QStringLiteral("datos/c.sqlite"), QByteArray(20000, 'z'));
+        f.answer = false;
+        f.start();
+        QString wanted;
+        f.window->requestRestore = [&](const QString &path) { wanted = path; };
+        QTRY_COMPARE_WITH_TIMEOUT(f.questions.size(), 1, 15000);
+        QVERIFY(wanted.isEmpty());
+        f.window.reset();
+        f.library.reset();
+        backups.restore(backups.list().first().path);
+        f.start();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+    }
+
+    // Se exporta lo que se está viendo.
+    void theVisibleListIsExported()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QString path = f.path(QStringLiteral("lista.csv"));
+        f.window->askSaveFile = [path] { return path; };
+        f.window->searchBox()->setText(QStringLiteral("Ferrán"));
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 2, 15000);
+        const QList<QAction *> actions = f.window->findChildren<QAction *>();
+        const auto it = std::find_if(actions.cbegin(), actions.cend(),
+            [](QAction *a) { return a->text().startsWith(QStringLiteral("&Exportar")); });
+        QVERIFY(it != actions.cend());
+        (*it)->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path), 15000);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray data = file.readAll();
+        QCOMPARE(data.count('\n'), 3);
+        QVERIFY(!data.contains("Albatros"));
+        // Dentro de la colección, no.
+        f.window->askSaveFile = [&f] { return f.path(QStringLiteral("libros/lista.csv")); };
+        (*it)->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
+        QVERIFY(!QFile::exists(f.path(QStringLiteral("libros/lista.csv"))));
     }
 
     void everyTextIsTranslated_data()

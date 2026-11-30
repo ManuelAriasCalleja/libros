@@ -1074,8 +1074,9 @@ qint64 Store::countMatches(const QString &match)
         .toLongLong();
 }
 
-std::optional<BookView> Store::book(qint64 workId)
+std::optional<BookView> Store::book(qint64 workId, BookDetail detail)
 {
+    const bool full = detail == BookDetail::Full;
     std::optional<BookView> view;
     run(QStringLiteral("SELECT o.id, o.titulo, coalesce(s.nombre, ''), o.posicion_serie, o.descripcion, "
                        "o.datos_incompletos, e.idioma, e.editorial, e.fecha, e.isbn, o.serie "
@@ -1114,14 +1115,16 @@ std::optional<BookView> Store::book(qint64 workId)
             view->tags << q.value(0).toString();
             view->tagRefs.append({ q.value(1).toLongLong(), q.value(0).toString() });
         });
-    run(QStringLiteral("SELECT %1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
-                       "JOIN coleccion c ON c.id = f.coleccion WHERE e.obra = ? "
-                       "ORDER BY f.estado = 'desaparecido', (f.id = ?) DESC, f.id LIMIT 1")
-            .arg(locationColumns),
-        { workId, primaryFile(workId) }, [&](QSqlQuery &q) { view->cover = locationFrom(q, 0); });
-    run(QStringLiteral("SELECT campo FROM correccion WHERE obra = ? OR edicion = ?"),
-        { workId, primaryEdition(workId) }, [&](QSqlQuery &q) { view->corrected << q.value(0).toString(); });
-    view->duplicates = likelyDuplicatesOf(workId);
+    if (full) {
+        run(QStringLiteral("SELECT %1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                           "JOIN coleccion c ON c.id = f.coleccion WHERE e.obra = ? "
+                           "ORDER BY f.estado = 'desaparecido', (f.id = ?) DESC, f.id LIMIT 1")
+                .arg(locationColumns),
+            { workId, primaryFile(workId) }, [&](QSqlQuery &q) { view->cover = locationFrom(q, 0); });
+        run(QStringLiteral("SELECT campo FROM correccion WHERE obra = ? OR edicion = ?"),
+            { workId, primaryEdition(workId) }, [&](QSqlQuery &q) { view->corrected << q.value(0).toString(); });
+        view->duplicates = likelyDuplicatesOf(workId);
+    }
     run(QStringLiteral("SELECT m.campo, m.valor FROM metadato_extraido m JOIN fichero f ON f.id = m.fichero "
                        "JOIN edicion e ON e.id = f.edicion WHERE e.obra = ? AND m.campo IN ('contenido', 'valoracion') "
                        "ORDER BY m.orden"),

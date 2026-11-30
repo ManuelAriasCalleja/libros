@@ -137,6 +137,9 @@ struct BookView {
     QList<FileView> files;
 };
 
+// Sin la portada, los repetidos ni lo corregido, que es lo que cuesta: para recorrer muchos.
+enum class BookDetail { Full, DataOnly };
+
 struct SearchRow {
     qint64 workId = 0;
     QString title;
@@ -293,7 +296,7 @@ public:
     Facets facets();
     std::optional<FileLocation> fileLocation(qint64 fileId);
     qint64 countMatches(const QString &match);
-    std::optional<BookView> book(qint64 workId);
+    std::optional<BookView> book(qint64 workId, BookDetail detail = BookDetail::Full);
     QList<QList<FileView>> exactDuplicates();
     CatalogTotals totals();
 

@@ -376,8 +376,40 @@ void Library::scanInBackground(qint64 collectionId)
 
 void Library::finishScan()
 {
-    if (--scansPending_ == 0)
-        emit scanIdle();
+    if (--scansPending_ > 0)
+        return;
+    emit scanIdle();
+    backupIfDue();
+}
+
+// En el hilo del escaneo, que es el que no tiene prisa.
+void Library::backupIfDue()
+{
+    post(scanner_, [this](Store &store) {
+        Backups backups(catalogPath_);
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        // Si no se puede, se avisa una vez, y no cada vez que se actualiza.
+        if (backupFailed_ || !backups.isDue(now))
+            return;
+        backupFailed_ = true;
+        const QString path = backups.make(store, now, &closing_);
+        backupFailed_ = false;
+        if (!path.isEmpty())
+            emit backupDone(path);
+    });
+}
+
+void Library::loadBackups()
+{
+    post(slow_, [this](Store &) { emit backupsReady(Backups(catalogPath_).list()); });
+}
+
+void Library::exportTo(const QList<qint64> &workIds, const QString &path, ExportFormat format, QChar separator)
+{
+    post(slow_, [this, workIds, path, format, separator](Store &store) {
+        if (const std::optional<int> books = exportBooks(store, workIds, path, format, separator, &closing_))
+            emit exported(*books, path);
+    });
 }
 
 } // namespace libros
