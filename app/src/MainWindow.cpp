@@ -747,10 +747,9 @@ void MainWindow::showBackups(const QList<Backup> &backups)
 
 bool MainWindow::confirmRestore(const QString &reason, const Backup &backup)
 {
-    const QString when = QLocale().toString(backup.when.toLocalTime(), QLocale::LongFormat);
     QString text = tr("¿Recuperar la copia de seguridad del %1?\n\nLas correcciones hechas después de esa fecha dejarán de "
                       "verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.")
-                       .arg(when);
+                       .arg(backupDate(backup));
     if (!reason.isEmpty())
         text.prepend(reason + QStringLiteral("\n\n"));
     if (!requestRestore || !askConfirmation(text, tr("&Recuperar")))

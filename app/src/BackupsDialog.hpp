@@ -9,6 +9,9 @@
 
 namespace libros {
 
+// «lunes, 14 de enero de 2030, 11:05», sin segundos ni huso horario.
+QString backupDate(const Backup &backup);
+
 class BackupsDialog : public QDialog {
     Q_OBJECT
 

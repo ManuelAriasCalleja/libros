@@ -8,12 +8,20 @@
 
 namespace libros {
 
+QString backupDate(const Backup &backup)
+{
+    const QDateTime when = backup.when.toLocalTime();
+    const QLocale locale;
+    return locale.toString(when.date(), QLocale::LongFormat) + QStringLiteral(", ")
+        + locale.toString(when.time(), QLocale::ShortFormat);
+}
+
 BackupsDialog::BackupsDialog(const QList<Backup> &backups, QWidget *parent)
     : QDialog(parent)
     , backups_(backups)
 {
     setWindowTitle(tr("Copias de seguridad"));
-    resize(560, 380);
+    resize(560, backups.isEmpty() ? 140 : 380);
     auto *text = new QLabel(backups.isEmpty()
             ? tr("Todavía no hay ninguna copia. El programa hace una al día, por su cuenta, cuando el catálogo cambia.")
             : tr("El programa copia el catálogo una vez al día, por su cuenta. Las copias guardan los datos de los libros y "
@@ -31,7 +39,7 @@ BackupsDialog::BackupsDialog(const QList<Backup> &backups, QWidget *parent)
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     const QLocale locale;
     for (int i = 0; i < backups.size(); ++i) {
-        table_->setItem(i, 0, new QTableWidgetItem(locale.toString(backups[i].when.toLocalTime(), QLocale::LongFormat)));
+        table_->setItem(i, 0, new QTableWidgetItem(backupDate(backups[i])));
         auto *size = new QTableWidgetItem(locale.formattedDataSize(backups[i].bytes, 1, QLocale::DataSizeTraditionalFormat));
         size->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
         table_->setItem(i, 1, size);
