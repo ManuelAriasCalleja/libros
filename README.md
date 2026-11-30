@@ -1,0 +1,33 @@
+# Libros
+
+Cataloga colecciones de libros electrónicos y permite encontrarlos al instante, **sin
+modificar nunca los ficheros**. C++20, Qt 6 y SQLite; Linux y Windows.
+
+Hecha la fase 1 (núcleo y línea de órdenes). Las especificaciones están en
+[`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo pendiente en
+[`docs/estado.md`](docs/estado.md).
+
+## Compilar
+
+Hace falta CMake 3.21, Ninja, Qt 6.4 o posterior y, en Linux, zlib
+(`sudo apt install cmake ninja-build qt6-base-dev libqt6sql6-sqlite zlib1g-dev`). En Windows
+zlib se descarga sola al configurar.
+
+```bash
+cmake --preset release && cmake --build build-release && ctest --preset release
+```
+
+## Usar
+
+```bash
+libros-cli coleccion añadir <carpeta> "Mis libros"   # añade y escanea
+libros-cli escanear                                 # pone al día todas
+libros-cli buscar garcia marq
+libros-cli --orden autor --limite 50 buscar faro
+libros-cli ficha 42
+libros-cli incidencias
+libros-cli duplicados
+```
+
+El catálogo se guarda en `~/.local/share/libros/catalogo.sqlite` (en Windows,
+`%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro.

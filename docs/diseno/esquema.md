@@ -1,0 +1,23 @@
+# Esquema del catálogo
+
+El código es `modules/core/src/Migrations.cpp`. Es el de la sección 10 de las
+especificaciones, con estas precisiones:
+
+- **`no disponible` no se guarda.** Se deduce de `coleccion.disponible` y `fichero.accesible`
+  en la vista `fichero_estado`. Así, al volver el disco, cada fichero recupera el estado que
+  tenía.
+- **`correccion (obra | edicion, campo)`** es la «marca por campo» de la sección 10. Las
+  etiquetas tienen además su origen.
+- **`obra.visible`, `titulo_orden`, `autor_orden`, `serie_orden` y `fecha_orden`** se podrían
+  deducir; se guardan para cumplir NF-1. `visible` lo mantienen disparadores; los demás,
+  `Store`. Al editar metadatos (fase 3) hay que ponerlos al día.
+- **`autor_alias`** contiene todas las formas del nombre, también la principal: buscar un
+  autor es buscar un alias, y fusionar dos autores es pasar los alias de uno al otro.
+- **`incidencia.fichero`** puede ser nulo: hay problemas de carpetas, o de nombres, que no
+  llegan a ser un fichero.
+- **`indice_metadatos`** guarda el texto ya normalizado por `fold`, y lo mismo se le hace a la
+  consulta; no depende de las tildes que conozca la versión de SQLite de cada sistema.
+- **`indice_texto`** no está: se crea en la fase 4, cuando se haya medido.
+- **Las rutas** se guardan en la forma exacta del disco (`ruta`), que es con la que se abren,
+  y se comparan por `ruta_clave` (NFC, sin mayúsculas).
+- Las fechas de los ficheros van en milisegundos UTC, iguales en Windows y en Linux.

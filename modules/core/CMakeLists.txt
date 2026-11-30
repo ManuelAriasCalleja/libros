@@ -1,0 +1,25 @@
+# modules/core — catálogo, escáner, metadatos y búsqueda. Depende de Qt Core y Qt Sql (que
+# trae SQLite); no conoce ningún formato de libro ni ninguna ventana.
+
+add_library(libros_core STATIC
+    src/AuthorNames.cpp
+    src/DirectoryWalker.cpp
+    src/Errors.cpp
+    src/FileNames.cpp
+    src/FormatReader.cpp
+    src/Hash.cpp
+    src/Migrations.cpp
+    src/Scanner.cpp
+    src/Search.cpp
+    src/Store.cpp
+    src/Text.cpp
+    src/Values.cpp
+)
+add_library(Libros::core ALIAS libros_core)
+
+target_include_directories(libros_core PUBLIC include)
+target_link_libraries(libros_core PUBLIC Libros::common Qt6::Core Qt6::Sql Threads::Threads)
+
+if(LIBROS_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

@@ -1,0 +1,22 @@
+# Estilo del proyecto: el de Qt con líneas de 120 columnas, que es lo que ya usa el
+# código escrito hasta ahora.
+BasedOnStyle: WebKit
+Language: Cpp
+Standard: c++20
+ColumnLimit: 120
+IndentWidth: 4
+AccessModifierOffset: -4
+AlwaysBreakTemplateDeclarations: Yes
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: false
+  AfterControlStatement: false
+  AfterEnum: false
+  AfterFunction: true
+  AfterNamespace: false
+  AfterStruct: false
+  BeforeCatch: false
+  BeforeElse: false
+PointerAlignment: Right
+SpaceAfterTemplateKeyword: false
+SortIncludes: false

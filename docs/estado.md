@@ -1,0 +1,35 @@
+# Estado
+
+## Hecho: fase 1
+
+Núcleo y línea de órdenes: esquema, lector de epub 2 y 3, reconocimiento por firma de los
+demás formatos (metadatos por el nombre), escáner incremental con huellas, movimientos,
+duplicados exactos e incidencias, y búsqueda por metadatos en todas las colecciones a la vez.
+
+Los objetivos NF-1, NF-4, NF-5, NF-6 y NF-8 se han comprobado con una colección de tamaño
+parecido al de diseño. Los datos de esa colección no están en el repositorio a propósito.
+
+## Decisiones tomadas (sección 12 de las especificaciones)
+
+1. **El núcleo depende de Qt Core y Qt Sql.** Resuelve Unicode, rutas largas de Windows y
+   SQLite sin más bibliotecas. Con zlib, son las únicas dependencias.
+2. **Un catálogo único** para todas las colecciones (lo exige E-11). Buscar es siempre buscar
+   en todas.
+3. **Las colecciones no se solapan.** Se rechaza también una que contenga el catálogo.
+4. **Un fichero desaparecido se conserva indefinidamente**, oculto en las búsquedas.
+5. **XXH64 propio** como huella (60 líneas, comprobado con los valores de referencia).
+6. No se miran los ficheros ocultos ni las papeleras. No se siguen los enlaces a carpetas.
+7. «Datos incompletos» es que falta el título o el autor en los metadatos.
+
+## Por decidir
+
+Estado de lectura, valoración y notas; escribir metadatos en el epub; licencia.
+
+## Límites conocidos
+
+- Un fichero que cambia sin que cambien su tamaño ni su fecha no se nota (es como lo define
+  E-3).
+- Con el nombre del fichero como única fuente puede salir el título y el autor cambiados,
+  sobre todo en nombres «Autor - Título» sin nada que lo aclare.
+
+## Siguiente: fase 2, aplicación mínima

@@ -1,0 +1,30 @@
+# Compilación
+build/
+build-*/
+cmake-build-*/
+compile_commands.json
+
+# Editores
+.idea/
+.vscode/
+*.swp
+*~
+
+# Índices de clangd
+.cache/
+
+# Catálogos de prueba que se queden por ahí
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Nada de las colecciones reales: ni catálogos, ni exportaciones, ni libros
+*.sqlite*
+*.db
+*.csv
+*.json
+!CMakePresets.json
+*.epub
+*.mobi
+*.pdf
+*.opf

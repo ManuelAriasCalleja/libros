@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+Guía para Claude Code (claude.ai/code) al trabajar en este repositorio.
+
+## Qué es esto
+
+Catálogo de escritorio de colecciones de libros electrónicos, en C++20 y Qt 6. Tiene que
+compilar en **Windows** (MSVC y MinGW) y en Linux. El usuario de referencia no sabe
+informática, y **los ficheros de libros no se tocan jamás**.
+
+Al retomar, leer primero [`docs/estado.md`](docs/estado.md). Las especificaciones
+([`docs/especificaciones.md`](docs/especificaciones.md)) son de Manuel: los requisitos se
+citan por su código (E-5, M-3, NF-1) en comentarios y pruebas.
+
+## Idioma
+
+Código en inglés. En español: comentarios, documentación, commits, textos del programa **y
+las tablas y columnas de la base de datos** (las especificaciones les dan nombre en español).
+
+## Compilar y probar
+
+```bash
+cmake --preset debug && cmake --build build && ctest --preset debug
+cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # antes de subir nada
+```
+
+## Cómo está repartido
+
+- `modules/core` (`libros_core`): `Store` (todo el SQL), `Migrations` (el esquema), `Scanner`,
+  `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, y lo que normaliza:
+  `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. Qt Core y Qt Sql; nunca Qt Widgets.
+- `modules/formats` (`libros_formats`): un lector por formato. El núcleo no los conoce.
+- `cli`: `libros-cli`. La aplicación de escritorio (fase 2) irá en `app`.
+
+## Reglas de trabajo
+
+1. **Solo `Store` ejecuta SQL.**
+2. **Nada abre un fichero de libro si no es en solo lectura**, ni crea nada en una colección.
+   `tst_scanner::scanNeverTouchesTheCollection` lo vigila.
+3. **No estar no es lo mismo que no poder mirar.** Raíz inaccesible o vacía, carpeta sin
+   permiso o lectura a medias: los libros quedan «no disponibles», nunca «desaparecidos».
+4. **La identidad es la huella, no la ruta.** Los movimientos se emparejan antes de leer nada
+   y se aplican en una transacción, soltando primero todas las rutas.
+5. **Un reescaneo nunca pisa una corrección** (tabla `correccion`).
+6. **Una migración publicada no se toca.** La 1 se puede cambiar hasta que haya un catálogo
+   de verdad en uso; ver `docs/estado.md`.
+7. En las consultas con `MATCH`, `CROSS JOIN` desde el índice de texto: ver `Store::search`.
+8. Al cambiar lo que extrae un lector, subir su `version()`.
+9. **Nada de las colecciones reales entra en el repositorio**: ni catálogos, ni títulos, autores
+   o carpetas, ni cuántos libros hay; tampoco en pruebas, comentarios, documentación o mensajes
+   de commit. Los ejemplos son inventados (Julio Ferrán, Eva Nadal) y los libros de las pruebas
+   los hace `EpubBuilder`. Para probar con libros de verdad, `--catalogo` en una carpeta temporal.
+10. Compatibilidad: Qt 6.4 y GCC 13 (Ubuntu 24.04).
+
+## Convenciones
+
+Estilo de Qt, miembros con guion bajo al final, `.clang-format` (WebKit, 120 columnas). Los
+commits empiezan por el área: `[core]`, `[formats]`, `[cli]`, `[docs]`, `[ci]`.

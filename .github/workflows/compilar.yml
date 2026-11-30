@@ -1,0 +1,87 @@
+name: Compilar y probar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, asan]
+    steps:
+      - uses: actions/checkout@v4
+
+      # Qt 6.4 de Ubuntu 24.04: la versión más antigua que se admite.
+      - name: Instalar Qt y las herramientas de compilación
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev libqt6sql6-sqlite zlib1g-dev cmake ninja-build
+
+      - name: Configurar
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Compilar
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Probar
+        run: ctest --preset ${{ matrix.preset }}
+
+  # Windows con el compilador de Microsoft: comprueba que el código compila y pasa las
+  # pruebas con MSVC, que es el compilador más corriente en Windows.
+  windows-msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          cache: true
+
+      # Pone en el camino el compilador de Microsoft, para que CMake lo encuentre con Ninja.
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configurar
+        run: cmake --preset debug
+
+      - name: Compilar
+        run: cmake --build --preset debug
+
+      - name: Probar
+        run: ctest --preset debug
+
+  # Windows con MinGW (GCC para Windows). El paquete para instalar llega en la fase 5.
+  windows-mingw:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_mingw
+          tools: tools_mingw1310 tools_ninja
+          cache: true
+
+      - name: Poner MinGW y Ninja en el camino
+        shell: bash
+        run: |
+          echo "$IQTA_TOOLS/mingw1310_64/bin" >> "$GITHUB_PATH"
+          echo "$IQTA_TOOLS/Ninja" >> "$GITHUB_PATH"
+
+      - name: Configurar
+        run: cmake --preset release
+
+      - name: Compilar
+        run: cmake --build --preset release
+
+      - name: Probar
+        run: ctest --preset release
