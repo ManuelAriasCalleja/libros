@@ -66,8 +66,42 @@ Cómo está hecho:
 - Migrar un catálogo antiguo va con un candado entre procesos, y la copia de seguridad solo aparece
   cuando está completa.
 
-Falta de lo que piden las especificaciones, y va en las fases 4 y 5: texto completo, lectores de
-los demás formatos, instaladores, copias automáticas y exportación.
+## Descartada: fase 4, texto completo
+
+El usuario no quiere localizar libros por su contenido (2026-11-30). No hay código: la columna
+`coleccion.texto_completo` se queda sin uso, y `indice_texto` no se crea.
+
+## En curso: fase 5, otros formatos y distribución (rama `fase-5`)
+
+Hecho:
+
+- **Lectores** de mobi y azw3 (`MobiReader`: cabecera EXTH), fb2 (`Fb2Reader`), cómics
+  (`ComicInfo.xml`) y PDF (`PdfInfo`: el diccionario Info, con tablas o flujos de referencias).
+- **Lo que dice un PDF es un indicio** (`BookMetadata::weak`, la fila `indicio` de
+  `metadato_extraido`): casi siempre es basura («Microsoft Word - x.doc», «Administrador»). Solo
+  confirma: si concuerda con el nombre del fichero, decide qué parte es el autor, recupera las
+  tildes y el libro deja de estar incompleto. Nunca sustituye al nombre.
+- **Mejor deducción por el nombre**: letras estropeadas (CP850, UTF-8 leído como Latin-1), un autor
+  conocido pesa más que una coma, nombres que son solo un número, guion pegado. Al cambiar algo
+  aquí, medirlo: los títulos internos de los epub y mobi dicen qué era lo correcto.
+- El idioma de la cabecera de los mobi no se usa: hay programas que ponen siempre inglés.
+- **Copias de seguridad** (`Backups`): una al día como mucho, al acabar de escanear y si el catálogo
+  ha cambiado. En `copias/`, junto al catálogo, en gzip; se comprueban al hacerlas y al
+  recuperarlas. Quedan las tres últimas y la última de cada una de las últimas cuatro semanas.
+  Recuperar exige el catálogo cerrado (`Session` cierra la ventana y la vuelve a abrir) y aparta el
+  de ahora en `.antes-de-recuperar`.
+- **Exportación** (`Export`) de la lista que se ve, a CSV o JSON. No escribe en las colecciones, ni
+  por medio de enlaces, y protege las hojas de cálculo de los títulos que empiezan como una fórmula.
+
+Falta:
+
+- El **paquete autocontenido de Linux**, el icono y el `.desktop`.
+- Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
+  las correcciones no se tocan.
+
+Límites conocidos: los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
+Un PDF cifrado se cataloga por el nombre. Si dos partes del nombre son posibles autores y nada lo
+aclara, se sigue suponiendo «Título - Autor».
 
 ## Decisiones tomadas (sección 12 de las especificaciones)
 
@@ -95,5 +129,3 @@ Estado de lectura, valoración y notas; escribir metadatos en el epub; licencia.
   E-3).
 - Con el nombre del fichero como única fuente puede salir el título y el autor cambiados,
   sobre todo en nombres «Autor - Título» sin nada que lo aclare.
-
-## Siguiente: fase 4, texto completo

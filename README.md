@@ -3,8 +3,8 @@
 Cataloga colecciones de libros electrónicos y permite encontrarlos al instante, **sin
 modificar nunca los ficheros**. C++20, Qt 6 y SQLite; Linux y Windows.
 
-Hechas las fases 1 (núcleo y línea de órdenes), 2 (ventana) y 3 (corregir, agrupar y deshacer). Las
-especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
+Hechas las fases 1 (núcleo y línea de órdenes), 2 (ventana) y 3 (corregir, agrupar y deshacer); en
+curso, la 5 (otros formatos, copias de seguridad, exportación e instaladores). Las especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
 pendiente en [`docs/estado.md`](docs/estado.md).
 
 ## Compilar
@@ -40,7 +40,10 @@ libros-cli --orden autor --limite 50 buscar faro
 libros-cli ficha 42
 libros-cli incidencias
 libros-cli duplicados
+libros-cli exportar lista.csv faro                   # o .json; sin texto, todos
+libros-cli copias                                   # y «copias hacer», «copias recuperar <fichero>»
 ```
 
 El catálogo se guarda en `~/.local/share/libros/catalogo.sqlite` (en Windows,
-`%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro.
+`%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro. Las copias de seguridad, que se hacen solas,
+están a su lado, en `copias`: son ficheros gzip.

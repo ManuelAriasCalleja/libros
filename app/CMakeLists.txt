@@ -36,6 +36,8 @@ add_library(libros_gui STATIC
     src/PreferencesDialog.hpp
     src/ScanBar.cpp
     src/ScanBar.hpp
+    src/Session.cpp
+    src/Session.hpp
     src/Settings.cpp
     src/Settings.hpp
     src/VerticalScrollArea.hpp
@@ -60,7 +62,7 @@ qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libro
     SOURCES
         src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CoverDelegate.cpp src/DuplicatesDialog.cpp
         src/EditDialog.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
-        src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/main.cpp
+        src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/Session.cpp src/main.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Backups.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Export.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/FormatReader.cpp

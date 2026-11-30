@@ -1394,7 +1394,7 @@ Corrections made after that date will no longer be shown. The current catalog is
     </message>
 </context>
 <context>
-    <name>main</name>
+    <name>Session</name>
     <message>
         <source>Se ha recuperado la copia de seguridad.</source>
         <translation>The backup has been restored.</translation>

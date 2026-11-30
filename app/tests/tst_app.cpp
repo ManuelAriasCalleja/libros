@@ -9,6 +9,7 @@
 #include "IssuesDialog.hpp"
 #include "MainWindow.hpp"
 #include "PreferencesDialog.hpp"
+#include "Session.hpp"
 
 #include "libros/formats/Formats.hpp"
 
@@ -29,6 +30,7 @@
 #include <QStyleOptionViewItem>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QXmlStreamReader>
 
 using namespace libros;
@@ -1101,6 +1103,50 @@ private slots:
         Backups(f.path(QStringLiteral("datos/c.sqlite"))).restore(wanted);
         f.start();
         QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+    }
+
+    // El ciclo entero, como lo hace el programa: se estropea el catálogo, se ofrece la copia, se
+    // recupera y la ventana vuelve a abrirse con los libros.
+    void theWholeRecovery()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QString catalog = f.path(QStringLiteral("datos/c.sqlite"));
+        QTRY_COMPARE_WITH_TIMEOUT(Backups(catalog).list().size(), 1, 15000);
+        f.window.reset();
+        f.library.reset();
+        f.write(QStringLiteral("datos/c.sqlite"), QByteArray(20000, 'z'));
+
+        int windows = 0, rows = 0;
+        QTimer watchdog;
+        watchdog.setSingleShot(true);
+        connect(&watchdog, &QTimer::timeout, qApp, [] { QCoreApplication::exit(99); });
+        watchdog.start(20000);
+        const int code = runSession({ catalog, f.path(QStringLiteral("cache")), f.readers, *f.settings, f.opener,
+            [&](MainWindow &window) {
+                ++windows;
+                window.askConfirmation = [&](const QString &text, const QString &) {
+                    f.questions << text;
+                    return true;
+                };
+                window.showError = [&](const QString &text) { f.errors << text; };
+                auto *poll = new QTimer(&window);
+                connect(poll, &QTimer::timeout, &window, [&rows, &window, model = window.model()] {
+                    rows = model->rowCount();
+                    if (rows == 3)
+                        window.close();
+                });
+                poll->start(20);
+            } });
+        QCOMPARE(code, 0);
+        QCOMPARE(windows, 2);
+        QCOMPARE(rows, 3);
+        QCOMPARE(f.questions.size(), 1);
+        QCOMPARE(f.errors, QStringList { QStringLiteral("Se ha recuperado la copia de seguridad.") });
+        QFile aside(catalog + QStringLiteral(".antes-de-recuperar"));
+        QVERIFY(aside.open(QIODevice::ReadOnly));
+        QCOMPARE(aside.readAll(), QByteArray(20000, 'z'));
     }
 
     // Si el catálogo no se puede abrir y hay una copia, se ofrece.
