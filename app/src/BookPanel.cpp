@@ -105,6 +105,7 @@ BookPanel::BookPanel(covers::CoverLoader &covers, QWidget *parent)
     open_ = new QPushButton(content_);
     open_->setDefault(true);
     folder_ = new QPushButton(content_);
+    edit_ = new QPushButton(content_);
     fileLabel_ = new QLabel(content_);
     files_ = new QComboBox(content_);
     files_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -121,20 +122,38 @@ BookPanel::BookPanel(covers::CoverLoader &covers, QWidget *parent)
     layout->addWidget(authors_);
     layout->addWidget(open_);
     layout->addWidget(folder_);
+    layout->addWidget(edit_);
     layout->addWidget(fileLabel_);
     layout->addWidget(files_);
     layout->addWidget(details_);
     layout->addWidget(description_);
     layout->addStretch(1);
 
+    selection_ = new QWidget(root);
+    selectionText_ = new QLabel(selection_);
+    selectionText_->setAlignment(Qt::AlignCenter);
+    selectionText_->setWordWrap(true);
+    selectionEdit_ = new QPushButton(selection_);
+    selectionGroup_ = new QPushButton(selection_);
+    auto *selectionLayout = new QVBoxLayout(selection_);
+    selectionLayout->addStretch(1);
+    selectionLayout->addWidget(selectionText_);
+    selectionLayout->addWidget(selectionEdit_);
+    selectionLayout->addWidget(selectionGroup_);
+    selectionLayout->addStretch(1);
+
     auto *outer = new QVBoxLayout(root);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->addWidget(hint_, 1);
     outer->addWidget(content_, 1);
+    outer->addWidget(selection_, 1);
     setWidget(root);
 
     connect(open_, &QPushButton::clicked, this, [this] { emit openRequested(selectedFile(), OpenMode::Read); });
     connect(folder_, &QPushButton::clicked, this, [this] { emit openRequested(selectedFile(), OpenMode::ShowInFolder); });
+    connect(edit_, &QPushButton::clicked, this, &BookPanel::editRequested);
+    connect(selectionEdit_, &QPushButton::clicked, this, &BookPanel::editRequested);
+    connect(selectionGroup_, &QPushButton::clicked, this, &BookPanel::groupRequested);
     for (QLabel *label : { authors_, details_ })
         connect(label, &QLabel::linkActivated, this, &BookPanel::onLink);
     connect(&covers_, &covers::CoverLoader::ready, this, [this](qint64 id, const QImage &image) {
@@ -150,6 +169,11 @@ void BookPanel::retranslate()
     hint_->setText(tr("Elige un libro de la lista para ver sus datos."));
     open_->setText(tr("A&brir"));
     folder_->setText(tr("&Mostrar en carpeta"));
+    edit_->setText(tr("&Corregir los datos…"));
+    selectionEdit_->setText(tr("&Corregir los datos…"));
+    selectionGroup_->setText(tr("&Agrupar: son el mismo libro"));
+    if (selectionCount_ > 1)
+        showSelection(selectionCount_);
     if (book_)
         showBook(*book_);
 }
@@ -157,8 +181,20 @@ void BookPanel::retranslate()
 void BookPanel::clear()
 {
     book_.reset();
+    selectionCount_ = 0;
+    selection_->hide();
     content_->hide();
     hint_->show();
+}
+
+void BookPanel::showSelection(int count)
+{
+    book_.reset();
+    selectionCount_ = count;
+    selectionText_->setText(tr("%Ln libro(s) elegido(s)", nullptr, count));
+    hint_->hide();
+    content_->hide();
+    selection_->show();
 }
 
 qint64 BookPanel::selectedFile() const
@@ -189,6 +225,7 @@ void BookPanel::showBook(const BookView &book)
     // Solo lo que se puede abrir; lo desaparecido, si no hay otra cosa.
     files_->clear();
     int best = -1;
+    int previous = -1;
     QString bestFormat;
     for (const FileView &file : book.files) {
         if (file.state == QLatin1String("desaparecido"))
@@ -200,13 +237,11 @@ void BookPanel::showBook(const BookView &book)
             best = last;
             bestFormat = file.format;
         }
-        if (file.id == fileBefore) {
-            best = last;
-            break;
-        }
+        if (file.id == fileBefore)
+            previous = last; // el que se había elegido a mano
     }
-    files_->setCurrentIndex(best);
-    fileLabel_->setText(tr("Está en %n fichero(s):", nullptr, files_->count()));
+    files_->setCurrentIndex(previous >= 0 ? previous : best);
+    fileLabel_->setText(tr("Está en %Ln fichero(s):", nullptr, files_->count()));
     fileLabel_->setVisible(files_->count() > 1);
     files_->setVisible(files_->count() > 1);
     open_->setEnabled(files_->count() > 0);
@@ -221,6 +256,8 @@ void BookPanel::showBook(const BookView &book)
         covers_.request(book.workId, book.cover);
         ensureVisible(0, 0);
     }
+    selectionCount_ = 0;
+    selection_->hide();
     hint_->hide();
     content_->show();
 }
@@ -265,8 +302,28 @@ QString BookPanel::details() const
         else if (file.state == QLatin1String("ilegible"))
             lines << tr("Este fichero no se ha podido leer bien.").toHtmlEscaped();
     }
+    // Lo que se puede hacer con él, con un enlace.
+    const auto note = [&](const QString &text, const QString &action, const QString &label) {
+        lines << QStringLiteral("%1 <a href=\"%2:0\">%3</a>").arg(text.toHtmlEscaped(), action, label.toHtmlEscaped());
+    };
     if (b.incomplete)
-        lines << tr("Los datos se han deducido del nombre del fichero y pueden no ser exactos.").toHtmlEscaped();
+        note(tr("Los datos se han deducido del nombre del fichero y pueden no ser exactos."), QStringLiteral("confirmar"),
+            tr("Son correctos"));
+    QStringList formats;
+    for (int i = 0; i < files_->count(); ++i) {
+        const QString format = files_->itemText(i).section(QStringLiteral(" · "), 0, 0);
+        if (!formats.contains(format))
+            formats << format;
+    }
+    if (files_->count() > 1)
+        note(formats.size() > 1
+                ? tr("Este libro está en %Ln formato(s): %1.", nullptr, int(formats.size())).arg(formats.join(QStringLiteral(", ")))
+                : tr("Hay varias copias de este libro."),
+            QStringLiteral("separar"), tr("No son el mismo libro"));
+    if (!b.duplicates.isEmpty())
+        note(tr("Parece que está repetido."), QStringLiteral("repetidos"), tr("Ver los repetidos"));
+    if (!b.corrected.isEmpty())
+        note(tr("Has corregido datos de este libro."), QStringLiteral("restaurar"), tr("Volver a los del fichero"));
     return lines.join(QStringLiteral("<br/>"));
 }
 
@@ -276,6 +333,22 @@ void BookPanel::onLink(const QString &text)
         return;
     const QString kind = text.section(QLatin1Char(':'), 0, 0);
     const qint64 id = text.section(QLatin1Char(':'), 1).toLongLong();
+    if (kind == QLatin1String("confirmar")) {
+        emit confirmRequested();
+        return;
+    }
+    if (kind == QLatin1String("restaurar")) {
+        emit resetRequested();
+        return;
+    }
+    if (kind == QLatin1String("separar")) {
+        emit splitRequested();
+        return;
+    }
+    if (kind == QLatin1String("repetidos")) {
+        emit duplicatesRequested(QList<qint64> { book_->workId } + book_->duplicates);
+        return;
+    }
     if (kind == QLatin1String("serie") && book_->seriesId) {
         emit seriesClicked({ *book_->seriesId, book_->series });
         return;

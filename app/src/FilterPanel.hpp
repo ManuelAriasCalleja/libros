@@ -4,6 +4,7 @@
 #include "libros/Store.hpp"
 
 #include <QComboBox>
+#include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
 #include <QSpinBox>
@@ -35,11 +36,23 @@ public:
     QTreeWidget *tree() const { return tree_; }
     QComboBox *formatBox() const { return format_; }
     QComboBox *languageBox() const { return language_; }
+    QComboBox *maintenanceBox() const { return maintenance_; }
+
+    // Para guardar y recuperar una búsqueda (B-8): el filtro, con los nombres de lo que enseña.
+    QJsonObject toJson() const;
+    void fromJson(const QJsonObject &data);
+    void setSavedSearches(const QList<SavedSearch> &searches);
+    // La búsqueda guardada elegida en la lista.
+    std::optional<SavedSearch> selectedSearch() const;
+    const QList<SavedSearch> &savedSearches() const { return saved_; }
+    QStringList languages() const;
 
 signals:
     void filterChanged();
     void addFolderRequested();
     void collectionMenuRequested(const QPoint &globalPosition);
+    void savedSearchChosen(const libros::SavedSearch &search);
+    void savedSearchMenuRequested(const libros::SavedSearch &search, const QPoint &globalPosition);
 
 private:
     void changed();
@@ -57,11 +70,14 @@ private:
     QComboBox *language_;
     QLabel *tagLabel_;
     QComboBox *tag_;
+    QLabel *maintenanceLabel_;
+    QComboBox *maintenance_;
     QLabel *yearLabel_;
     QSpinBox *yearFrom_;
     QSpinBox *yearTo_;
     QPushButton *clear_;
     Facets facets_;
+    QList<SavedSearch> saved_;
     std::optional<NamedRef> author_;
     std::optional<NamedRef> series_;
     bool updating_ = false;

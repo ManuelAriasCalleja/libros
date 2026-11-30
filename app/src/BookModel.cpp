@@ -168,7 +168,7 @@ QVariant BookModel::data(const QModelIndex &index, int role) const
     case FormatColumn:
         return formatName(row->formats);
     case LocationColumn:
-        return row->copies > 1 ? tr("%1 y %n sitio(s) más", nullptr, row->copies - 1).arg(row->location)
+        return row->copies > 1 ? tr("%1 y %Ln sitio(s) más", nullptr, row->copies - 1).arg(row->location)
                                : row->location;
     default:
         return {};

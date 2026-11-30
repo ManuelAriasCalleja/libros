@@ -22,6 +22,7 @@ void paintCover(QPainter &painter, const QRect &box, const QPixmap &cover)
     QColor edge = QGuiApplication::palette().color(QPalette::WindowText);
     edge.setAlpha(50);
     painter.setPen(edge);
+    painter.setBrush(Qt::NoBrush); // si no, el marco se rellenaría y taparía la portada
     painter.drawRect(target.adjusted(0, 0, -1, -1));
     painter.restore();
 }

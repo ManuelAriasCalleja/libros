@@ -223,6 +223,37 @@ const QList<Migration> &builtInMigrations()
                 QStringLiteral("CREATE TRIGGER obra_borrada AFTER DELETE ON obra BEGIN "
                                "DELETE FROM indice_metadatos WHERE rowid = old.id; END"),
             } },
+
+        { 2, QStringLiteral("correcciones, agrupación y búsquedas guardadas"),
+            {
+                // El fichero del que salen los datos de una obra que agrupa varios. Nulo: el
+                // primero que se catalogó. Los índices son para que borrar un fichero o una obra
+                // no obligue a recorrer la tabla entera buscando quién lo menciona.
+                QStringLiteral("ALTER TABLE obra ADD COLUMN principal INTEGER "
+                               "REFERENCES fichero (id) ON DELETE SET NULL"),
+                QStringLiteral("CREATE INDEX obra_principal ON obra (principal)"),
+                // Al agrupar, la obra de la que venía la edición: se queda vacía y sin verse, con
+                // sus correcciones, por si se vuelve a separar.
+                QStringLiteral("ALTER TABLE edicion ADD COLUMN obra_previa INTEGER "
+                               "REFERENCES obra (id) ON DELETE SET NULL"),
+                QStringLiteral("CREATE INDEX edicion_previa ON edicion (obra_previa)"),
+                // «No son el mismo libro»: no se vuelve a proponer agruparlos.
+                QStringLiteral(R"(CREATE TABLE distinto (
+                    menor INTEGER NOT NULL REFERENCES obra (id) ON DELETE CASCADE,
+                    mayor INTEGER NOT NULL REFERENCES obra (id) ON DELETE CASCADE,
+                    PRIMARY KEY (menor, mayor),
+                    CHECK (menor < mayor)
+                ) STRICT, WITHOUT ROWID)"),
+                QStringLiteral("CREATE INDEX distinto_mayor ON distinto (mayor)"),
+                QStringLiteral(R"(CREATE TABLE busqueda_guardada (
+                    id           INTEGER PRIMARY KEY,
+                    nombre       TEXT NOT NULL CHECK (nombre <> ''),
+                    nombre_clave TEXT NOT NULL UNIQUE,
+                    datos        TEXT NOT NULL CHECK (json_valid(datos))
+                ) STRICT)"),
+                // La versión 0.1 guardaba la posición aunque no hubiera serie.
+                QStringLiteral("UPDATE obra SET posicion_serie = NULL WHERE serie IS NULL"),
+            } },
     };
     return migrations;
 }

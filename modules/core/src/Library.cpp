@@ -167,6 +167,130 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
     });
 }
 
+void Library::emitHistory(Store &store)
+{
+    const std::optional<Change> last = store.lastChange();
+    emit historyReady(last.has_value(), last.value_or(Change()));
+}
+
+// Las correcciones van en el hilo de lo que puede tardar: agrupar miles de libros son segundos.
+void Library::change(std::function<int(Store &)> operation)
+{
+    post(slow_, [this, operation = std::move(operation)](Store &store) {
+        if (operation(store) > 0) {
+            if (const std::optional<Change> last = store.lastChange())
+                emit changed(*last, false);
+        }
+        emitHistory(store);
+    });
+}
+
+void Library::loadBooks(const QList<qint64> &workIds)
+{
+    post(quick_, [this, workIds](Store &store) {
+        QList<BookView> books;
+        for (const qint64 id : workIds) {
+            if (const auto book = store.book(id))
+                books.append(*book);
+        }
+        emit booksReady(books);
+    });
+}
+
+void Library::edit(const QList<qint64> &workIds, const BookEdit &edit)
+{
+    change([workIds, edit](Store &store) { return store.editBooks(workIds, edit); });
+}
+
+void Library::confirm(const QList<qint64> &workIds)
+{
+    change([workIds](Store &store) { return store.confirmBooks(workIds); });
+}
+
+void Library::reset(const QList<qint64> &workIds)
+{
+    change([workIds](Store &store) { return store.resetBooks(workIds); });
+}
+
+void Library::group(const QList<QList<qint64>> &groups)
+{
+    change([groups](Store &store) { return store.groupWorks(groups); });
+}
+
+void Library::split(qint64 workId)
+{
+    change([workId](Store &store) { return store.splitWork(workId); });
+}
+
+void Library::reject(const QList<QList<qint64>> &groups)
+{
+    change([groups](Store &store) { return store.rejectGroups(groups); });
+}
+
+void Library::mergeAuthors(qint64 into, const QList<qint64> &others)
+{
+    change([into, others](Store &store) {
+        store.mergeAuthors(into, others);
+        return 1;
+    });
+}
+
+void Library::renameAuthor(qint64 id, const QString &name)
+{
+    change([id, name](Store &store) {
+        store.renameAuthor(id, name);
+        return 1;
+    });
+}
+
+void Library::undo()
+{
+    post(slow_, [this](Store &store) {
+        if (const std::optional<Change> change = store.undo())
+            emit changed(*change, true);
+        emitHistory(store);
+    });
+}
+
+void Library::loadHistory()
+{
+    post(slow_, [this](Store &store) { emitHistory(store); });
+}
+
+void Library::loadDuplicates()
+{
+    post(slow_, [this](Store &store) { emit duplicatesReady(store.duplicateGroups()); });
+}
+
+void Library::loadAuthors()
+{
+    post(slow_, [this](Store &store) {
+        const QList<AuthorInfo> authors = store.authors();
+        emit authorsReady(authors, similarAuthors(authors));
+    });
+}
+
+void Library::loadSavedSearches()
+{
+    post(slow_, [this](Store &store) { emit savedSearchesReady(store.savedSearches()); });
+}
+
+void Library::saveSearch(const QString &name, const QString &data)
+{
+    post(slow_, [this, name, data](Store &store) {
+        store.saveSearch(name, data);
+        emit savedSearchesReady(store.savedSearches());
+    });
+}
+
+void Library::deleteSearch(qint64 id)
+{
+    post(slow_, [this, id](Store &store) {
+        store.deleteSearch(id);
+        emit savedSearchesReady(store.savedSearches());
+    });
+}
+
 void Library::addFolder(const QString &path)
 {
     post(slow_, [this, path](Store &store) {
@@ -194,6 +318,7 @@ void Library::removeCollection(qint64 id)
     post(scanner_, [this, id, interrupted](Store &store) {
         store.removeCollection(id);
         emit collectionsChanged();
+        emitHistory(store); // quitar una colección olvida lo que se podía deshacer
         if (interrupted)
             QMetaObject::invokeMethod(this, [this] { scanAll(); }, Qt::QueuedConnection);
     });

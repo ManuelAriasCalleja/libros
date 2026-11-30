@@ -3,6 +3,7 @@
 #pragma once
 
 #include "libros/AuthorNames.hpp"
+#include "libros/Edit.hpp"
 #include "libros/Metadata.hpp"
 #include "libros/Migrations.hpp"
 
@@ -17,6 +18,8 @@
 #include <optional>
 #include <unordered_map>
 
+class QJsonObject;
+class QJsonValue;
 class QSqlQuery;
 
 namespace libros {
@@ -69,7 +72,10 @@ struct ResolvedBook {
     QList<std::pair<AuthorName, Role>> people;
     QString series;
     std::optional<double> seriesIndex;
-    bool incomplete = false;
+    // Faltaban en las fuentes, y lo que haya se ha deducido del nombre del fichero.
+    bool missingTitle = false;
+    bool missingAuthor = false;
+    bool incomplete() const { return missingTitle || missingAuthor; }
 };
 
 struct Issue {
@@ -125,6 +131,8 @@ struct BookView {
     std::optional<int> rating;
     QStringList contents;
     bool incomplete = false;
+    QStringList corrected;       // campos que ha corregido el usuario
+    QList<qint64> duplicates;    // otros libros que parecen el mismo
     FileLocation cover; // el fichero del que se enseña la portada
     QList<FileView> files;
 };
@@ -143,6 +151,26 @@ struct SearchRow {
 
 enum class SortOrder { Title, Author, Series, Published, Added };
 
+// Libros que piden atención (B-7).
+enum class Maintenance {
+    None,
+    Incomplete,
+    NoCover,
+    NoAuthor,
+    NoLanguage,
+    ExactDuplicates,
+    ProbableDuplicates,
+    Corrected,
+    Grouped,
+};
+
+// Una búsqueda con nombre (B-8).
+struct SavedSearch {
+    qint64 id = 0;
+    QString name;
+    QString data; // JSON; lo escribe y lo lee quien la guarda
+};
+
 // Lo que acota una búsqueda (B-3). Vacío no acota nada.
 struct SearchFilter {
     std::optional<qint64> collectionId;
@@ -154,11 +182,12 @@ struct SearchFilter {
     std::optional<qint64> tagId;
     int yearFrom = 0;
     int yearTo = 0;
+    Maintenance maintenance = Maintenance::None;
 
     bool isEmpty() const
     {
         return !collectionId && folder.isEmpty() && format.isEmpty() && language.isEmpty() && !authorId && !seriesId
-            && !tagId && !yearFrom && !yearTo;
+            && !tagId && !yearFrom && !yearTo && maintenance == Maintenance::None;
     }
 };
 
@@ -268,6 +297,33 @@ public:
     QList<QList<FileView>> exactDuplicates();
     CatalogTotals totals();
 
+    // Correcciones (M-4). Cada una es una operación del historial; devuelven cuántos libros
+    // han cambiado, y no apuntan nada si no cambia ninguno.
+    int editBooks(const QList<qint64> &workIds, const BookEdit &edit);
+    // Da por buenos el título y el autor deducidos.
+    int confirmBooks(const QList<qint64> &workIds);
+    // Vuelve a lo que dicen el fichero y Calibre.
+    int resetBooks(const QList<qint64> &workIds);
+
+    // Agrupación (M-6).
+    QList<DuplicateGroup> duplicateGroups();
+    int groupWorks(const QList<QList<qint64>> &groups);
+    int splitWork(qint64 workId);
+    int rejectGroups(const QList<QList<qint64>> &groups);
+
+    // Autores (M-5).
+    QList<AuthorInfo> authors();
+    void mergeAuthors(qint64 into, const QList<qint64> &others);
+    void renameAuthor(qint64 id, const QString &name);
+
+    // Deshacer (I-7), de lo último a lo primero.
+    std::optional<Change> lastChange();
+    std::optional<Change> undo();
+
+    QList<SavedSearch> savedSearches();
+    void saveSearch(const QString &name, const QString &data);
+    void deleteSearch(qint64 id);
+
     QStringList integrityProblems();
     void backupTo(const QString &destination);
     int schemaVersion();
@@ -282,6 +338,7 @@ private:
     QSqlQuery &statement(const QString &sql);
     void configure();
     void migrate(const QList<Migration> &migrations);
+    int checkCatalog(int target);
     void checkRoot(const QString &root, qint64 exceptId);
 
     qint64 authorId(const AuthorName &name);
@@ -294,12 +351,36 @@ private:
     void storeExtracted(qint64 fileId, const QString &source, const BookMetadata &metadata);
     void indexWork(qint64 workId);
     void removeOrphans();
+
+    // Tiene ficheros. Una obra que se ha agrupado en otra se queda vacía y no se puede corregir.
+    bool isLive(qint64 workId);
+    qint64 primaryFile(qint64 workId);
+    qint64 primaryEdition(qint64 workId);
+    BookMetadata extracted(qint64 fileId, const QString &source);
+    std::optional<ResolvedBook> resolveStored(qint64 workId);
+    QString sourceSignature(qint64 workId);
+    QJsonValue readField(qint64 workId, const QString &field);
+    void writeField(qint64 workId, const QString &field, const QJsonValue &value);
+    bool isFieldCorrected(qint64 workId, const QString &field);
+    void setFieldCorrected(qint64 workId, const QString &field, bool corrected);
+    QJsonValue resolvedField(const ResolvedBook &book, const QString &field);
+    QJsonObject snapshot(qint64 workId, const QStringList &fields);
+    void restore(const QJsonObject &snapshot);
+    void updateIncomplete(qint64 workId, bool incomplete);
+    void updateAuthorSort(qint64 workId);
+    void reindexAuthorWorks(qint64 authorId);
+    void addHistory(ChangeType type, int count, const QString &name, qint64 work, const QJsonObject &data);
+    void clearHistory();
+    QString workTitle(qint64 workId);
+    void fillProbableDuplicates();
+    QList<qint64> likelyDuplicatesOf(qint64 workId);
     KnownFile knownFileFrom(QSqlQuery &query);
     static FileLocation locationFrom(const QSqlQuery &query, int first);
 
     QString path_;
     QString connectionName_;
     std::unordered_map<std::string, std::unique_ptr<QSqlQuery>> statements_;
+    qint64 probablesVersion_ = -1; // de qué versión del catálogo es la tabla temporal de repetidos
 };
 
 } // namespace libros

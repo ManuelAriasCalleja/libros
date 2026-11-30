@@ -12,9 +12,13 @@ add_library(libros_core STATIC
     include/libros/Library.hpp
     src/MetadataSource.cpp
     src/Migrations.cpp
+    src/Resolve.cpp
     src/Scanner.cpp
     src/Search.cpp
+    src/SimilarAuthors.cpp
     src/Store.cpp
+    src/StoreDuplicates.cpp
+    src/StoreEdit.cpp
     src/Text.cpp
     src/Values.cpp
 )

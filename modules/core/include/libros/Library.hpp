@@ -46,6 +46,25 @@ public:
     // Comprueba que el fichero está antes de abrirlo, por si el disco se ha desconectado.
     void prepareOpen(qint64 fileId, OpenMode mode);
 
+    // Correcciones: cada una responde con `changed`, y con `problem` si no se puede.
+    void loadBooks(const QList<qint64> &workIds); // para corregirlos
+    void edit(const QList<qint64> &workIds, const BookEdit &edit);
+    void confirm(const QList<qint64> &workIds);
+    void reset(const QList<qint64> &workIds);
+    void group(const QList<QList<qint64>> &groups);
+    void split(qint64 workId);
+    void reject(const QList<QList<qint64>> &groups);
+    void mergeAuthors(qint64 into, const QList<qint64> &others);
+    void renameAuthor(qint64 id, const QString &name);
+    void undo();
+    void loadHistory();
+    void loadDuplicates();
+    void loadAuthors();
+
+    void loadSavedSearches();
+    void saveSearch(const QString &name, const QString &data);
+    void deleteSearch(qint64 id);
+
     void addFolder(const QString &path);
     void moveCollection(qint64 id, const QString &path);
     void removeCollection(qint64 id);
@@ -68,6 +87,15 @@ signals:
     void issuesReady(const QList<libros::Issue> &issues);
     void fileReady(const QString &path, libros::OpenMode mode);
 
+    void booksReady(const QList<libros::BookView> &books);
+    // Se ha hecho, o deshecho, una operación: el catálogo ha cambiado.
+    void changed(const libros::Change &change, bool undone);
+    // Lo que se puede deshacer ahora; nada, si `has` es falso.
+    void historyReady(bool has, const libros::Change &change);
+    void duplicatesReady(const QList<libros::DuplicateGroup> &groups);
+    void authorsReady(const QList<libros::AuthorInfo> &authors, const QList<QList<qint64>> &similar);
+    void savedSearchesReady(const QList<libros::SavedSearch> &searches);
+
     // Ha cambiado la lista de colecciones.
     void collectionsChanged();
 
@@ -81,6 +109,8 @@ private:
     class Worker;
     using Task = std::function<void(Store &)>;
     void post(Worker *worker, Task task);
+    void change(std::function<int(Store &)> operation);
+    void emitHistory(Store &store);
     void scanInBackground(qint64 collectionId);
     void finishScan();
 

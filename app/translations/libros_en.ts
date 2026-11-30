@@ -172,6 +172,112 @@
         <source>Libros</source>
         <translation>Books</translation>
     </message>
+    <message>
+        <source>El programa está ocupado con los libros. Inténtalo dentro de un momento.</source>
+        <translation>The program is busy with your books. Try again in a moment.</translation>
+    </message>
+    <message>
+        <source>Otro programa está actualizando el catálogo. Inténtalo dentro de un momento.</source>
+        <translation>Another program is updating the catalogue. Try again in a moment.</translation>
+    </message>
+    <message>
+        <source>No se ha podido guardar la copia de seguridad del catálogo.</source>
+        <translation>The catalogue backup could not be saved.</translation>
+    </message>
+    <message>
+        <source>El título no puede quedar vacío.</source>
+        <translation>The title cannot be empty.</translation>
+    </message>
+    <message>
+        <source>Ese ISBN no es válido. Compruébalo, o deja la casilla vacía.</source>
+        <translation>That ISBN is not valid. Check it, or leave the box empty.</translation>
+    </message>
+    <message>
+        <source>La fecha tiene que ser un año, como 1985, o una fecha completa, como 1985-04-23.</source>
+        <translation>The date must be a year, such as 1985, or a full date, such as 1985-04-23.</translation>
+    </message>
+    <message>
+        <source>Ese autor ya no está en el catálogo.</source>
+        <translation>That author is no longer in the catalogue.</translation>
+    </message>
+    <message>
+        <source>El nombre no puede quedar vacío.</source>
+        <translation>The name cannot be empty.</translation>
+    </message>
+    <message>
+        <source>Ya hay otro autor con ese nombre. Si son la misma persona, elige los dos y únelos.</source>
+        <translation>There is already another author with that name. If they are the same person, select both and merge them.</translation>
+    </message>
+</context>
+<context>
+    <name>libros::AuthorsDialog</name>
+    <message>
+        <source>Autores</source>
+        <translation>Authors</translation>
+    </message>
+    <message>
+        <source>¿Qué nombre se queda? Puedes elegir uno o escribir otro.</source>
+        <translation>Which name should stay? You can choose one or type another.</translation>
+    </message>
+    <message>
+        <source>Escribe el nombre correcto.</source>
+        <translation>Type the correct name.</translation>
+    </message>
+    <message>
+        <source>Aceptar</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Si un autor sale con varios nombres, elígelos todos (con la tecla Control) y únelos. El programa recordará que son la misma persona.</source>
+        <translation>If an author appears under several names, select them all (with the Control key) and merge them. The program will remember that they are the same person.</translation>
+    </message>
+    <message>
+        <source>Buscar un autor…</source>
+        <translation>Search for an author…</translation>
+    </message>
+    <message>
+        <source>Buscar un autor</source>
+        <translation>Search for an author</translation>
+    </message>
+    <message>
+        <source>Solo los que se &amp;parecen a otro</source>
+        <translation>Only those who &amp;resemble another</translation>
+    </message>
+    <message>
+        <source>&amp;Unir los elegidos…</source>
+        <translation>&amp;Merge selected…</translation>
+    </message>
+    <message>
+        <source>Cambiar &amp;nombre…</source>
+        <translation>Change &amp;name…</translation>
+    </message>
+    <message>
+        <source>&amp;Ver sus libros</source>
+        <translation>&amp;View their books</translation>
+    </message>
+    <message>
+        <source>&amp;Cerrar</source>
+        <translation>&amp;Close</translation>
+    </message>
+    <message>
+        <source>Solo los que se &amp;parecen a otro (%1)</source>
+        <translation>Only those who &amp;resemble another (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>libros::AuthorsModel</name>
+    <message>
+        <source>Autor</source>
+        <translation>Author</translation>
+    </message>
+    <message>
+        <source>Libros</source>
+        <translation>Books</translation>
+    </message>
 </context>
 <context>
     <name>libros::BookModel</name>
@@ -180,9 +286,11 @@
         <translation>%1, by %2</translation>
     </message>
     <message numerus="yes">
-        <source>%1 y %n sitio(s) más</source>
+        <source>%1 y %Ln sitio(s) más</source>
         <translation>
-            <numerusform>%1 and %n more place</numerusform><numerusform>%1 and %n more places</numerusform></translation>
+            <numerusform>%1 and %Ln more place</numerusform>
+            <numerusform>%1 and %Ln more places</numerusform>
+        </translation>
     </message>
     <message>
         <source>Título</source>
@@ -220,9 +328,11 @@
         <translation>&amp;Show in folder</translation>
     </message>
     <message numerus="yes">
-        <source>Está en %n fichero(s):</source>
+        <source>Está en %Ln fichero(s):</source>
         <translation>
-            <numerusform>It is in %n file:</numerusform><numerusform>It is in %n files:</numerusform></translation>
+            <numerusform>It is in %Ln file:</numerusform>
+            <numerusform>It is in %Ln files:</numerusform>
+        </translation>
     </message>
     <message>
         <source>, n.º %1</source>
@@ -283,6 +393,243 @@
     <message>
         <source>Los datos se han deducido del nombre del fichero y pueden no ser exactos.</source>
         <translation>These details were worked out from the file name and may not be accurate.</translation>
+    </message>
+    <message>
+        <source>&amp;Corregir los datos…</source>
+        <translation>&amp;Edit details…</translation>
+    </message>
+    <message>
+        <source>&amp;Agrupar: son el mismo libro</source>
+        <translation>&amp;Group: they are the same book</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) elegido(s)</source>
+        <translation>
+            <numerusform>%Ln book selected</numerusform><numerusform>%Ln books selected</numerusform></translation>
+    </message>
+    <message>
+        <source>Son correctos</source>
+        <translation>They are correct</translation>
+    </message>
+    <message numerus="yes">
+        <source>Este libro está en %Ln formato(s): %1.</source>
+        <translation>
+            <numerusform>This book is in %Ln format: %1.</numerusform><numerusform>This book is in %Ln formats: %1.</numerusform></translation>
+    </message>
+    <message>
+        <source>Hay varias copias de este libro.</source>
+        <translation>There are several copies of this book.</translation>
+    </message>
+    <message>
+        <source>No son el mismo libro</source>
+        <translation>They are not the same book</translation>
+    </message>
+    <message>
+        <source>Parece que está repetido.</source>
+        <translation>It seems to be repeated.</translation>
+    </message>
+    <message>
+        <source>Ver los repetidos</source>
+        <translation>See the duplicates</translation>
+    </message>
+    <message>
+        <source>Has corregido datos de este libro.</source>
+        <translation>You have edited this book’s details.</translation>
+    </message>
+    <message>
+        <source>Volver a los del fichero</source>
+        <translation>Go back to the file’s</translation>
+    </message>
+</context>
+<context>
+    <name>libros::DuplicatesDialog</name>
+    <message>
+        <source>Libros repetidos</source>
+        <translation>Duplicate books</translation>
+    </message>
+    <message>
+        <source>Marcar &amp;todos</source>
+        <translation>Check &amp;all</translation>
+    </message>
+    <message>
+        <source>&amp;No marcar ninguno</source>
+        <translation>Check &amp;none</translation>
+    </message>
+    <message>
+        <source>&amp;Ver el libro</source>
+        <translation>&amp;View book</translation>
+    </message>
+    <message>
+        <source>No son el &amp;mismo libro</source>
+        <translation>They are &amp;not the same book</translation>
+    </message>
+    <message>
+        <source>&amp;Cerrar</source>
+        <translation>&amp;Close</translation>
+    </message>
+    <message>
+        <source>No hay ningún libro que parezca repetido.</source>
+        <translation>No book seems to be repeated.</translation>
+    </message>
+    <message>
+        <source>Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. No se borra nada y se puede deshacer. Desmarca los que no quieras agrupar.</source>
+        <translation>Each group seems to be the same book. If you group them, they will be shown as one, with all their files. Nothing is deleted and it can be undone. Uncheck the ones you do not want to group.</translation>
+    </message>
+    <message>
+        <source>&amp;Agrupar los marcados (%1)</source>
+        <translation>&amp;Group checked (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>libros::DuplicatesModel</name>
+    <message numerus="yes">
+        <source>%Ln libro(s)</source>
+        <translation>
+            <numerusform>%Ln book</numerusform><numerusform>%Ln books</numerusform></translation>
+    </message>
+    <message>
+        <source>Ficheros idénticos</source>
+        <translation>Identical files</translation>
+    </message>
+    <message>
+        <source>Mismo título y autor</source>
+        <translation>Same title and author</translation>
+    </message>
+    <message>
+        <source>Mismo ISBN, pero con otro título o autor</source>
+        <translation>Same ISBN, but another title or author</translation>
+    </message>
+    <message>
+        <source>Título</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Autor</source>
+        <translation>Author</translation>
+    </message>
+    <message>
+        <source>Formato</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Dónde está</source>
+        <translation>Where it is</translation>
+    </message>
+</context>
+<context>
+    <name>libros::EditDialog</name>
+    <message>
+        <source>Corregir los datos</source>
+        <translation>Edit details</translation>
+    </message>
+    <message numerus="yes">
+        <source>Corregir %Ln libro(s)</source>
+        <translation>
+            <numerusform>Edit %Ln book</numerusform><numerusform>Edit %Ln books</numerusform></translation>
+    </message>
+    <message>
+        <source>Los cambios se guardan en el programa. El fichero del libro no se toca.</source>
+        <translation>Changes are kept in the program. The book file is not touched.</translation>
+    </message>
+    <message>
+        <source>Solo cambia lo que escribas. Lo que dejes como está se queda como lo tenga cada libro. Los ficheros de los libros no se tocan.</source>
+        <translation>Only what you type changes. Whatever you leave as it is stays as each book has it. The book files are not touched.</translation>
+    </message>
+    <message>
+        <source>&amp;Título:</source>
+        <translation>&amp;Title:</translation>
+    </message>
+    <message>
+        <source>A&amp;utores:</source>
+        <translation>&amp;Authors:</translation>
+    </message>
+    <message>
+        <source>Si hay varios, sepáralos con punto y coma: Julio Ferrán; Eva Nadal</source>
+        <translation>If there are several, separate them with semicolons: Julio Ferrán; Eva Nadal</translation>
+    </message>
+    <message>
+        <source>&amp;Serie:</source>
+        <translation>&amp;Series:</translation>
+    </message>
+    <message>
+        <source>&amp;Número en la serie:</source>
+        <translation>&amp;Number in the series:</translation>
+    </message>
+    <message>
+        <source>(varios)</source>
+        <translation>(several)</translation>
+    </message>
+    <message>
+        <source>(no se sabe)</source>
+        <translation>(unknown)</translation>
+    </message>
+    <message>
+        <source>&amp;Idioma:</source>
+        <translation>&amp;Language:</translation>
+    </message>
+    <message>
+        <source>&amp;Editorial:</source>
+        <translation>&amp;Publisher:</translation>
+    </message>
+    <message>
+        <source>&amp;Año o fecha:</source>
+        <translation>&amp;Year or date:</translation>
+    </message>
+    <message>
+        <source>Un año, como 1985, o una fecha, como 1985-04-23</source>
+        <translation>A year, such as 1985, or a date, such as 1985-04-23</translation>
+    </message>
+    <message>
+        <source>IS&amp;BN:</source>
+        <translation>IS&amp;BN:</translation>
+    </message>
+    <message>
+        <source>Eti&amp;quetas:</source>
+        <translation>Ta&amp;gs:</translation>
+    </message>
+    <message>
+        <source>Separadas por comas</source>
+        <translation>Separated by commas</translation>
+    </message>
+    <message>
+        <source>&amp;Descripción:</source>
+        <translation>&amp;Description:</translation>
+    </message>
+    <message>
+        <source>Añadir eti&amp;quetas:</source>
+        <translation>Add ta&amp;gs:</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar etiquetas:</source>
+        <translation>&amp;Remove tags:</translation>
+    </message>
+    <message>
+        <source>Guardar</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>&amp;Volver a los datos del fichero</source>
+        <translation>&amp;Go back to the file’s details</translation>
+    </message>
+    <message>
+        <source>El título no puede quedar vacío.</source>
+        <translation>The title cannot be empty.</translation>
+    </message>
+    <message>
+        <source>Ese ISBN no es válido. Compruébalo, o deja la casilla vacía.</source>
+        <translation>That ISBN is not valid. Check it, or leave the box empty.</translation>
+    </message>
+    <message>
+        <source>La fecha tiene que ser un año, como 1985, o una fecha completa, como 1985-04-23.</source>
+        <translation>The date must be a year, such as 1985, or a full date, such as 1985-04-23.</translation>
+    </message>
+    <message>
+        <source>El número en la serie tiene que ser un número.</source>
+        <translation>The number in the series must be a number.</translation>
     </message>
 </context>
 <context>
@@ -370,6 +717,46 @@
     <message>
         <source>Quitar el filtro por la serie %1</source>
         <translation>Remove the filter by series %1</translation>
+    </message>
+    <message>
+        <source>&amp;Revisar</source>
+        <translation>Re&amp;view</translation>
+    </message>
+    <message>
+        <source>Con datos incompletos</source>
+        <translation>With incomplete details</translation>
+    </message>
+    <message>
+        <source>Sin portada</source>
+        <translation>Without a cover</translation>
+    </message>
+    <message>
+        <source>Sin autor</source>
+        <translation>Without an author</translation>
+    </message>
+    <message>
+        <source>Sin idioma</source>
+        <translation>Without a language</translation>
+    </message>
+    <message>
+        <source>Ficheros idénticos</source>
+        <translation>Identical files</translation>
+    </message>
+    <message>
+        <source>Parecen repetidos</source>
+        <translation>Seem to be repeated</translation>
+    </message>
+    <message>
+        <source>Corregidos por mí</source>
+        <translation>Edited by me</translation>
+    </message>
+    <message>
+        <source>Agrupados</source>
+        <translation>Grouped</translation>
+    </message>
+    <message>
+        <source>Búsquedas guardadas</source>
+        <translation>Saved searches</translation>
     </message>
 </context>
 <context>
@@ -577,6 +964,124 @@ Searches all your book collections at once. It never moves, changes or deletes a
         <source>%1 libros encontrados</source>
         <translation>%1 books found</translation>
     </message>
+    <message>
+        <source>Olvidar esta búsqueda</source>
+        <translation>Forget this search</translation>
+    </message>
+    <message>
+        <source>&amp;Deshacer: %1</source>
+        <translation>&amp;Undo: %1</translation>
+    </message>
+    <message>
+        <source>&amp;Deshacer</source>
+        <translation>&amp;Undo</translation>
+    </message>
+    <message>
+        <source>&amp;Editar</source>
+        <translation>&amp;Edit</translation>
+    </message>
+    <message>
+        <source>&amp;Corregir los datos…</source>
+        <translation>&amp;Edit details…</translation>
+    </message>
+    <message>
+        <source>Dar por &amp;buenos los datos</source>
+        <translation>Accept the &amp;details as correct</translation>
+    </message>
+    <message>
+        <source>&amp;Volver a los datos del fichero</source>
+        <translation>&amp;Go back to the file’s details</translation>
+    </message>
+    <message>
+        <source>&amp;Agrupar: son el mismo libro</source>
+        <translation>&amp;Group: they are the same book</translation>
+    </message>
+    <message>
+        <source>&amp;Separar: no son el mismo libro</source>
+        <translation>&amp;Split: they are not the same book</translation>
+    </message>
+    <message>
+        <source>Libros &amp;repetidos…</source>
+        <translation>Duplicate &amp;books…</translation>
+    </message>
+    <message>
+        <source>A&amp;utores…</source>
+        <translation>A&amp;uthors…</translation>
+    </message>
+    <message>
+        <source>&amp;Guardar esta búsqueda…</source>
+        <translation>&amp;Save this search…</translation>
+    </message>
+    <message>
+        <source>&amp;Olvidar una búsqueda guardada</source>
+        <translation>&amp;Forget a saved search</translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a corregir %Ln libro(s) a la vez. ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>You are about to edit %Ln book at once. Do you want to continue?</numerusform><numerusform>You are about to edit %Ln books at once. Do you want to continue?</numerusform></translation>
+    </message>
+    <message>
+        <source>Seguir</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>Agrupando los libros…</source>
+        <translation>Grouping the books…</translation>
+    </message>
+    <message>
+        <source>Corregido «%1».</source>
+        <translation>Edited “%1”.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Corregidos %Ln libro(s).</source>
+        <translation>
+            <numerusform>Edited %Ln book.</numerusform><numerusform>Edited %Ln books.</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Dados por buenos los datos de %Ln libro(s).</source>
+        <translation>
+            <numerusform>Accepted the details of %Ln book.</numerusform><numerusform>Accepted the details of %Ln books.</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Vuelto a los datos del fichero en %Ln libro(s).</source>
+        <translation>
+            <numerusform>Went back to the file’s details for %Ln book.</numerusform><numerusform>Went back to the file’s details for %Ln books.</numerusform></translation>
+    </message>
+    <message>
+        <source>Agrupado «%1».</source>
+        <translation>Grouped “%1”.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Hechos %Ln grupo(s) de libros.</source>
+        <translation>
+            <numerusform>Made %Ln group of books.</numerusform><numerusform>Made %Ln groups of books.</numerusform></translation>
+    </message>
+    <message>
+        <source>Separado «%1».</source>
+        <translation>Split “%1”.</translation>
+    </message>
+    <message>
+        <source>Anotado que no son el mismo libro.</source>
+        <translation>Noted that they are not the same book.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Unidos %Ln autor(es) en «%1».</source>
+        <translation>
+            <numerusform>Merged %Ln author into “%1”.</numerusform><numerusform>Merged %Ln authors into “%1”.</numerusform></translation>
+    </message>
+    <message>
+        <source>Cambiado el nombre de «%1».</source>
+        <translation>Changed the name of “%1”.</translation>
+    </message>
+    <message>
+        <source>Deshecho: %1</source>
+        <translation>Undone: %1</translation>
+    </message>
+    <message>
+        <source>¿Cómo quieres llamar a esta búsqueda?</source>
+        <translation>What do you want to call this search?</translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>
@@ -640,27 +1145,46 @@ Searches all your book collections at once. It never moves, changes or deletes a
         <translation>“%1” is not available right now; its books are still listed.</translation>
     </message>
     <message numerus="yes">
-        <source>Se han encontrado %n libro(s) nuevo(s).</source>
+        <source>Se han encontrado %Ln libro(s) nuevo(s).</source>
         <translation>
-            <numerusform>%n new book found.</numerusform><numerusform>%n new books found.</numerusform></translation>
+            <numerusform>%Ln new book found.</numerusform>
+            <numerusform>%Ln new books found.</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
-        <source>%n libro(s) ya no está(n) en su carpeta.</source>
+        <source>%Ln libro(s) ya no está(n) en su carpeta.</source>
         <translation>
-            <numerusform>%n book is no longer in its folder.</numerusform><numerusform>%n books are no longer in their folder.</numerusform></translation>
+            <numerusform>%Ln book is no longer in its folder.</numerusform>
+            <numerusform>%Ln books are no longer in their folder.</numerusform>
+        </translation>
     </message>
     <message>
         <source>La búsqueda de libros se ha parado; seguirá la próxima vez.</source>
         <translation>The search for books was stopped; it will continue next time.</translation>
     </message>
     <message numerus="yes">
-        <source>Hay %n libro(s) con algún problema.</source>
+        <source>Hay %Ln libro(s) con algún problema.</source>
         <translation>
-            <numerusform>%n book has a problem.</numerusform><numerusform>%n books have problems.</numerusform></translation>
+            <numerusform>%Ln book has a problem.</numerusform>
+            <numerusform>%Ln books have problems.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Ver lista</source>
         <translation>See list</translation>
+    </message>
+    <message>
+        <source>Deshacer</source>
+        <translation>Undo</translation>
+    </message>
+    <message numerus="yes">
+        <source>Parece que hay %Ln libro(s) repetido(s).</source>
+        <translation>
+            <numerusform>%Ln book seems to be repeated.</numerusform><numerusform>%Ln books seem to be repeated.</numerusform></translation>
+    </message>
+    <message>
+        <source>Ver</source>
+        <translation>View</translation>
     </message>
 </context>
 </TS>

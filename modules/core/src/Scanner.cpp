@@ -5,6 +5,7 @@
 #include "libros/Errors.hpp"
 #include "libros/FileNames.hpp"
 #include "libros/Hash.hpp"
+#include "libros/Resolve.hpp"
 #include "libros/Text.hpp"
 
 #include "NativePath.hpp"
@@ -205,49 +206,6 @@ void keepFirstVolumes(QList<WalkEntry> &files)
         const auto m = re.match(entry.path);
         return m.hasMatch() && m.captured(2).toInt() > first.value(pathKey(m.captured(1)));
     });
-}
-
-// Completa con el nombre del fichero lo que falte (M-2).
-ResolvedBook resolve(const Processed &p, const Externals &externals, const KnownAuthor &known)
-{
-    const QString &path = p.file.path;
-    ResolvedBook book;
-    book.extracted = p.metadata;
-    book.external = p.external;
-    if (p.external)
-        book.externalSource = externals.source(path);
-    book.current = p.external ? mergeMetadata(p.metadata, *p.external) : p.metadata;
-    const BookMetadata &m = book.current;
-    book.title = m.title;
-    book.series = m.series;
-    book.seriesIndex = m.seriesIndex;
-    for (const Contributor &c : m.contributors) {
-        const AuthorName name = parseAuthor(c.name, c.fileAs);
-        if (!name.isEmpty() && !(c.role == Role::Author && isPlaceholderAuthor(name.key)))
-            book.people.append({ name, c.role });
-    }
-    const bool hasAuthor = std::any_of(book.people.cbegin(), book.people.cend(),
-        [](const auto &person) { return person.second == Role::Author; });
-    if (!book.title.isEmpty() && hasAuthor)
-        return book;
-
-    book.incomplete = true;
-    const NameGuess guess = guessFromPath(path, known);
-    if (book.title.isEmpty())
-        book.title = guess.title.isEmpty() ? path.section(QLatin1Char('/'), -1) : guess.title;
-    if (!hasAuthor && !guess.author.isEmpty()) {
-        const QStringList names = splitAuthors(guess.author);
-        for (const QString &n : names) {
-            const AuthorName name = parseAuthor(n);
-            if (!name.isEmpty() && !isPlaceholderAuthor(name.key))
-                book.people.append({ name, Role::Author });
-        }
-    }
-    if (book.series.isEmpty() && !guess.series.isEmpty()) {
-        book.series = guess.series;
-        book.seriesIndex = guess.seriesIndex;
-    }
-    return book;
 }
 
 // Reparte trabajos entre hilos y entrega los resultados, en el hilo que llama, por tandas.
@@ -703,7 +661,7 @@ private:
             if (p.file.unreadable)
                 store_.markUnreadable(file.id, p.file);
             else
-                store_.updateBook(file.id, p.file, resolve(p, *externals_, known_));
+                store_.updateBook(file.id, p.file, resolveProcessed(p));
             ++summary_.updated;
             if (p.issue)
                 recordIssue(file.id, p);
@@ -716,16 +674,22 @@ private:
                 store_.relocateFile(source->id, collection_.id, p.file.path, p.file.mtimeMs);
                 // Los metadatos externos son los de su sitio nuevo; las correcciones se conservan.
                 if (!p.file.unreadable)
-                    store_.updateBook(source->id, p.file, resolve(p, *externals_, known_));
+                    store_.updateBook(source->id, p.file, resolveProcessed(p));
                 ++summary_.moved;
                 return;
             }
         }
-        const ResolvedBook book = resolve(p, *externals_, known_);
+        const ResolvedBook book = resolveProcessed(p);
         const qint64 id = store_.insertBook(collection_.id, p.file, book);
         ++summary_.added;
         if (p.issue)
             recordIssue(id, p);
+    }
+
+    ResolvedBook resolveProcessed(const Processed &p) const
+    {
+        const QString source = p.external ? externals_->source(p.file.path) : QString();
+        return resolveBook(p.metadata, p.external, source, p.file.path, known_);
     }
 
     void recordIssue(qint64 fileId, const Processed &p)

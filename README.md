@@ -3,7 +3,7 @@
 Cataloga colecciones de libros electrónicos y permite encontrarlos al instante, **sin
 modificar nunca los ficheros**. C++20, Qt 6 y SQLite; Linux y Windows.
 
-Hechas la fase 1 (núcleo y línea de órdenes) y la 2 (aplicación con ventana). Las
+Hechas las fases 1 (núcleo y línea de órdenes), 2 (ventana) y 3 (corregir, agrupar y deshacer). Las
 especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
 pendiente en [`docs/estado.md`](docs/estado.md).
 
@@ -26,7 +26,7 @@ build-release/app/libros
 
 La primera vez pide la carpeta de los libros; después los pone al día al arrancar. Con el
 teclado: `Ctrl+F` buscar, flecha abajo o Intro para pasar a la lista, Intro para abrir, `F5`
-actualizar, `Ctrl+1` portadas, `Ctrl+2` lista, `Ctrl++` y `Ctrl+-` el tamaño de la letra.
+actualizar, `F2` corregir, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista, `Ctrl++` y `Ctrl+-` el tamaño de la letra.
 
 ### Línea de órdenes
 

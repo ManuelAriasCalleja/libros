@@ -20,6 +20,12 @@ especificaciones, con estas precisiones:
 - **`indice_metadatos`** guarda el texto ya normalizado por `fold`, y lo mismo se le hace a la
   consulta; no depende de las tildes que conozca la versión de SQLite de cada sistema.
 - **`indice_metadatos.contenido`** son los nombres de lo que hay dentro de los comprimidos.
+- **`obra.principal`** es el fichero del que salen los datos de una obra que agrupa varios; sin
+  él, el primero que se catalogó. **`edicion.obra_previa`** es de qué obra vino al agrupar, para
+  poder separarla con las correcciones que tuviera.
+- **`distinto`**: pares de obras que el usuario ha dicho que no son la misma.
+- **Una obra sin ediciones** se ha agrupado en otra: no se ve, no se busca y no se corrige
+  (`Store::isLive`), pero no se borra mientras alguna edición venga de ella.
 - **`indice_texto`** no está: se crea en la fase 4, cuando se haya medido.
 - **Las rutas** se guardan en la forma exacta del disco (`ruta`), que es con la que se abren,
   y se comparan por `ruta_clave` (NFC, sin mayúsculas).

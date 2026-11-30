@@ -18,7 +18,7 @@ namespace libros {
 
 namespace {
 
-enum ItemRole { CollectionRole = Qt::UserRole + 1, FolderRole, CountRole };
+enum ItemRole { CollectionRole = Qt::UserRole + 1, FolderRole, SavedRole };
 
 QComboBox *makeBox(QWidget *parent)
 {
@@ -78,6 +78,11 @@ FilterPanel::FilterPanel(QWidget *parent)
     tag_->completer()->setCompletionMode(QCompleter::PopupCompletion);
     tag_->completer()->setFilterMode(Qt::MatchContains);
     tagLabel_->setBuddy(tag_);
+    maintenanceLabel_ = new QLabel(this);
+    maintenance_ = makeBox(this);
+    for (int i = 0; i <= int(Maintenance::Grouped); ++i)
+        maintenance_->addItem(QString(), i);
+    maintenanceLabel_->setBuddy(maintenance_);
     yearLabel_ = new QLabel(this);
     yearFrom_ = new QSpinBox(this);
     yearTo_ = new QSpinBox(this);
@@ -97,6 +102,8 @@ FilterPanel::FilterPanel(QWidget *parent)
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(collectionsLabel_);
+    // Aunque falte sitio, que se vean unas cuantas carpetas.
+    tree_->setMinimumHeight(tree_->fontMetrics().height() * 8);
     layout->addWidget(tree_, 1);
     layout->addWidget(add_);
     layout->addSpacing(8);
@@ -111,17 +118,35 @@ FilterPanel::FilterPanel(QWidget *parent)
     layout->addWidget(tag_);
     layout->addWidget(yearLabel_);
     layout->addLayout(years);
+    layout->addWidget(maintenanceLabel_);
+    layout->addWidget(maintenance_);
     layout->addWidget(clear_);
 
     connect(add_, &QPushButton::clicked, this, &FilterPanel::addFolderRequested);
-    connect(tree_, &QTreeWidget::currentItemChanged, this, &FilterPanel::changed);
+    connect(tree_, &QTreeWidget::currentItemChanged, this, [this] {
+        if (updating_)
+            return;
+        if (const std::optional<SavedSearch> search = selectedSearch())
+            emit savedSearchChosen(*search);
+        else
+            changed();
+    });
     connect(tree_, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint &at) {
-        if (QTreeWidgetItem *item = tree_->itemAt(at); item && item->data(0, CollectionRole).isValid()) {
+        QTreeWidgetItem *item = tree_->itemAt(at);
+        if (!item)
+            return;
+        for (const SavedSearch &search : std::as_const(saved_)) {
+            if (item->data(0, SavedRole).isValid() && item->data(0, SavedRole).toLongLong() == search.id) {
+                emit savedSearchMenuRequested(search, tree_->viewport()->mapToGlobal(at));
+                return;
+            }
+        }
+        if (item->data(0, CollectionRole).isValid()) {
             tree_->setCurrentItem(item);
             emit collectionMenuRequested(tree_->viewport()->mapToGlobal(at));
         }
     });
-    for (QComboBox *box : { format_, language_, tag_ })
+    for (QComboBox *box : { format_, language_, tag_, maintenance_ })
         connect(box, &QComboBox::currentIndexChanged, this, &FilterPanel::changed);
     // Escribir algo que no está en la lista, o borrarlo, es no filtrar por etiqueta.
     connect(tag_->lineEdit(), &QLineEdit::editingFinished, this, [this] {
@@ -154,6 +179,11 @@ void FilterPanel::retranslate()
     languageLabel_->setText(tr("&Idioma"));
     tagLabel_->setText(tr("E&tiqueta"));
     yearLabel_->setText(tr("&Año de publicación"));
+    maintenanceLabel_->setText(tr("&Revisar"));
+    const QStringList kinds { tr("Todos los libros"), tr("Con datos incompletos"), tr("Sin portada"), tr("Sin autor"),
+        tr("Sin idioma"), tr("Ficheros idénticos"), tr("Parecen repetidos"), tr("Corregidos por mí"), tr("Agrupados") };
+    for (int i = 0; i < kinds.size(); ++i)
+        maintenance_->setItemText(i, kinds[i]);
     yearFrom_->setAccessibleName(tr("Desde el año"));
     yearTo_->setAccessibleName(tr("Hasta el año"));
     yearFrom_->setSpecialValueText(tr("desde"));
@@ -206,6 +236,17 @@ void FilterPanel::setFacets(const Facets &facets)
         const qint64 id = c.collection.id;
         item->setExpanded(known.contains(id) ? expanded.contains(id) : c.folders.size() <= 40);
     }
+    if (!saved_.isEmpty()) {
+        auto *title = new QTreeWidgetItem(tree_);
+        title->setText(0, tr("Búsquedas guardadas"));
+        title->setFlags(Qt::ItemIsEnabled);
+        for (const SavedSearch &search : std::as_const(saved_)) {
+            auto *item = new QTreeWidgetItem(title);
+            item->setText(0, search.name);
+            item->setData(0, SavedRole, search.id);
+        }
+        title->setExpanded(true);
+    }
     tree_->setCurrentItem(current);
 
     QList<std::pair<QString, QVariant>> formats, languages, tags;
@@ -232,6 +273,7 @@ SearchFilter FilterPanel::filter() const
     f.language = language_->currentData().toString();
     if (tag_->currentData().isValid())
         f.tagId = tag_->currentData().toLongLong();
+    f.maintenance = static_cast<Maintenance>(maintenance_->currentData().toInt());
     if (yearFrom_->value() > yearFrom_->minimum())
         f.yearFrom = yearFrom_->value();
     if (yearTo_->value() > yearTo_->minimum())
@@ -303,6 +345,102 @@ void FilterPanel::filterByTag(const NamedRef &tag)
     changed();
 }
 
+QStringList FilterPanel::languages() const
+{
+    QStringList codes;
+    for (const Facet &f : facets_.languages)
+        codes << f.name;
+    return codes;
+}
+
+std::optional<SavedSearch> FilterPanel::selectedSearch() const
+{
+    const QTreeWidgetItem *item = tree_->currentItem();
+    const QVariant id = item ? item->data(0, SavedRole) : QVariant();
+    for (const SavedSearch &search : saved_) {
+        if (id.isValid() && search.id == id.toLongLong())
+            return search;
+    }
+    return std::nullopt;
+}
+
+void FilterPanel::setSavedSearches(const QList<SavedSearch> &searches)
+{
+    saved_ = searches;
+    setFacets(facets_);
+}
+
+QJsonObject FilterPanel::toJson() const
+{
+    const SearchFilter f = filter();
+    QJsonObject json;
+    if (f.collectionId)
+        json.insert(QStringLiteral("coleccion"), *f.collectionId);
+    if (!f.folder.isEmpty())
+        json.insert(QStringLiteral("carpeta"), f.folder);
+    if (!f.format.isEmpty())
+        json.insert(QStringLiteral("formato"), f.format);
+    if (!f.language.isEmpty())
+        json.insert(QStringLiteral("idioma"), f.language);
+    if (f.tagId)
+        json.insert(QStringLiteral("etiqueta"), *f.tagId);
+    if (f.yearFrom)
+        json.insert(QStringLiteral("desde"), f.yearFrom);
+    if (f.yearTo)
+        json.insert(QStringLiteral("hasta"), f.yearTo);
+    if (f.maintenance != Maintenance::None)
+        json.insert(QStringLiteral("revisar"), int(f.maintenance));
+    if (author_)
+        json.insert(QStringLiteral("autor"),
+            QJsonObject { { QStringLiteral("id"), author_->id }, { QStringLiteral("nombre"), author_->name } });
+    if (series_)
+        json.insert(QStringLiteral("serie"),
+            QJsonObject { { QStringLiteral("id"), series_->id }, { QStringLiteral("nombre"), series_->name } });
+    return json;
+}
+
+void FilterPanel::fromJson(const QJsonObject &json)
+{
+    {
+        const QScopedValueRollback guard(updating_, true);
+        QTreeWidgetItem *current = tree_->topLevelItem(0);
+        const QVariant collection = json.value(QStringLiteral("coleccion")).toVariant();
+        const QString folder = json.value(QStringLiteral("carpeta")).toString();
+        for (int i = 0; collection.isValid() && i < tree_->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *item = tree_->topLevelItem(i);
+            if (item->data(0, CollectionRole) != QVariant(collection.toLongLong()))
+                continue;
+            current = item;
+            for (int j = 0; j < item->childCount(); ++j) {
+                if (!folder.isEmpty() && item->child(j)->data(0, FolderRole).toString() == folder)
+                    current = item->child(j);
+            }
+        }
+        tree_->setCurrentItem(current);
+        const auto choose = [](QComboBox *box, const QVariant &value) {
+            box->setCurrentIndex(value.isValid() ? std::max(0, box->findData(value)) : 0);
+        };
+        choose(format_, json.value(QStringLiteral("formato")).toVariant());
+        choose(language_, json.value(QStringLiteral("idioma")).toVariant());
+        choose(tag_, json.contains(QStringLiteral("etiqueta"))
+                ? QVariant(json.value(QStringLiteral("etiqueta")).toInteger())
+                : QVariant());
+        maintenance_->setCurrentIndex(
+            std::clamp(json.value(QStringLiteral("revisar")).toInt(), 0, maintenance_->count() - 1));
+        yearFrom_->setValue(json.value(QStringLiteral("desde")).toInt(yearFrom_->minimum()));
+        yearTo_->setValue(json.value(QStringLiteral("hasta")).toInt(yearTo_->minimum()));
+        const auto ref = [&](const QString &key) -> std::optional<NamedRef> {
+            if (!json.contains(key))
+                return std::nullopt;
+            const QJsonObject o = json.value(key).toObject();
+            return NamedRef { o.value(QStringLiteral("id")).toInteger(), o.value(QStringLiteral("nombre")).toString() };
+        };
+        author_ = ref(QStringLiteral("autor"));
+        series_ = ref(QStringLiteral("serie"));
+    }
+    changed();
+}
+
 void FilterPanel::clear()
 {
     {
@@ -310,7 +448,7 @@ void FilterPanel::clear()
         author_.reset();
         series_.reset();
         tree_->setCurrentItem(tree_->topLevelItem(0));
-        for (QComboBox *box : { format_, language_, tag_ })
+        for (QComboBox *box : { format_, language_, tag_, maintenance_ })
             box->setCurrentIndex(0);
         yearFrom_->setValue(yearFrom_->minimum());
         yearTo_->setValue(yearTo_->minimum());

@@ -4,35 +4,109 @@
 <context>
     <name>libros::BookModel</name>
     <message numerus="yes">
-        <source>%1 y %n sitio(s) más</source>
+        <source>%1 y %Ln sitio(s) más</source>
         <translation>
-            <numerusform>%1 y %n sitio más</numerusform><numerusform>%1 y %n sitios más</numerusform></translation>
+            <numerusform>%1 y %Ln sitio más</numerusform>
+            <numerusform>%1 y %Ln sitios más</numerusform>
+        </translation>
     </message>
 </context>
 <context>
     <name>libros::BookPanel</name>
     <message numerus="yes">
-        <source>Está en %n fichero(s):</source>
+        <source>Está en %Ln fichero(s):</source>
         <translation>
-            <numerusform>Está en %n fichero:</numerusform><numerusform>Está en %n ficheros:</numerusform></translation>
+            <numerusform>Está en %Ln fichero:</numerusform>
+            <numerusform>Está en %Ln ficheros:</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) elegido(s)</source>
+        <translation>
+            <numerusform>%Ln libro elegido</numerusform><numerusform>%Ln libros elegidos</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Este libro está en %Ln formato(s): %1.</source>
+        <translation>
+            <numerusform>Este libro está en %Ln formato: %1.</numerusform><numerusform>Este libro está en %Ln formatos: %1.</numerusform></translation>
+    </message>
+</context>
+<context>
+    <name>libros::DuplicatesModel</name>
+    <message numerus="yes">
+        <source>%Ln libro(s)</source>
+        <translation>
+            <numerusform>%Ln libro</numerusform><numerusform>%Ln libros</numerusform></translation>
+    </message>
+</context>
+<context>
+    <name>libros::EditDialog</name>
+    <message numerus="yes">
+        <source>Corregir %Ln libro(s)</source>
+        <translation>
+            <numerusform>Corregir %Ln libro</numerusform><numerusform>Corregir %Ln libros</numerusform></translation>
+    </message>
+</context>
+<context>
+    <name>libros::MainWindow</name>
+    <message numerus="yes">
+        <source>Vas a corregir %Ln libro(s) a la vez. ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>Vas a corregir %Ln libro a la vez. ¿Quieres seguir?</numerusform><numerusform>Vas a corregir %Ln libros a la vez. ¿Quieres seguir?</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Corregidos %Ln libro(s).</source>
+        <translation>
+            <numerusform>Corregido %Ln libro.</numerusform><numerusform>Corregidos %Ln libros.</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Dados por buenos los datos de %Ln libro(s).</source>
+        <translation>
+            <numerusform>Dados por buenos los datos de %Ln libro.</numerusform><numerusform>Dados por buenos los datos de %Ln libros.</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Vuelto a los datos del fichero en %Ln libro(s).</source>
+        <translation>
+            <numerusform>Vuelto a los datos del fichero en %Ln libro.</numerusform><numerusform>Vuelto a los datos del fichero en %Ln libros.</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Hechos %Ln grupo(s) de libros.</source>
+        <translation>
+            <numerusform>Hecho %Ln grupo de libros.</numerusform><numerusform>Hechos %Ln grupos de libros.</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Unidos %Ln autor(es) en «%1».</source>
+        <translation>
+            <numerusform>Unido %Ln autor en «%1».</numerusform><numerusform>Unidos %Ln autores en «%1».</numerusform></translation>
     </message>
 </context>
 <context>
     <name>libros::ScanBar</name>
     <message numerus="yes">
-        <source>Se han encontrado %n libro(s) nuevo(s).</source>
+        <source>Se han encontrado %Ln libro(s) nuevo(s).</source>
         <translation>
-            <numerusform>Se ha encontrado %n libro nuevo.</numerusform><numerusform>Se han encontrado %n libros nuevos.</numerusform></translation>
+            <numerusform>Se ha encontrado %Ln libro nuevo.</numerusform>
+            <numerusform>Se han encontrado %Ln libros nuevos.</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
-        <source>%n libro(s) ya no está(n) en su carpeta.</source>
+        <source>%Ln libro(s) ya no está(n) en su carpeta.</source>
         <translation>
-            <numerusform>%n libro ya no está en su carpeta.</numerusform><numerusform>%n libros ya no están en su carpeta.</numerusform></translation>
+            <numerusform>%Ln libro ya no está en su carpeta.</numerusform>
+            <numerusform>%Ln libros ya no están en su carpeta.</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
-        <source>Hay %n libro(s) con algún problema.</source>
+        <source>Hay %Ln libro(s) con algún problema.</source>
         <translation>
-            <numerusform>Hay %n libro con algún problema.</numerusform><numerusform>Hay %n libros con algún problema.</numerusform></translation>
+            <numerusform>Hay %Ln libro con algún problema.</numerusform>
+            <numerusform>Hay %Ln libros con algún problema.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Parece que hay %Ln libro(s) repetido(s).</source>
+        <translation>
+            <numerusform>Parece que hay %Ln libro repetido.</numerusform><numerusform>Parece que hay %Ln libros repetidos.</numerusform></translation>
     </message>
 </context>
 </TS>

@@ -6,6 +6,8 @@
 include(GNUInstallDirs)
 
 add_library(libros_gui STATIC
+    src/AuthorsDialog.cpp
+    src/AuthorsDialog.hpp
     src/BookModel.cpp
     src/BookModel.hpp
     src/BookPanel.cpp
@@ -14,6 +16,10 @@ add_library(libros_gui STATIC
     src/CoverDelegate.hpp
     src/CoverPainter.cpp
     src/CoverPainter.hpp
+    src/DuplicatesDialog.cpp
+    src/DuplicatesDialog.hpp
+    src/EditDialog.cpp
+    src/EditDialog.hpp
     src/FilterPanel.cpp
     src/FilterPanel.hpp
     src/IssuesDialog.cpp
@@ -49,11 +55,14 @@ set_target_properties(libros PROPERTIES WIN32_EXECUTABLE TRUE)
 #   cmake --build build --target libros_lupdate
 qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libros_es.ts
     SOURCES
-        src/BookModel.cpp src/BookPanel.cpp src/CoverDelegate.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
+        src/AuthorsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CoverDelegate.cpp src/DuplicatesDialog.cpp
+        src/EditDialog.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
         src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/main.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/FormatReader.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Library.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Store.cpp
+        ${PROJECT_SOURCE_DIR}/modules/core/src/StoreDuplicates.cpp
+        ${PROJECT_SOURCE_DIR}/modules/core/src/StoreEdit.cpp
     RESOURCE_PREFIX /i18n)
 
 install(TARGETS libros RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -6,3 +6,4 @@ endfunction()
 
 libros_core_test(tst_text)
 libros_core_test(tst_store)
+libros_core_test(tst_edit)

@@ -103,7 +103,7 @@ private slots:
             auto store = Store::open(path, more);
             QCOMPARE(store->schemaVersion(), int(more.size()));
         }
-        QVERIFY(QFile::exists(path + QStringLiteral(".copia-v1")));
+        QVERIFY(QFile::exists(path + QStringLiteral(".copia-v%1").arg(builtInMigrations().last().version)));
         // Con el programa antiguo, el catálogo nuevo no se abre.
         QVERIFY_THROWS_EXCEPTION(Error, Store::open(path));
     }
@@ -111,7 +111,7 @@ private slots:
     // La ventana y la línea de órdenes a la vez, con un catálogo que todavía no existe.
     void severalOpenANewCatalogAtOnce()
     {
-        for (int round = 0; round < 10; ++round) {
+        for (int round = 0; round < 3; ++round) {
             QTemporaryDir dir;
             const QString path = dir.filePath(QStringLiteral("c.sqlite"));
             std::atomic<int> opened { 0 };

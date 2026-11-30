@@ -13,10 +13,14 @@ ScanBar::ScanBar(QWidget *parent)
     message_->setTextFormat(Qt::PlainText);
     // Un nombre de colección muy largo no debe ensanchar la ventana.
     message_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    undo_ = new QLabel(this);
+    duplicatesLabel_ = new QLabel(this);
     issuesLabel_ = new QLabel(this);
-    issuesLabel_->setTextFormat(Qt::RichText);
-    issuesLabel_->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
-    issuesLabel_->hide();
+    for (QLabel *label : { undo_, duplicatesLabel_, issuesLabel_ }) {
+        label->setTextFormat(Qt::RichText);
+        label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+        label->hide();
+    }
     progress_ = new QProgressBar(this);
     progress_->setMaximumWidth(200);
     progress_->setTextVisible(false);
@@ -28,12 +32,17 @@ ScanBar::ScanBar(QWidget *parent)
     layout->setContentsMargins(8, 2, 8, 2);
     layout->addWidget(count_);
     layout->addSpacing(12);
+    layout->addWidget(undo_);
     layout->addWidget(message_, 1);
+    layout->addWidget(duplicatesLabel_);
+    layout->addSpacing(12);
     layout->addWidget(issuesLabel_);
     layout->addWidget(progress_);
     layout->addWidget(stop_);
 
     connect(stop_, &QPushButton::clicked, this, &ScanBar::stopRequested);
+    connect(undo_, &QLabel::linkActivated, this, &ScanBar::undoRequested);
+    connect(duplicatesLabel_, &QLabel::linkActivated, this, &ScanBar::duplicatesRequested);
     connect(issuesLabel_, &QLabel::linkActivated, this, &ScanBar::issuesRequested);
     retranslate();
 }
@@ -48,6 +57,20 @@ void ScanBar::retranslate()
 void ScanBar::setCount(const QString &text) { count_->setText(text); }
 
 void ScanBar::showMessage(const QString &text) { message_->setText(text); }
+
+void ScanBar::showChange(const QString &text, bool canUndo)
+{
+    undo_->setVisible(!text.isEmpty());
+    undo_->setText(canUndo ? QStringLiteral("%1 <a href=\"deshacer\">%2</a>")
+                                 .arg(text.toHtmlEscaped(), tr("Deshacer").toHtmlEscaped())
+                           : text.toHtmlEscaped());
+}
+
+void ScanBar::setDuplicates(int groups)
+{
+    duplicates_ = groups;
+    updateIssues();
+}
 
 void ScanBar::start(const QString &collection)
 {
@@ -100,9 +123,9 @@ void ScanBar::finish(qint64 issues)
         parts << tr("«%1» no está disponible ahora; sus libros siguen en la lista.")
                      .arg(unavailable_.join(QStringLiteral("», «")));
     if (added_ > 0)
-        parts << tr("Se han encontrado %n libro(s) nuevo(s).", nullptr, int(added_));
+        parts << tr("Se han encontrado %Ln libro(s) nuevo(s).", nullptr, int(added_));
     if (missing_ > 0)
-        parts << tr("%n libro(s) ya no está(n) en su carpeta.", nullptr, int(missing_));
+        parts << tr("%Ln libro(s) ya no está(n) en su carpeta.", nullptr, int(missing_));
     if (cancelled_)
         parts << tr("La búsqueda de libros se ha parado; seguirá la próxima vez.");
     message_->setText(parts.join(QLatin1Char(' ')));
@@ -120,9 +143,13 @@ void ScanBar::setIssues(qint64 issues)
 
 void ScanBar::updateIssues()
 {
+    duplicatesLabel_->setVisible(duplicates_ > 0);
+    if (duplicates_ > 0)
+        duplicatesLabel_->setText(tr("Parece que hay %Ln libro(s) repetido(s).", nullptr, duplicates_).toHtmlEscaped()
+            + QStringLiteral(" <a href=\"lista\">%1</a>").arg(tr("Ver").toHtmlEscaped()));
     issuesLabel_->setVisible(issues_ > 0);
     if (issues_ > 0)
-        issuesLabel_->setText(tr("Hay %n libro(s) con algún problema.", nullptr, int(issues_)).toHtmlEscaped()
+        issuesLabel_->setText(tr("Hay %Ln libro(s) con algún problema.", nullptr, int(issues_)).toHtmlEscaped()
             + QStringLiteral(" <a href=\"lista\">%1</a>").arg(tr("Ver lista").toHtmlEscaped()));
 }
 

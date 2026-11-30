@@ -21,6 +21,8 @@ public:
     BookPanel(covers::CoverLoader &covers, QWidget *parent = nullptr);
 
     void showBook(const BookView &book);
+    // Con varios elegidos no hay ficha: se dice cuántos son y qué se puede hacer con ellos.
+    void showSelection(int count);
     void clear();
     qint64 workId() const { return book_ ? book_->workId : 0; }
     // El fichero que abriría el botón «Abrir»; 0 si no hay ninguno.
@@ -29,13 +31,23 @@ public:
 
     QPushButton *openButton() const { return open_; }
     QPushButton *folderButton() const { return folder_; }
+    QPushButton *editButton() const { return edit_; }
+    QPushButton *selectionEditButton() const { return selectionEdit_; }
+    QPushButton *selectionGroupButton() const { return selectionGroup_; }
     QString titleText() const { return title_->text(); }
+    QComboBox *filesBox() const { return files_; }
 
 signals:
     void openRequested(qint64 fileId, libros::OpenMode mode);
     void authorClicked(const libros::NamedRef &author);
     void seriesClicked(const libros::NamedRef &series);
     void tagClicked(const libros::NamedRef &tag);
+    void editRequested();
+    void groupRequested();
+    void confirmRequested();
+    void resetRequested();
+    void splitRequested();
+    void duplicatesRequested(const QList<qint64> &workIds);
 
 private:
     void onLink(const QString &link);
@@ -50,6 +62,12 @@ private:
     QLabel *authors_;
     QPushButton *open_;
     QPushButton *folder_;
+    QPushButton *edit_;
+    QWidget *selection_;
+    QLabel *selectionText_;
+    QPushButton *selectionEdit_;
+    QPushButton *selectionGroup_;
+    int selectionCount_ = 0;
     QLabel *fileLabel_;
     QComboBox *files_;
     QLabel *details_;

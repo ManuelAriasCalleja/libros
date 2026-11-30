@@ -1,6 +1,7 @@
 // La ventana principal (I-1, I-2).
 #pragma once
 
+#include "AuthorsDialog.hpp"
 #include "BookModel.hpp"
 #include "BookPanel.hpp"
 #include "FilterPanel.hpp"
@@ -15,6 +16,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMainWindow>
+#include <QPointer>
 #include <QStackedWidget>
 #include <QTableView>
 #include <QTimer>
@@ -42,6 +44,7 @@ public:
     std::function<QString()> askFolder;
     std::function<bool(const QString &text, const QString &button)> askConfirmation;
     std::function<void(const QString &text)> showError;
+    std::function<QString(const QString &text, const QString &value)> askText;
     // Lo llama al cambiar de idioma; quien crea la ventana instala las traducciones.
     std::function<void(const QString &code)> applyLanguage;
 
@@ -57,6 +60,7 @@ public:
     bool isWelcomeShown() const;
     bool isEmptyResultShown() const;
     qint64 currentWork() const;
+    QList<qint64> selectedWorks() const;
     void setCoverView(bool covers);
 
 protected:
@@ -79,6 +83,22 @@ private:
     void moveSelectedCollection();
     void showPreferences();
     void showIssues(const QList<Issue> &issues);
+    void editSelected();
+    void showEditor(const QList<BookView> &books);
+    void confirmSelected();
+    void resetSelected();
+    void groupSelected();
+    void splitCurrent();
+    void showDuplicates(const QList<DuplicateGroup> &groups);
+    void showAuthors();
+    void saveCurrentSearch();
+    void applySavedSearch(const SavedSearch &search);
+    void fillForgetMenu();
+    void showBookMenu(const QPoint &globalPosition);
+    void showWork(qint64 workId);
+    void onChanged(const Change &change, bool undone);
+    QString describe(const Change &change, bool undone) const;
+    void updateActions();
     void showAbout();
 
     void search();
@@ -120,6 +140,8 @@ private:
     BookModel *model_;
 
     QMenu *collectionsMenu_;
+    QMenu *editMenu_;
+    QMenu *forgetMenu_;
     QMenu *viewMenu_;
     QMenu *helpMenu_;
     QAction *addAction_;
@@ -128,6 +150,15 @@ private:
     QAction *removeAction_;
     QAction *preferencesAction_;
     QAction *quitAction_;
+    QAction *undoAction_;
+    QAction *editAction_;
+    QAction *confirmAction_;
+    QAction *resetAction_;
+    QAction *groupAction_;
+    QAction *splitAction_;
+    QAction *duplicatesAction_;
+    QAction *authorsAction_;
+    QAction *saveSearchAction_;
     QAction *coversAction_;
     QAction *tableAction_;
     QAction *biggerAction_;
@@ -141,6 +172,11 @@ private:
     bool refreshPending_ = false;
     qint64 issues_ = 0;
     bool issuesWanted_ = false;
+    bool duplicatesWanted_ = false;
+    bool editWanted_ = false;
+    std::optional<Change> undoable_;
+    qint64 wantedWork_ = 0; // el que hay que elegir cuando lleguen los resultados
+    QPointer<AuthorsDialog> authors_;
     qreal systemFont_ = 0;
 };
 

@@ -94,7 +94,8 @@ QString titleSortKey(const QString &title, const QString &language)
     static const QSet<QString> catalan { QStringLiteral("el"), QStringLiteral("la"), QStringLiteral("els"),
         QStringLiteral("les"), QStringLiteral("l"), QStringLiteral("un"), QStringLiteral("una") };
 
-    const QString key = fold(title);
+    // «Faro, El» se ordena igual que «El faro».
+    const QString key = fold(moveTrailingArticle(title));
     const qsizetype space = key.indexOf(QLatin1Char(' '));
     if (space < 0)
         return key;

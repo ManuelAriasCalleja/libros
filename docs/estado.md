@@ -38,9 +38,36 @@ problemas, preferencias, español e inglés.
 - NF-3 y NF-7 medidos con una colección de tamaño parecido al de diseño: lista a la vista en
   menos de una décima de segundo, y la interfaz nunca bloqueada más de 25 ms.
 
-Falta de lo que piden las especificaciones, y va en las fases 3 a 5: editar metadatos, agrupar
-formatos y duplicados, filtros de mantenimiento, búsquedas guardadas (B-8), deshacer, texto
-completo, instaladores, copias automáticas y exportación.
+## Hecho: fase 3, metadatos
+
+- **Corregir** los datos de uno o de varios libros; dar por buenos los deducidos; volver a los del
+  fichero. Ningún reescaneo pisa lo corregido.
+- **Repetidos**: se proponen los que tienen un fichero idéntico, el mismo título y autor, o el mismo
+  ISBN. **Nada se agrupa solo**: las especificaciones dicen «se proponen», y el usuario los agrupa
+  en bloque o de uno en uno. Los que solo coinciden en el ISBN salen sin marcar, porque hay ISBN mal
+  puestos. «No son el mismo» se recuerda.
+- **Autores**: unir varios en uno (los nombres quedan como alias), cambiar el nombre, y sugerencias
+  de los que se parecen.
+- **Revisar**: datos incompletos, sin portada, sin autor, sin idioma, idénticos, repetidos,
+  corregidos y agrupados. «Sin portada» no cuenta los cómics ni lo que está en Calibre.
+- **Búsquedas guardadas** (B-8).
+- **Deshacer** todo lo anterior, hasta cien operaciones, también al volver a abrir el programa.
+  Quitar una colección olvida lo que se podía deshacer.
+
+Cómo está hecho:
+
+- El **historial** guarda lo justo para volver atrás: de una corrección, el valor anterior de cada
+  campo que se tocó; de una agrupación, de qué obra era cada edición. Al agrupar, las obras de las
+  que se toman las ediciones **no se borran**: se quedan vacías y sin verse, con sus correcciones.
+- Lo mismo con los autores que se unen. Si se borraran, SQLite podría dar su número a otro y
+  deshacer sería imposible.
+- `tst_edit::everythingCanBeUndone` hace operaciones al azar y las deshace todas, comparando el
+  catálogo entero en cada paso. Al tocar algo de aquí, pasarla con `LIBROS_SEMILLAS=600`.
+- Migrar un catálogo antiguo va con un candado entre procesos, y la copia de seguridad solo aparece
+  cuando está completa.
+
+Falta de lo que piden las especificaciones, y va en las fases 4 y 5: texto completo, lectores de
+los demás formatos, instaladores, copias automáticas y exportación.
 
 ## Decisiones tomadas (sección 12 de las especificaciones)
 
@@ -69,4 +96,4 @@ Estado de lectura, valoración y notas; escribir metadatos en el epub; licencia.
 - Con el nombre del fichero como única fuente puede salir el título y el autor cambiados,
   sobre todo en nombres «Autor - Título» sin nada que lo aclare.
 
-## Siguiente: fase 3, metadatos
+## Siguiente: fase 4, texto completo

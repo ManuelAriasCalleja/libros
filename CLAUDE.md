@@ -26,7 +26,8 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 
 ## Cómo está repartido
 
-- `modules/core` (`libros_core`): `Store` (todo el SQL), `Migrations` (el esquema), `Scanner`,
+- `modules/core` (`libros_core`): `Store` (todo el SQL; las correcciones en `StoreEdit.cpp` y la
+  agrupación en `StoreDuplicates.cpp`), `Resolve` (de las fuentes a lo que se enseña), `Migrations` (el esquema), `Scanner`,
   `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, y lo que normaliza:
   `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. Qt Core y Qt Sql; nunca Qt Widgets.
 - `modules/formats` (`libros_formats`): un lector por formato y las fuentes de metadatos externos
@@ -47,7 +48,7 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 4. **La identidad es la huella, no la ruta.** Los movimientos se emparejan antes de leer nada
    y se aplican en una transacción, soltando primero todas las rutas.
 5. **Un reescaneo nunca pisa una corrección** (tabla `correccion`).
-6. **Una migración publicada no se toca.** La 1 ya está en uso: todo cambio del esquema va en una
+6. **Una migración publicada no se toca.** La 1 y la 2 ya están en uso: todo cambio del esquema va en una
    migración nueva, probada con una copia de un catálogo de verdad.
 7. En las consultas con `MATCH`, `CROSS JOIN` desde el índice de texto: ver `Store::search`.
 8. Al cambiar lo que extrae un lector, subir su `version()`.
@@ -66,6 +67,10 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 13. En las pruebas, las señales que llegan de otro hilo se esperan con `SignalRecorder`, no con
     `QSignalSpy`: este no cuenta las que llegan antes de `wait`, y la prueba falla a veces. Y se
     espera al estado definitivo, no al primero que se parezca.
+
+14. **Toda operación del usuario sobre los datos se apunta en el historial** y se añade a
+    `tst_edit::everythingCanBeUndone`. Si no cambia nada, no se apunta nada.
+15. Los números de los textos traducibles, con `%Ln`, para que lleven separador de miles.
 
 ## Convenciones
 
