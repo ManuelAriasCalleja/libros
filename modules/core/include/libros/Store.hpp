@@ -43,6 +43,7 @@ struct KnownFile {
     bool accessible = true;
     bool retry = false;
     int readerVersion = 0;
+    quint64 externalSignature = 0;
 };
 
 // Datos del fichero, aparte de los del libro que contiene.
@@ -55,11 +56,15 @@ struct FileData {
     int readerVersion = 0;
     bool unreadable = false;
     bool retry = false;
+    quint64 externalSignature = 0;
 };
 
 // Metadatos ya completados (M-2) y listos para guardar.
 struct ResolvedBook {
-    BookMetadata extracted; // lo que dijo el fichero
+    BookMetadata extracted;               // lo que dijo el fichero
+    std::optional<BookMetadata> external; // lo que dijo otro programa
+    QString externalSource;               // cuál: «calibre»
+    BookMetadata current;                 // lo que vale, de los dos
     QString title;
     QList<std::pair<AuthorName, Role>> people;
     QString series;
@@ -97,6 +102,8 @@ struct BookView {
     QString isbn;
     QString description;
     QStringList tags;
+    std::optional<int> rating;
+    QStringList contents;
     bool incomplete = false;
     QList<FileView> files;
 };
@@ -108,6 +115,8 @@ struct SearchRow {
     QString series;
     std::optional<double> seriesIndex;
     QString formats;
+    QString location; // la carpeta, empezando por la colección
+    int copies = 0;   // en cuántos ficheros está
 };
 
 enum class SortOrder { Title, Author, Series, Published, Added };
@@ -211,7 +220,8 @@ private:
     bool isCorrected(const QString &column, qint64 id, const QString &field);
     void setPeople(qint64 workId, const ResolvedBook &book);
     void setFileTags(qint64 workId, const QStringList &tags);
-    void storeExtracted(qint64 fileId, const BookMetadata &metadata);
+    void storeExtracted(qint64 fileId, const ResolvedBook &book);
+    void storeExtracted(qint64 fileId, const QString &source, const BookMetadata &metadata);
     void indexWork(qint64 workId);
     void removeOrphans();
     KnownFile knownFileFrom(QSqlQuery &query);

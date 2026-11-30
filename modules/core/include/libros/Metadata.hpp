@@ -28,6 +28,8 @@ struct BookMetadata {
     QString date;
     QString description;
     QStringList tags;
+    QStringList contents; // nombres de lo que lleva dentro, si es un comprimido
+    std::optional<int> rating; // de 0 a 10
     QString coverPath; // dónde está la portada dentro del fichero; vacío si no tiene
 
     bool hasAuthor() const

@@ -79,6 +79,18 @@ ZipArchive::ZipArchive(QIODevice &device)
     if (dirSize > maxDirectory || count > maxEntries)
         throw ZipError("índice zip desmesurado");
 
+    // Si alguien ha puesto algo delante (un descompresor, la marca de un zip partido), las
+    // posiciones del índice se quedan cortas en lo que mida.
+    quint64 shift = 0;
+    const auto startsDirectory = [&](quint64 offset) {
+        return offset <= total && total - offset >= 4 && u32(readAt(offset, 4), 0) == 0x02014b50;
+    };
+    if (count > 0 && !startsDirectory(dirOffset) && dirSize <= endOffset && endOffset - dirSize > dirOffset
+        && startsDirectory(endOffset - dirSize)) {
+        shift = endOffset - dirSize - dirOffset;
+        dirOffset += shift;
+    }
+
     const QByteArray dir = readAt(dirOffset, dirSize);
     qsizetype p = 0;
     for (quint64 i = 0; i < count; ++i) {
@@ -120,6 +132,7 @@ ZipArchive::ZipArchive(QIODevice &device)
             }
             x += 4 + size;
         }
+        e.headerOffset += shift;
         p += 46 + nameLength + extraLength + commentLength;
         byName_.insert(e.name, entries_.size());
         byLowerName_.insert(e.name.toLower(), entries_.size());

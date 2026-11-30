@@ -11,12 +11,15 @@ especificaciones, con estas precisiones:
 - **`obra.visible`, `titulo_orden`, `autor_orden`, `serie_orden` y `fecha_orden`** se podrían
   deducir; se guardan para cumplir NF-1. `visible` lo mantienen disparadores; los demás,
   `Store`. Al editar metadatos (fase 3) hay que ponerlos al día.
+- **`metadato_extraido.fuente`** separa lo que dijo el propio fichero de lo que dijo Calibre.
+  `fichero.firma_externa` cambia cuando cambia lo segundo, y entonces se vuelve a leer.
 - **`autor_alias`** contiene todas las formas del nombre, también la principal: buscar un
   autor es buscar un alias, y fusionar dos autores es pasar los alias de uno al otro.
 - **`incidencia.fichero`** puede ser nulo: hay problemas de carpetas, o de nombres, que no
   llegan a ser un fichero.
 - **`indice_metadatos`** guarda el texto ya normalizado por `fold`, y lo mismo se le hace a la
   consulta; no depende de las tildes que conozca la versión de SQLite de cada sistema.
+- **`indice_metadatos.contenido`** son los nombres de lo que hay dentro de los comprimidos.
 - **`indice_texto`** no está: se crea en la fase 4, cuando se haya medido.
 - **Las rutas** se guardan en la forma exacta del disco (`ruta`), que es con la que se abren,
   y se comparan por `ruta_clave` (NFC, sin mayúsculas).

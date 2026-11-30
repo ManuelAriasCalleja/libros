@@ -13,6 +13,8 @@
 #include <QTest>
 
 #include <atomic>
+#include <chrono>
+#include <thread>
 
 using namespace libros;
 using namespace libros::test;
@@ -94,6 +96,21 @@ QByteArray epub(const QString &title, const QByteArray &padding = {})
     return simpleEpub(title, QStringLiteral("Ana Pérez"), padding + title.toUtf8());
 }
 
+// Un lector que tarda, para que la cancelación llegue siempre a mitad.
+class SlowReader : public FormatReader {
+public:
+    QString format() const override { return QStringLiteral("lento"); }
+    QStringList extensions() const override { return { QStringLiteral("lento") }; }
+    int version() const override { return 1; }
+    bool extractsMetadata() const override { return true; }
+    bool matchesSignature(const QByteArray &) const override { return true; }
+    ReadResult read(QIODevice &) const override
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return {};
+    }
+};
+
 // El contenido y las fechas de todo lo que hay en una carpeta.
 QMap<QString, QString> snapshot(const QString &root)
 {
@@ -122,7 +139,7 @@ private slots:
         for (int i = 0; i < 50; ++i)
             f.write(QStringLiteral("a/n%1/Libro %2.epub").arg(i % 5).arg(i), epub(QStringLiteral("Título %1").arg(i)));
         f.write(QStringLiteral("a/Ferrán, Julio - El autómata.pdf"), "%PDF-1.4 ...");
-        f.write(QStringLiteral("a/leeme.txt"), "no es un libro");
+        f.write(QStringLiteral("a/portada.jpg"), "no es un libro");
         f.write(QStringLiteral("a/._basura.epub"), "de macOS");
         f.write(QStringLiteral("a/$RECYCLE.BIN/borrado.epub"), epub(QStringLiteral("Borrado")));
         const ScanSummary s = f.scan();
@@ -479,8 +496,8 @@ private slots:
     {
         Fixture f;
         for (int i = 0; i < 120; ++i)
-            f.write(QStringLiteral("a/%1.epub").arg(i), epub(QStringLiteral("T%1").arg(i)));
-        f.write(QStringLiteral("a/extra.epub"), epub(QStringLiteral("Extra")));
+            f.write(QStringLiteral("a/%1.lento").arg(i), QByteArray::number(i));
+        f.readers.add(std::make_unique<SlowReader>());
         std::atomic<bool> cancel { false };
         Scanner::Options options;
         options.threads = 2;
@@ -491,12 +508,12 @@ private slots:
                 cancel = true;
         });
         QVERIFY(first.cancelled);
-        QVERIFY(first.added >= 20 && first.added < 121);
+        QVERIFY(first.added >= 20 && first.added < 120);
         QCOMPARE(first.missing, 0);
         QVERIFY(f.store->integrityProblems().isEmpty());
         const ScanSummary second = f.scan();
-        QCOMPARE(first.added + second.added, 121);
-        QCOMPARE(f.works(), 121);
+        QCOMPARE(first.added + second.added, 120);
+        QCOMPARE(f.works(), 120);
     }
 
     void cancelBeforeMovesLosesNothing()

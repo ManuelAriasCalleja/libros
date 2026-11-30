@@ -1,5 +1,6 @@
 #include "libros/formats/Formats.hpp"
 
+#include "CalibreSource.hpp"
 #include "Readers.hpp"
 
 namespace libros::formats {
@@ -14,6 +15,9 @@ void registerAllFormats(ReaderRegistry &registry)
     registry.add(makeAzw3Reader());
     registry.add(makeFb2Reader());
     registry.add(makeCbzReader());
+    registerDocuments(registry);
+    registerArchives(registry);
+    registry.addSource(makeCalibreSource());
 }
 
 } // namespace libros::formats

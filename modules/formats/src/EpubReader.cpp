@@ -66,6 +66,11 @@ public:
         return head.startsWith("PK\x03\x04");
     }
 
+    bool recognizes(const QByteArray &head) const override
+    {
+        return matchesSignature(head) && head.contains("mimetypeapplication/epub+zip");
+    }
+
     ReadResult read(QIODevice &device) const override
     {
         ReadResult result;

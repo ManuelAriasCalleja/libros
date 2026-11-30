@@ -4,7 +4,19 @@
 
 Núcleo y línea de órdenes: esquema, lector de epub 2 y 3, reconocimiento por firma de los
 demás formatos (metadatos por el nombre), escáner incremental con huellas, movimientos,
-duplicados exactos e incidencias, y búsqueda por metadatos en todas las colecciones a la vez.
+duplicados exactos e incidencias, y búsqueda por metadatos en todas las colecciones a la vez;
+cada resultado dice dónde está.
+
+Además de lo que pedían las especificaciones:
+
+- **Calibre**: se leen los `metadata.db` y los `.opf` que haya junto a los libros. Campo a
+  campo manda la corrección del usuario, luego Calibre, luego el fichero, luego el nombre. En
+  `metadato_extraido` queda lo que dijo cada uno. Las columnas personalizadas no se leen.
+- **Más formatos**: doc, docx, odt, rtf, txt, html, mht, lit, chm, djvu, ps, lrf, pdb, cbr y
+  cb7, por el nombre del fichero.
+- **Comprimidos** (zip, rar, 7z, ace): cada uno es un libro. De los zip y los rar se guardan
+  además los nombres de los documentos que llevan dentro, y se pueden buscar. De uno partido
+  en volúmenes solo cuenta el primero que haya.
 
 Los objetivos NF-1, NF-4, NF-5, NF-6 y NF-8 se han comprobado con una colección de tamaño
 parecido al de diseño. Los datos de esa colección no están en el repositorio a propósito.
@@ -19,7 +31,11 @@ parecido al de diseño. Los datos de esa colección no están en el repositorio 
 4. **Un fichero desaparecido se conserva indefinidamente**, oculto en las búsquedas.
 5. **XXH64 propio** como huella (60 líneas, comprobado con los valores de referencia).
 6. No se miran los ficheros ocultos ni las papeleras. No se siguen los enlaces a carpetas.
-7. «Datos incompletos» es que falta el título o el autor en los metadatos.
+7. Tampoco las piezas de las páginas web guardadas, ni los txt, html y comprimidos de la
+   carpeta de un programa instalado (la que tiene bibliotecas .dll).
+8. Los .exe no se catalogan, aunque sean libros autoejecutables: «Abrir» ejecutaría un programa
+   desconocido.
+9. «Datos incompletos» es que falta el título o el autor en los metadatos.
 
 ## Por decidir
 

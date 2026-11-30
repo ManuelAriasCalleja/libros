@@ -53,6 +53,7 @@ ResolvedBook book(const QString &title, const QString &author, const QString &se
         b.extracted.contributors.append({ author, {}, Role::Author });
         b.people.append({ parseAuthor(author), Role::Author });
     }
+    b.current = b.extracted;
     return b;
 }
 

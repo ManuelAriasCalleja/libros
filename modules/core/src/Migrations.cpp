@@ -98,7 +98,8 @@ const QList<Migration> &builtInMigrations()
                 // La ruta se compara por `ruta_clave` (NFC y sin mayúsculas, NF-13); `ruta`
                 // conserva la forma exacta que tiene en el disco, que es con la que se abre.
                 // `accesible` es 0 cuando la carpeta que lo contiene no se ha podido mirar.
-                // `reintentar` es 1 cuando no se pudo leer por algo pasajero.
+                // `reintentar` es 1 cuando no se pudo leer por algo pasajero. `firma_externa`
+                // cambia cuando cambia lo que dice de él otro programa (Calibre); 0 si nada.
                 QStringLiteral(R"(CREATE TABLE fichero (
                     id                INTEGER PRIMARY KEY,
                     coleccion         INTEGER NOT NULL REFERENCES coleccion (id) ON DELETE CASCADE,
@@ -115,6 +116,7 @@ const QList<Migration> &builtInMigrations()
                     reintentar        INTEGER NOT NULL DEFAULT 0 CHECK (reintentar IN (0, 1)),
                     desaparecido_desde TEXT,
                     version_lector    INTEGER NOT NULL,
+                    firma_externa     INTEGER NOT NULL DEFAULT 0,
                     portada           TEXT NOT NULL DEFAULT '',
                     CHECK ((estado = 'desaparecido') = (desaparecido_desde IS NOT NULL)),
                     UNIQUE (coleccion, ruta_clave)
@@ -145,12 +147,15 @@ const QList<Migration> &builtInMigrations()
                                "WHEN old.obra <> new.obra BEGIN %1")
                     .arg(refreshVisible(QStringLiteral("SELECT old.obra UNION SELECT new.obra"))),
 
+                // Lo que decía cada fuente sobre el fichero, por separado: el propio fichero, y
+                // Calibre si está en una de sus bibliotecas.
                 QStringLiteral(R"(CREATE TABLE metadato_extraido (
                     fichero INTEGER NOT NULL REFERENCES fichero (id) ON DELETE CASCADE,
+                    fuente  TEXT NOT NULL,
                     campo   TEXT NOT NULL,
                     orden   INTEGER NOT NULL DEFAULT 0,
                     valor   TEXT NOT NULL,
-                    PRIMARY KEY (fichero, campo, orden)
+                    PRIMARY KEY (fichero, fuente, campo, orden)
                 ) STRICT, WITHOUT ROWID)"),
 
                 QStringLiteral(R"(CREATE TABLE autor (
@@ -210,9 +215,10 @@ const QList<Migration> &builtInMigrations()
                 ) STRICT)"),
 
                 // El texto del índice entra ya normalizado por `fold`, así que el analizador
-                // de FTS5 no tiene que saber nada de tildes. `rowid` es la obra.
+                // de FTS5 no tiene que saber nada de tildes. `rowid` es la obra y `contenido`,
+                // los nombres de lo que hay dentro de los comprimidos.
                 QStringLiteral(R"(CREATE VIRTUAL TABLE indice_metadatos USING fts5(
-                    titulo, autores, serie, etiquetas, editorial, isbn,
+                    titulo, autores, serie, etiquetas, editorial, isbn, contenido,
                     tokenize = "unicode61 remove_diacritics 0", prefix = '1 2 3'))"),
                 QStringLiteral("CREATE TRIGGER obra_borrada AFTER DELETE ON obra BEGIN "
                                "DELETE FROM indice_metadatos WHERE rowid = old.id; END"),

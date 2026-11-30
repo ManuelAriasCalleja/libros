@@ -210,7 +210,11 @@ int searchCommand(Store &store, const QString &text, SortOrder order, int limit)
             line += QStringLiteral(" [%1%2]").arg(
                 row.series, row.seriesIndex ? QStringLiteral(" %1").arg(*row.seriesIndex) : QString());
         }
-        out() << line << QStringLiteral("  (%1)").arg(row.formats) << Qt::endl;
+        line += QStringLiteral("  (%1)").arg(row.formats);
+        out() << line << Qt::endl << QStringLiteral("          en %1").arg(row.location);
+        if (row.copies > 1)
+            out() << QStringLiteral(" y %1 sitios más").arg(row.copies - 1);
+        out() << Qt::endl;
     }
     out() << QStringLiteral("%1 libros, %2 ms").arg(result.total).arg(ms, 0, 'f', 1) << Qt::endl;
     return 0;
@@ -235,6 +239,9 @@ int bookCommand(Store &store, qint64 id)
     line("Editorial", book->publisher);
     line("Fecha", book->date);
     line("ISBN", book->isbn);
+    if (book->rating)
+        line("Valoración", QStringLiteral("%1 de 10").arg(*book->rating));
+    line("Contiene", book->contents.join(QStringLiteral(" · ")));
     line("Etiquetas", book->tags.join(QStringLiteral(", ")));
     if (book->incomplete)
         line("Datos", QStringLiteral("incompletos (deducidos del nombre del fichero)"));

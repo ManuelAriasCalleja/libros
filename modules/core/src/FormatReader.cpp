@@ -63,6 +63,8 @@ QString issueText(IssueType type)
 
 bool isTransient(IssueType type) { return type == IssueType::NoPermission || type == IssueType::ReadError; }
 
+void ReaderRegistry::addSource(std::unique_ptr<MetadataSource> source) { sources_.push_back(std::move(source)); }
+
 void ReaderRegistry::add(std::unique_ptr<FormatReader> reader) { readers_.push_back(std::move(reader)); }
 
 const FormatReader *ReaderRegistry::byExtension(const QString &extension) const
@@ -91,7 +93,7 @@ const FormatReader *ReaderRegistry::find(const QString &extension, const QByteAr
     if (expected && expected->matchesSignature(head))
         return expected;
     for (const auto &reader : readers_) {
-        if (reader.get() != expected && reader->matchesSignature(head))
+        if (reader.get() != expected && reader->recognizes(head))
             return reader.get();
     }
     return nullptr;

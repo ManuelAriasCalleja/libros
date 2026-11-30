@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -42,14 +44,62 @@ struct Processed {
     Job job;
     FileData file;
     BookMetadata metadata;
+    std::optional<BookMetadata> external;
     std::optional<IssueType> issue;
     QString issueDetails;
-    bool opened = false;
+};
+
+// Lo que dicen las fuentes externas de una colección: manda la primera que conozca el libro.
+class Externals {
+public:
+    Externals(const ReaderRegistry &readers, const QString &root, const WalkResult &walk)
+    {
+        for (const auto &source : readers.sources())
+            list_.push_back({ source->id(), source->open(root, walk) });
+    }
+
+    quint64 signature(const QString &path) const
+    {
+        for (const auto &[id, external] : list_) {
+            if (const quint64 s = external->signature(path))
+                return s;
+        }
+        return 0;
+    }
+
+    std::optional<BookMetadata> metadata(const QString &path) const
+    {
+        for (const auto &[id, external] : list_) {
+            if (external->signature(path))
+                return external->metadata(path);
+        }
+        return std::nullopt;
+    }
+
+    QString source(const QString &path) const
+    {
+        for (const auto &[id, external] : list_) {
+            if (external->signature(path))
+                return id;
+        }
+        return {};
+    }
+
+    QStringList unreadable() const
+    {
+        QStringList all;
+        for (const auto &[id, external] : list_)
+            all << external->unreadable();
+        return all;
+    }
+
+private:
+    std::vector<std::pair<QString, std::unique_ptr<ExternalMetadata>>> list_;
 };
 
 // Abre, saca la huella y lee los metadatos. Se ejecuta en los hilos de lectura: no toca el
 // catálogo.
-Processed processFile(const QString &root, Job job, const ReaderRegistry &readers)
+Processed processFile(const QString &root, Job job, const ReaderRegistry &readers, const Externals &externals)
 {
     Processed out;
     out.file.path = job.entry.path;
@@ -60,6 +110,9 @@ Processed processFile(const QString &root, Job job, const ReaderRegistry &reader
     out.file.format = expected ? expected->format() : extension;
     out.file.readerVersion = expected ? expected->version() : 0;
     out.file.quickHash = job.quickHash;
+    // Aparte de si el fichero se puede leer: de uno estropeado, al menos se sabe qué es.
+    out.file.externalSignature = externals.signature(job.entry.path);
+    out.external = externals.metadata(job.entry.path);
 
     const auto fail = [&](IssueType type, const QString &details = {}) {
         out.issue = type;
@@ -75,7 +128,6 @@ Processed processFile(const QString &root, Job job, const ReaderRegistry &reader
         out.job = std::move(job);
         return out;
     }
-    out.opened = true;
     if (device.size() == 0) {
         fail(IssueType::Empty);
         out.job = std::move(job);
@@ -131,11 +183,41 @@ bool definitelyMissing(const QString &path)
     return std::filesystem::status(toNativePath(path), error).type() == std::filesystem::file_type::not_found;
 }
 
-// Completa con el nombre del fichero lo que falte (M-2).
-ResolvedBook resolve(const BookMetadata &m, const QString &path, const KnownAuthor &known)
+// «Título.part1.rar», «Título.part2.rar»...: son un solo libro. Se deja el primer volumen que
+// haya, que no siempre es el 1: a veces falta, o es un .exe que se descomprime solo.
+void keepFirstVolumes(QList<WalkEntry> &files)
 {
+    static const QRegularExpression re(QStringLiteral("^(.*)\\.part(\\d{1,6})\\.rar$"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    QHash<QString, int> first;
+    for (const WalkEntry &entry : std::as_const(files)) {
+        const auto m = re.match(entry.path);
+        if (!m.hasMatch())
+            continue;
+        const QString book = pathKey(m.captured(1));
+        const int volume = m.captured(2).toInt();
+        if (!first.contains(book) || volume < first.value(book))
+            first.insert(book, volume);
+    }
+    if (first.isEmpty())
+        return;
+    files.removeIf([&](const WalkEntry &entry) {
+        const auto m = re.match(entry.path);
+        return m.hasMatch() && m.captured(2).toInt() > first.value(pathKey(m.captured(1)));
+    });
+}
+
+// Completa con el nombre del fichero lo que falte (M-2).
+ResolvedBook resolve(const Processed &p, const Externals &externals, const KnownAuthor &known)
+{
+    const QString &path = p.file.path;
     ResolvedBook book;
-    book.extracted = m;
+    book.extracted = p.metadata;
+    book.external = p.external;
+    if (p.external)
+        book.externalSource = externals.source(path);
+    book.current = p.external ? mergeMetadata(p.metadata, *p.external) : p.metadata;
+    const BookMetadata &m = book.current;
     book.title = m.title;
     book.series = m.series;
     book.seriesIndex = m.seriesIndex;
@@ -145,7 +227,7 @@ ResolvedBook resolve(const BookMetadata &m, const QString &path, const KnownAuth
             book.people.append({ name, c.role });
     }
     const bool hasAuthor = std::any_of(book.people.cbegin(), book.people.cend(),
-        [](const auto &p) { return p.second == Role::Author; });
+        [](const auto &person) { return person.second == Role::Author; });
     if (!book.title.isEmpty() && hasAuthor)
         return book;
 
@@ -304,8 +386,8 @@ private:
     void scan()
     {
         report(ScanProgress::Stage::Walking, 0, 0);
-        const WalkResult walk = walkCollection(
-            collection_.root, [this](const QString &name) { return readers_.knowsExtension(extensionOf(name)); },
+        WalkResult walk = walkCollection(
+            collection_.root, [this](const QString &name) { return kindOf(name); },
             cancel_, [this](qint64 found) { report(ScanProgress::Stage::Walking, found, 0); });
         if (walk.cancelled)
             return;
@@ -321,7 +403,9 @@ private:
             return;
         }
         store_.setCollectionAvailable(collection_.id, true);
+        keepFirstVolumes(walk.files);
         summary_.seen = walk.files.size();
+        externals_ = std::make_unique<Externals>(readers_, collection_.root, walk);
 
         classify(walk, known);
         if (cancelled())
@@ -337,6 +421,18 @@ private:
         if (cancelled())
             return;
         computeFullHashes();
+    }
+
+    FileKind kindOf(const QString &name) const
+    {
+        for (const auto &source : readers_.sources()) {
+            if (source->isSidecar(name))
+                return FileKind::Sidecar;
+        }
+        const FormatReader *reader = readers_.byExtension(extensionOf(name));
+        if (!reader)
+            return FileKind::Ignored;
+        return reader->ambiguous() ? FileKind::Ambiguous : FileKind::Book;
     }
 
     // Compara lo que hay en el disco con lo que dice el catálogo (E-3).
@@ -376,7 +472,7 @@ private:
             if (!sameContent) {
                 // Puede ser otro fichero con el mismo nombre: se decide por la huella.
                 changed_.append({ entry, file, std::nullopt });
-            } else if (file.retry || oldReader) {
+            } else if (file.retry || oldReader || file.externalSignature != externals_->signature(entry.path)) {
                 jobs_.append({ entry, file, file.quickHash });
             } else {
                 // Igual que estaba. Si el registro es de otra forma Unicode de la misma
@@ -413,6 +509,8 @@ private:
             const bool same = job.quickHash && file.quickHash == job.quickHash && file.size == job.entry.size;
             if (same && !file.retry) {
                 store_.relocateFile(file.id, collection_.id, job.entry.path, job.entry.mtimeMs);
+                if (file.externalSignature != externals_->signature(job.entry.path))
+                    jobs_.append(job);
                 continue;
             }
             if (!job.quickHash) {
@@ -523,6 +621,9 @@ private:
         for (const Move &move : std::as_const(moves)) {
             store_.relocateFile(move.file.id, collection_.id, move.entry.path, move.entry.mtimeMs);
             replaced_.remove(pathKey(move.entry.path));
+            // Puede haber llegado a una biblioteca de Calibre, o haber salido de ella.
+            if (move.file.externalSignature != externals_->signature(move.entry.path))
+                rest.append({ move.entry, move.file, move.file.quickHash });
         }
         summary_.moved += moves.size();
 
@@ -580,7 +681,7 @@ private:
             return;
         Pipeline<Job, Processed> pipeline(
             jobs, threads_,
-            [this](Job job) { return processFile(collection_.root, std::move(job), readers_); }, cancel_);
+            [this](Job job) { return processFile(collection_.root, std::move(job), readers_, *externals_); }, cancel_);
         for (;;) {
             const QList<Processed> batch = pipeline.take(options_.batchSize);
             if (batch.isEmpty())
@@ -602,7 +703,7 @@ private:
             if (p.file.unreadable)
                 store_.markUnreadable(file.id, p.file);
             else
-                store_.updateBook(file.id, p.file, resolve(p.metadata, p.file.path, known_));
+                store_.updateBook(file.id, p.file, resolve(p, *externals_, known_));
             ++summary_.updated;
             if (p.issue)
                 recordIssue(file.id, p);
@@ -613,11 +714,14 @@ private:
         if (p.file.quickHash) {
             if (const auto source = moveSource(*p.file.quickHash, p.file.size)) {
                 store_.relocateFile(source->id, collection_.id, p.file.path, p.file.mtimeMs);
+                // Los metadatos externos son los de su sitio nuevo; las correcciones se conservan.
+                if (!p.file.unreadable)
+                    store_.updateBook(source->id, p.file, resolve(p, *externals_, known_));
                 ++summary_.moved;
                 return;
             }
         }
-        const ResolvedBook book = resolve(p.metadata, p.file.path, known_);
+        const ResolvedBook book = resolve(p, *externals_, known_);
         const qint64 id = store_.insertBook(collection_.id, p.file, book);
         ++summary_.added;
         if (p.issue)
@@ -695,6 +799,9 @@ private:
             loose(name, IssueType::InvalidName);
         for (const QString &path : std::as_const(clashes_))
             loose(path, IssueType::NameClash);
+        const QStringList badExternals = externals_->unreadable();
+        for (const QString &path : badExternals)
+            loose(path, IssueType::Corrupt);
         store_.markCollectionScanned(collection_.id, QDateTime::currentDateTimeUtc());
         transaction.commit();
     }
@@ -749,6 +856,7 @@ private:
     const std::atomic<bool> *cancel_;
     const std::function<void(const ScanProgress &)> &progress_;
     KnownAuthor known_;
+    std::unique_ptr<Externals> externals_;
     int threads_ = 1;
 
     ScanSummary summary_;

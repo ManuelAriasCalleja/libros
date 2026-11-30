@@ -3,6 +3,7 @@
 #pragma once
 
 #include "libros/Metadata.hpp"
+#include "libros/MetadataSource.hpp"
 
 #include <QByteArray>
 #include <QIODevice>
@@ -35,6 +36,12 @@ public:
     virtual bool extractsMetadata() const = 0;
     // `head` son los primeros octetos del fichero.
     virtual bool matchesSignature(const QByteArray &head) const = 0;
+    // ¿Es seguro que es de este formato, aunque la extensión diga otra cosa? Un zip puede
+    // ser muchas cosas y un texto, cualquiera.
+    virtual bool recognizes(const QByteArray &head) const { return matchesSignature(head); }
+    // Formatos que también usan los programas para sus ficheros (txt, html, zip): no se
+    // catalogan los que están en la carpeta de un programa instalado.
+    virtual bool ambiguous() const { return false; }
     // `device` está abierto en solo lectura. Se llama desde varios hilos a la vez.
     virtual ReadResult read(QIODevice &device) const = 0;
 };
@@ -50,8 +57,12 @@ public:
     const FormatReader *byExtension(const QString &extension) const;
     const FormatReader *byFormat(const QString &format) const;
 
+    void addSource(std::unique_ptr<MetadataSource> source);
+    const std::vector<std::unique_ptr<MetadataSource>> &sources() const { return sources_; }
+
 private:
     std::vector<std::unique_ptr<FormatReader>> readers_;
+    std::vector<std::unique_ptr<MetadataSource>> sources_;
 };
 
 // «Título.EPUB» → «epub»

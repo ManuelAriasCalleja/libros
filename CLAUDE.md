@@ -29,12 +29,14 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 - `modules/core` (`libros_core`): `Store` (todo el SQL), `Migrations` (el esquema), `Scanner`,
   `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, y lo que normaliza:
   `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. Qt Core y Qt Sql; nunca Qt Widgets.
-- `modules/formats` (`libros_formats`): un lector por formato. El núcleo no los conoce.
+- `modules/formats` (`libros_formats`): un lector por formato y las fuentes de metadatos externos
+  (Calibre). El núcleo no los conoce: `FormatReader` y `MetadataSource` son las interfaces.
 - `cli`: `libros-cli`. La aplicación de escritorio (fase 2) irá en `app`.
 
 ## Reglas de trabajo
 
-1. **Solo `Store` ejecuta SQL.**
+1. **Solo `Store` ejecuta SQL**, salvo `CalibreSource`, que lee la base de datos de Calibre en
+   modo `immutable`: cualquier otro crearía ficheros auxiliares dentro de la colección.
 2. **Nada abre un fichero de libro si no es en solo lectura**, ni crea nada en una colección.
    `tst_scanner::scanNeverTouchesTheCollection` lo vigila.
 3. **No estar no es lo mismo que no poder mirar.** Raíz inaccesible o vacía, carpeta sin
@@ -49,7 +51,7 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 9. **Nada de las colecciones reales entra en el repositorio**: ni catálogos, ni títulos, autores
    o carpetas, ni cuántos libros hay; tampoco en pruebas, comentarios, documentación o mensajes
    de commit. Los ejemplos son inventados (Julio Ferrán, Eva Nadal) y los libros de las pruebas
-   los hace `EpubBuilder`. Para probar con libros de verdad, `--catalogo` en una carpeta temporal.
+   los hace `EpubBuilder`. Antes de subir, cruzar lo que se sube con un catálogo de verdad. Para probar con libros de verdad, `--catalogo` en una carpeta temporal.
 10. Compatibilidad: Qt 6.4 y GCC 13 (Ubuntu 24.04).
 
 ## Convenciones

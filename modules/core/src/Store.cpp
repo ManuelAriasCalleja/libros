@@ -365,13 +365,14 @@ KnownFile Store::knownFileFrom(QSqlQuery &q)
     f.accessible = q.value(9).toBool();
     f.retry = q.value(10).toBool();
     f.readerVersion = q.value(11).toInt();
+    f.externalSignature = static_cast<quint64>(q.value(12).toLongLong());
     return f;
 }
 
 namespace {
 const QString fileColumns = QStringLiteral("f.id, f.coleccion, f.ruta, f.ruta_clave, f.formato, f.tamano, "
                                            "f.modificado, f.huella_rapida, f.estado, f.accesible, f.reintentar, "
-                                           "f.version_lector");
+                                           "f.version_lector, f.firma_externa");
 } // namespace
 
 QList<KnownFile> Store::knownFiles(qint64 collectionId)
@@ -452,13 +453,21 @@ void Store::setFileTags(qint64 workId, const QStringList &tags)
     }
 }
 
-void Store::storeExtracted(qint64 fileId, const BookMetadata &m)
+void Store::storeExtracted(qint64 fileId, const ResolvedBook &book)
 {
     run(QStringLiteral("DELETE FROM metadato_extraido WHERE fichero = ?"), { fileId });
+    storeExtracted(fileId, QStringLiteral("fichero"), book.extracted);
+    if (book.external)
+        storeExtracted(fileId, book.externalSource, *book.external);
+}
+
+void Store::storeExtracted(qint64 fileId, const QString &source, const BookMetadata &m)
+{
     const auto put = [&](const QString &field, int order, const QString &value) {
         if (!value.isEmpty()) {
-            run(QStringLiteral("INSERT INTO metadato_extraido (fichero, campo, orden, valor) VALUES (?, ?, ?, ?)"),
-                { fileId, field, order, value });
+            run(QStringLiteral("INSERT INTO metadato_extraido (fichero, fuente, campo, orden, valor) "
+                               "VALUES (?, ?, ?, ?, ?)"),
+                { fileId, source, field, order, value });
         }
     };
     put(QStringLiteral("titulo"), 0, m.title);
@@ -476,11 +485,16 @@ void Store::storeExtracted(qint64 fileId, const BookMetadata &m)
     order = 0;
     for (const QString &tag : m.tags)
         put(QStringLiteral("etiqueta"), order++, tag);
+    order = 0;
+    for (const QString &name : m.contents)
+        put(QStringLiteral("contenido"), order++, name);
+    if (m.rating)
+        put(QStringLiteral("valoracion"), 0, QString::number(*m.rating));
 }
 
 qint64 Store::insertBook(qint64 collectionId, const FileData &file, const ResolvedBook &book)
 {
-    const BookMetadata &m = book.extracted;
+    const BookMetadata &m = book.current;
     const QVariant series = book.series.isEmpty() ? QVariant() : QVariant(seriesId(book.series));
     const QVariant seriesSort = book.series.isEmpty() ? QVariant() : QVariant(fold(book.series));
     const QString added = now();
@@ -494,29 +508,30 @@ qint64 Store::insertBook(qint64 collectionId, const FileData &file, const Resolv
             { workId, text(m.language), text(m.publisher), text(m.date), text(m.isbn) });
     const qint64 fileId = run(
         QStringLiteral("INSERT INTO fichero (coleccion, ruta, ruta_clave, formato, tamano, modificado, "
-                       "huella_rapida, edicion, estado, reintentar, version_lector, portada) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+                       "huella_rapida, edicion, estado, reintentar, version_lector, firma_externa, portada) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
         { collectionId, file.path, pathKey(file.path), file.format, file.size, file.mtimeMs, integer(file.quickHash),
             editionId, file.unreadable ? QStringLiteral("ilegible") : QStringLiteral("presente"), file.retry ? 1 : 0,
-            file.readerVersion, text(m.coverPath) });
+            file.readerVersion, static_cast<qint64>(file.externalSignature), text(m.coverPath) });
     setPeople(workId, book);
     setFileTags(workId, m.tags);
-    storeExtracted(fileId, m);
+    storeExtracted(fileId, book);
     indexWork(workId);
     return fileId;
 }
 
 void Store::updateBook(qint64 fileId, const FileData &file, const ResolvedBook &book)
 {
-    const BookMetadata &m = book.extracted;
+    const BookMetadata &m = book.current;
     // Si el contenido ha cambiado, la huella completa que hubiera ya no vale.
     run(QStringLiteral("UPDATE fichero SET ruta = ?, ruta_clave = ?, formato = ?, tamano = ?, modificado = ?, "
                        "huella_completa = CASE WHEN huella_rapida IS ? AND tamano = ? THEN huella_completa END, "
                        "huella_rapida = ?, estado = 'presente', accesible = 1, desaparecido_desde = NULL, "
-                       "reintentar = ?, version_lector = ?, portada = ? WHERE id = ?"),
+                       "reintentar = ?, version_lector = ?, firma_externa = ?, portada = ? WHERE id = ?"),
         { file.path, pathKey(file.path), file.format, file.size, file.mtimeMs, integer(file.quickHash), file.size,
-            integer(file.quickHash), file.retry ? 1 : 0, file.readerVersion, text(m.coverPath), fileId });
-    storeExtracted(fileId, m);
+            integer(file.quickHash), file.retry ? 1 : 0, file.readerVersion,
+            static_cast<qint64>(file.externalSignature), text(m.coverPath), fileId });
+    storeExtracted(fileId, book);
 
     qint64 workId = 0;
     qint64 editionId = 0;
@@ -582,9 +597,10 @@ void Store::markUnreadable(qint64 fileId, const FileData &file)
     run(QStringLiteral("UPDATE fichero SET tamano = ?, modificado = ?, "
                        "huella_completa = CASE WHEN huella_rapida IS ? AND tamano = ? THEN huella_completa END, "
                        "huella_rapida = coalesce(?, huella_rapida), estado = 'ilegible', accesible = 1, "
-                       "desaparecido_desde = NULL, reintentar = ?, version_lector = ? WHERE id = ?"),
+                       "desaparecido_desde = NULL, reintentar = ?, version_lector = ?, firma_externa = ? "
+                       "WHERE id = ?"),
         { file.size, file.mtimeMs, integer(file.quickHash), file.size, integer(file.quickHash), file.retry ? 1 : 0,
-            file.readerVersion, fileId });
+            file.readerVersion, static_cast<qint64>(file.externalSignature), fileId });
 }
 
 void Store::detachPath(qint64 fileId)
@@ -682,7 +698,7 @@ QList<Issue> Store::issues(std::optional<qint64> collectionId)
 
 void Store::indexWork(qint64 workId)
 {
-    QString title, series, publisher, isbn;
+    QString title, series, publisher, isbn, contents;
     QStringList authors, tags;
     run(QStringLiteral("SELECT o.titulo, coalesce(s.nombre, '') FROM obra o LEFT JOIN serie s ON s.id = o.serie "
                        "WHERE o.id = ?"),
@@ -703,11 +719,16 @@ void Store::indexWork(qint64 workId)
                        "WHERE oe.obra = ?"),
         { workId }, [&](QSqlQuery &q) { tags << q.value(0).toString(); });
 
+    run(QStringLiteral("SELECT m.valor FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                       "JOIN metadato_extraido m ON m.fichero = f.id "
+                       "WHERE e.obra = ? AND m.fuente = 'fichero' AND m.campo = 'contenido'"),
+        { workId }, [&](QSqlQuery &q) { contents += q.value(0).toString() + QLatin1Char(' '); });
+
     run(QStringLiteral("DELETE FROM indice_metadatos WHERE rowid = ?"), { workId });
-    run(QStringLiteral("INSERT INTO indice_metadatos (rowid, titulo, autores, serie, etiquetas, editorial, isbn) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?)"),
+    run(QStringLiteral("INSERT INTO indice_metadatos (rowid, titulo, autores, serie, etiquetas, editorial, isbn, "
+                       "contenido) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"),
         { workId, fold(title), fold(authors.join(QLatin1Char(' '))), fold(series),
-            fold(tags.join(QLatin1Char(' '))), fold(publisher), fold(isbn) });
+            fold(tags.join(QLatin1Char(' '))), fold(publisher), fold(isbn), fold(contents) });
 }
 
 QList<SearchRow> Store::search(const QString &match, SortOrder order, int limit, int offset)
@@ -744,6 +765,11 @@ QList<SearchRow> Store::search(const QString &match, SortOrder order, int limit,
         "  WHERE oa.obra = o.id AND oa.papel = 'autor' ORDER BY oa.orden)), "
         "(SELECT s.nombre FROM serie s WHERE s.id = o.serie), o.posicion_serie, "
         "(SELECT group_concat(DISTINCT f.formato) FROM edicion e JOIN fichero f ON f.edicion = e.id "
+        "  WHERE e.obra = o.id AND f.estado <> 'desaparecido'), "
+        "(SELECT c.nombre || '/' || f.ruta FROM edicion e JOIN fichero f ON f.edicion = e.id "
+        "  JOIN coleccion c ON c.id = f.coleccion WHERE e.obra = o.id AND f.estado <> 'desaparecido' "
+        "  ORDER BY f.id LIMIT 1), "
+        "(SELECT count(*) FROM edicion e JOIN fichero f ON f.edicion = e.id "
         "  WHERE e.obra = o.id AND f.estado <> 'desaparecido') "
         "FROM (SELECT o.id AS elegida FROM %1 ORDER BY %2 LIMIT ? OFFSET ?) p CROSS JOIN obra o ON o.id = p.elegida "
         "ORDER BY %2")
@@ -763,6 +789,8 @@ QList<SearchRow> Store::search(const QString &match, SortOrder order, int limit,
         if (!q.value(4).isNull())
             row.seriesIndex = q.value(4).toDouble();
         row.formats = q.value(5).toString();
+        row.location = q.value(6).toString().section(QLatin1Char('/'), 0, -2);
+        row.copies = q.value(7).toInt();
         rows.append(row);
     });
     return rows;
@@ -812,6 +840,15 @@ std::optional<BookView> Store::book(qint64 workId)
     run(QStringLiteral("SELECT e.nombre FROM obra_etiqueta oe JOIN etiqueta e ON e.id = oe.etiqueta "
                        "WHERE oe.obra = ? ORDER BY e.clave"),
         { workId }, [&](QSqlQuery &q) { view->tags << q.value(0).toString(); });
+    run(QStringLiteral("SELECT m.campo, m.valor FROM metadato_extraido m JOIN fichero f ON f.id = m.fichero "
+                       "JOIN edicion e ON e.id = f.edicion WHERE e.obra = ? AND m.campo IN ('contenido', 'valoracion') "
+                       "ORDER BY m.orden"),
+        { workId }, [&](QSqlQuery &q) {
+            if (q.value(0).toString() == QLatin1String("contenido"))
+                view->contents << q.value(1).toString();
+            else
+                view->rating = q.value(1).toInt();
+        });
     run(QStringLiteral("SELECT f.id, c.nombre, f.ruta, f.formato, f.tamano, s.estado FROM fichero f "
                        "JOIN edicion e ON e.id = f.edicion JOIN coleccion c ON c.id = f.coleccion "
                        "JOIN fichero_estado s ON s.id = f.id WHERE e.obra = ? ORDER BY f.id"),

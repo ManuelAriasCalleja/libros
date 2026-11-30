@@ -188,6 +188,9 @@ OpfDocument parseOpf(const QByteArray &data)
                 m.series = content;
             } else if (metaName == QLatin1String("calibre:series_index")) {
                 m.seriesIndex = toIndex(content);
+            } else if (metaName == QLatin1String("calibre:rating")) {
+                if (const auto rating = toIndex(content); rating && *rating > 0 && *rating <= 10)
+                    m.rating = int(*rating);
             } else if (!property.isEmpty()) {
                 const QString refines = attribute("refines");
                 const QString id = attribute("id");

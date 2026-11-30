@@ -20,7 +20,9 @@ QString cleanBaseName(QString s, bool &hadSiteMark)
         QStringLiteral("\\s*[\\(\\[](z-?lib(rary)?(\\.\\w+)?|libgen[^)\\]]*|www\\.[^)\\]]*|epublibre)[\\)\\]]"),
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression tail(
-        QStringLiteral("\\s*(\\[\\d+\\]|\\(r\\d+(\\.\\d+)*\\)|\\(\\d+\\)|[-_]?\\s*v\\d+(\\.\\d+)+|-\\s*(epub|mobi|pdf))\\s*$"),
+        QStringLiteral("\\s*(\\[\\d+\\]|\\(r\\d+(\\.\\d+)*\\)|\\(\\d+\\)|[-_]?\\s*v\\d+(\\.\\d+)+|-\\s*(epub|mobi|pdf)"
+                       "|[\\(\\[](epub|mobi|pdf|doc|docx|rtf|html?|txt|lit|zip|rar)[\\)\\]]"
+                       "|\\.(epub|mobi|pdf|docx?|rtf|html?|txt|lit)|\\.part\\d+)\\s*$"),
         QRegularExpression::CaseInsensitiveOption);
     const QString before = s;
     s.remove(site);
