@@ -21,6 +21,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSplitter>
@@ -93,7 +94,10 @@ MainWindow::MainWindow(
     refreshTimer_.setInterval(1500);
     connect(&refreshTimer_, &QTimer::timeout, this, &MainWindow::refresh);
 
-    resize(1180, 760);
+    // La primera vez, según la pantalla; después, como la deje quien lo usa.
+    const QSize available = QGuiApplication::primaryScreen()->availableSize();
+    resize(std::clamp(available.width() * 6 / 10, std::min(1180, available.width()), 1800),
+        std::clamp(available.height() * 8 / 10, std::min(760, available.height()), 1300));
     if (!settings_.geometry().isEmpty())
         restoreGeometry(settings_.geometry());
     if (!settings_.splitter().isEmpty())
@@ -228,7 +232,9 @@ QWidget *MainWindow::buildLibrary()
     splitter_->setStretchFactor(0, 0);
     splitter_->setStretchFactor(1, 1);
     splitter_->setStretchFactor(2, 0);
-    splitter_->setSizes({ 230, 660, 290 });
+    // Los paneles de los lados crecen con la letra: si no, los nombres de las carpetas se cortan.
+    const int unit = QFontMetrics(QApplication::font()).averageCharWidth();
+    splitter_->setSizes({ std::max(230, unit * 34), 700, std::max(290, unit * 40) });
     splitter_->setCollapsible(1, false);
 
     auto *layout = new QVBoxLayout(page);
@@ -360,6 +366,9 @@ void MainWindow::buildMenus()
     }
     coversButton_->setDefaultAction(coversAction_);
     tableButton_->setDefaultAction(tableAction_);
+    viewMenu_->addSeparator();
+    reviewMenu_ = viewMenu_->addMenu(QString());
+    connect(reviewMenu_, &QMenu::aboutToShow, this, &MainWindow::fillReviewMenu);
     viewMenu_->addSeparator();
     biggerAction_ = viewMenu_->addAction(QString(), this, [this] { changeFont(+1); });
     biggerAction_->setShortcuts({ QKeySequence(Qt::CTRL | Qt::Key_Plus), QKeySequence(Qt::CTRL | Qt::Key_Equal) });
@@ -560,6 +569,7 @@ void MainWindow::retranslate()
     viewMenu_->setTitle(tr("&Ver"));
     coversAction_->setText(tr("&Portadas"));
     tableAction_->setText(tr("&Lista"));
+    reviewMenu_->setTitle(tr("&Revisar los libros"));
     biggerAction_->setText(tr("Letra más &grande"));
     smallerAction_->setText(tr("Letra más pe&queña"));
     helpMenu_->setTitle(tr("A&yuda"));
@@ -910,6 +920,18 @@ void MainWindow::fillForgetMenu()
     const QList<SavedSearch> &saved = filters_->savedSearches();
     for (const SavedSearch &search : saved)
         forgetMenu_->addAction(search.name, this, [this, id = search.id] { library_.deleteSearch(id); });
+}
+
+// Lo mismo que la lista del panel: los textos y lo elegido salen de ella.
+void MainWindow::fillReviewMenu()
+{
+    reviewMenu_->clear();
+    QComboBox *box = filters_->maintenanceBox();
+    for (int i = 0; i < box->count(); ++i) {
+        QAction *action = reviewMenu_->addAction(box->itemText(i), this, [box, i] { box->setCurrentIndex(i); });
+        action->setCheckable(true);
+        action->setChecked(i == box->currentIndex());
+    }
 }
 
 // --- Búsqueda -------------------------------------------------------------------------------

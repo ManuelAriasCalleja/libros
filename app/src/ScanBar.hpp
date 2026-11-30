@@ -58,6 +58,7 @@ private:
     qint64 added_ = 0;
     qint64 missing_ = 0;
     bool cancelled_ = false;
+    bool scanning_ = false;
     QStringList unavailable_;
 };
 

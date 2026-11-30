@@ -78,6 +78,8 @@ void ScanBar::start(const QString &collection)
     progress_->setRange(0, 0);
     progress_->show();
     stop_->show();
+    scanning_ = true;
+    updateIssues(); // lo que hay que decir se dice al acabar: ahora hace falta el sitio
 }
 
 void ScanBar::progress(const QString &collection, const ScanProgress &p)
@@ -118,6 +120,7 @@ void ScanBar::finish(qint64 issues)
 {
     progress_->hide();
     stop_->hide();
+    scanning_ = false;
     QStringList parts;
     if (!unavailable_.isEmpty())
         parts << tr("«%1» no está disponible ahora; sus libros siguen en la lista.")
@@ -143,11 +146,11 @@ void ScanBar::setIssues(qint64 issues)
 
 void ScanBar::updateIssues()
 {
-    duplicatesLabel_->setVisible(duplicates_ > 0);
+    duplicatesLabel_->setVisible(duplicates_ > 0 && !scanning_);
     if (duplicates_ > 0)
         duplicatesLabel_->setText(tr("Parece que hay %Ln libro(s) repetido(s).", nullptr, duplicates_).toHtmlEscaped()
             + QStringLiteral(" <a href=\"lista\">%1</a>").arg(tr("Ver").toHtmlEscaped()));
-    issuesLabel_->setVisible(issues_ > 0);
+    issuesLabel_->setVisible(issues_ > 0 && !scanning_);
     if (issues_ > 0)
         issuesLabel_->setText(tr("Hay %Ln libro(s) con algún problema.", nullptr, int(issues_)).toHtmlEscaped()
             + QStringLiteral(" <a href=\"lista\">%1</a>").arg(tr("Ver lista").toHtmlEscaped()));

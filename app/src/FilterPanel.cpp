@@ -103,11 +103,14 @@ FilterPanel::FilterPanel(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(collectionsLabel_);
     // Aunque falte sitio, que se vean unas cuantas carpetas.
-    tree_->setMinimumHeight(tree_->fontMetrics().height() * 8);
+    tree_->setMinimumHeight(tree_->fontMetrics().height() * 6);
     layout->addWidget(tree_, 1);
     layout->addWidget(add_);
     layout->addSpacing(8);
     layout->addWidget(filtersLabel_);
+    // El primero: abajo del todo no se ve con la letra grande o la ventana baja.
+    layout->addWidget(maintenanceLabel_);
+    layout->addWidget(maintenance_);
     layout->addWidget(authorChip_);
     layout->addWidget(seriesChip_);
     layout->addWidget(formatLabel_);
@@ -118,8 +121,6 @@ FilterPanel::FilterPanel(QWidget *parent)
     layout->addWidget(tag_);
     layout->addWidget(yearLabel_);
     layout->addLayout(years);
-    layout->addWidget(maintenanceLabel_);
-    layout->addWidget(maintenance_);
     layout->addWidget(clear_);
 
     connect(add_, &QPushButton::clicked, this, &FilterPanel::addFolderRequested);
@@ -179,7 +180,7 @@ void FilterPanel::retranslate()
     languageLabel_->setText(tr("&Idioma"));
     tagLabel_->setText(tr("E&tiqueta"));
     yearLabel_->setText(tr("&Año de publicación"));
-    maintenanceLabel_->setText(tr("&Revisar"));
+    maintenanceLabel_->setText(tr("&Revisar los libros"));
     const QStringList kinds { tr("Todos los libros"), tr("Con datos incompletos"), tr("Sin portada"), tr("Sin autor"),
         tr("Sin idioma"), tr("Ficheros idénticos"), tr("Parecen repetidos"), tr("Corregidos por mí"), tr("Agrupados") };
     for (int i = 0; i < kinds.size(); ++i)

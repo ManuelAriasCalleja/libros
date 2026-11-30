@@ -94,6 +94,7 @@ private:
     void saveCurrentSearch();
     void applySavedSearch(const SavedSearch &search);
     void fillForgetMenu();
+    void fillReviewMenu();
     void showBookMenu(const QPoint &globalPosition);
     void showWork(qint64 workId);
     void onChanged(const Change &change, bool undone);
@@ -142,6 +143,7 @@ private:
     QMenu *collectionsMenu_;
     QMenu *editMenu_;
     QMenu *forgetMenu_;
+    QMenu *reviewMenu_;
     QMenu *viewMenu_;
     QMenu *helpMenu_;
     QAction *addAction_;

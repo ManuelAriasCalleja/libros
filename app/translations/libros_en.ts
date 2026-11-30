@@ -405,7 +405,9 @@
     <message numerus="yes">
         <source>%Ln libro(s) elegido(s)</source>
         <translation>
-            <numerusform>%Ln book selected</numerusform><numerusform>%Ln books selected</numerusform></translation>
+            <numerusform>%Ln book selected</numerusform>
+            <numerusform>%Ln books selected</numerusform>
+        </translation>
     </message>
     <message>
         <source>Son correctos</source>
@@ -414,7 +416,9 @@
     <message numerus="yes">
         <source>Este libro está en %Ln formato(s): %1.</source>
         <translation>
-            <numerusform>This book is in %Ln format: %1.</numerusform><numerusform>This book is in %Ln formats: %1.</numerusform></translation>
+            <numerusform>This book is in %Ln format: %1.</numerusform>
+            <numerusform>This book is in %Ln formats: %1.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Hay varias copias de este libro.</source>
@@ -485,7 +489,9 @@
     <message numerus="yes">
         <source>%Ln libro(s)</source>
         <translation>
-            <numerusform>%Ln book</numerusform><numerusform>%Ln books</numerusform></translation>
+            <numerusform>%Ln book</numerusform>
+            <numerusform>%Ln books</numerusform>
+        </translation>
     </message>
     <message>
         <source>Ficheros idénticos</source>
@@ -525,7 +531,9 @@
     <message numerus="yes">
         <source>Corregir %Ln libro(s)</source>
         <translation>
-            <numerusform>Edit %Ln book</numerusform><numerusform>Edit %Ln books</numerusform></translation>
+            <numerusform>Edit %Ln book</numerusform>
+            <numerusform>Edit %Ln books</numerusform>
+        </translation>
     </message>
     <message>
         <source>Los cambios se guardan en el programa. El fichero del libro no se toca.</source>
@@ -719,10 +727,6 @@
         <translation>Remove the filter by series %1</translation>
     </message>
     <message>
-        <source>&amp;Revisar</source>
-        <translation>Re&amp;view</translation>
-    </message>
-    <message>
         <source>Con datos incompletos</source>
         <translation>With incomplete details</translation>
     </message>
@@ -757,6 +761,10 @@
     <message>
         <source>Búsquedas guardadas</source>
         <translation>Saved searches</translation>
+    </message>
+    <message>
+        <source>&amp;Revisar los libros</source>
+        <translation>Re&amp;view books</translation>
     </message>
 </context>
 <context>
@@ -1019,7 +1027,9 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message numerus="yes">
         <source>Vas a corregir %Ln libro(s) a la vez. ¿Quieres seguir?</source>
         <translation>
-            <numerusform>You are about to edit %Ln book at once. Do you want to continue?</numerusform><numerusform>You are about to edit %Ln books at once. Do you want to continue?</numerusform></translation>
+            <numerusform>You are about to edit %Ln book at once. Do you want to continue?</numerusform>
+            <numerusform>You are about to edit %Ln books at once. Do you want to continue?</numerusform>
+        </translation>
     </message>
     <message>
         <source>Seguir</source>
@@ -1036,17 +1046,23 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message numerus="yes">
         <source>Corregidos %Ln libro(s).</source>
         <translation>
-            <numerusform>Edited %Ln book.</numerusform><numerusform>Edited %Ln books.</numerusform></translation>
+            <numerusform>Edited %Ln book.</numerusform>
+            <numerusform>Edited %Ln books.</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
         <source>Dados por buenos los datos de %Ln libro(s).</source>
         <translation>
-            <numerusform>Accepted the details of %Ln book.</numerusform><numerusform>Accepted the details of %Ln books.</numerusform></translation>
+            <numerusform>Accepted the details of %Ln book.</numerusform>
+            <numerusform>Accepted the details of %Ln books.</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
         <source>Vuelto a los datos del fichero en %Ln libro(s).</source>
         <translation>
-            <numerusform>Went back to the file’s details for %Ln book.</numerusform><numerusform>Went back to the file’s details for %Ln books.</numerusform></translation>
+            <numerusform>Went back to the file’s details for %Ln book.</numerusform>
+            <numerusform>Went back to the file’s details for %Ln books.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Agrupado «%1».</source>
@@ -1055,7 +1071,9 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message numerus="yes">
         <source>Hechos %Ln grupo(s) de libros.</source>
         <translation>
-            <numerusform>Made %Ln group of books.</numerusform><numerusform>Made %Ln groups of books.</numerusform></translation>
+            <numerusform>Made %Ln group of books.</numerusform>
+            <numerusform>Made %Ln groups of books.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Separado «%1».</source>
@@ -1068,7 +1086,9 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message numerus="yes">
         <source>Unidos %Ln autor(es) en «%1».</source>
         <translation>
-            <numerusform>Merged %Ln author into “%1”.</numerusform><numerusform>Merged %Ln authors into “%1”.</numerusform></translation>
+            <numerusform>Merged %Ln author into “%1”.</numerusform>
+            <numerusform>Merged %Ln authors into “%1”.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Cambiado el nombre de «%1».</source>
@@ -1081,6 +1101,10 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message>
         <source>¿Cómo quieres llamar a esta búsqueda?</source>
         <translation>What do you want to call this search?</translation>
+    </message>
+    <message>
+        <source>&amp;Revisar los libros</source>
+        <translation>Re&amp;view books</translation>
     </message>
 </context>
 <context>
@@ -1180,7 +1204,9 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message numerus="yes">
         <source>Parece que hay %Ln libro(s) repetido(s).</source>
         <translation>
-            <numerusform>%Ln book seems to be repeated.</numerusform><numerusform>%Ln books seem to be repeated.</numerusform></translation>
+            <numerusform>%Ln book seems to be repeated.</numerusform>
+            <numerusform>%Ln books seem to be repeated.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Ver</source>

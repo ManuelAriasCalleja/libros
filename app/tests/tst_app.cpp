@@ -21,7 +21,9 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMenuBar>
+#include <QMenu>
 #include <QPainter>
+#include <QScrollArea>
 #include <QStyleOptionViewItem>
 #include <QTemporaryDir>
 #include <QTest>
@@ -572,6 +574,73 @@ private slots:
         QCOMPARE(f.window->orderBox()->currentIndex(), 1);
         QCOMPARE(QApplication::font().pointSize(), 15);
         f.settings->setFontSize(0);
+    }
+
+    // «Revisar» tiene que verse sin bajar por el panel, también con la letra grande y la ventana
+    // baja: si no, nadie lo encuentra.
+    void maintenanceIsVisibleWithoutScrolling_data()
+    {
+        QTest::addColumn<int>("font");
+        QTest::addColumn<int>("height");
+        for (const int font : { 9, 12, 14, 16 }) {
+            for (const int height : { 640, 760 })
+                QTest::addRow("letra %d, alto %d", font, height) << font << height;
+        }
+    }
+
+    void maintenanceIsVisibleWithoutScrolling()
+    {
+        QFETCH(int, font);
+        QFETCH(int, height);
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.window->close();
+        f.settings->setFontSize(font);
+        f.start();
+        f.window->resize(1180, height);
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->model()->rowCount() == 3, 15000);
+        QTest::qWait(50);
+        const QComboBox *box = f.window->filters()->maintenanceBox();
+        const QScrollArea *area = nullptr;
+        for (QWidget *p = box->parentWidget(); p && !area; p = p->parentWidget())
+            area = qobject_cast<QScrollArea *>(p);
+        QVERIFY(area);
+        const QRect place(box->mapTo(area->viewport(), QPoint(0, 0)), box->size());
+        const bool visible = area->viewport()->rect().contains(place);
+        f.settings->setFontSize(0);
+        QVERIFY2(visible, qPrintable(QStringLiteral("acaba en %1 de %2").arg(place.bottom()).arg(area->viewport()->height())));
+    }
+
+    // También está en el menú Ver, y los dos dicen lo mismo.
+    void maintenanceIsInTheMenuToo()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("libros/Nadal, Eva - Mapa.pdf"), "%PDF-1.4");
+        f.startWithBooks(4);
+        const auto entry = [&](const QString &text) -> QAction * {
+            const QList<QMenu *> menus = f.window->findChildren<QMenu *>();
+            for (QMenu *menu : menus) {
+                if (QString(menu->title()).remove(QLatin1Char('&')) != QStringLiteral("Revisar los libros"))
+                    continue;
+                emit menu->aboutToShow();
+                const QList<QAction *> actions = menu->actions();
+                for (QAction *a : actions) {
+                    if (a->text() == text)
+                        return a;
+                }
+            }
+            return nullptr;
+        };
+        QAction *incomplete = entry(QStringLiteral("Con datos incompletos"));
+        QVERIFY(incomplete && !incomplete->isChecked());
+        incomplete->trigger();
+        TRY_TITLES(QStringLiteral("Mapa"));
+        QCOMPARE(f.window->filters()->filter().maintenance, Maintenance::Incomplete);
+        QVERIFY(entry(QStringLiteral("Con datos incompletos"))->isChecked());
+        f.window->filters()->clear();
+        QVERIFY(entry(QStringLiteral("Todos los libros"))->isChecked());
     }
 
     void preferencesDialog()
