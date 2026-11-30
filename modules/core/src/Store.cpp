@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -923,6 +924,17 @@ Facets Store::facets()
     // se puede elegir en una lista.
     constexpr qsizetype maxFolders = 200;
 
+    // Todo de la misma foto del catálogo: entre una consulta y otra puede añadirse o quitarse
+    // una colección.
+    run(QStringLiteral("BEGIN"));
+    const auto end = qScopeGuard([this] {
+        try {
+            run(QStringLiteral("COMMIT"));
+        } catch (const Error &) {
+            // Solo se leía: no hay nada que perder.
+        }
+    });
+
     Facets facets;
     const QList<Collection> all = collections();
     QHash<qint64, qsizetype> position;
@@ -934,7 +946,10 @@ Facets Store::facets()
                        "FROM fichero f WHERE f.estado <> 'desaparecido' GROUP BY f.coleccion, carpeta "
                        "ORDER BY carpeta COLLATE NOCASE"),
         {}, [&](QSqlQuery &q) {
-            CollectionFacet &c = facets.collections[position.value(q.value(0).toLongLong())];
+            const auto at = position.constFind(q.value(0).toLongLong());
+            if (at == position.constEnd())
+                return;
+            CollectionFacet &c = facets.collections[*at];
             c.count += q.value(2).toLongLong();
             if (!q.value(1).toString().isEmpty())
                 c.folders.append({ 0, q.value(1).toString(), q.value(2).toLongLong() });

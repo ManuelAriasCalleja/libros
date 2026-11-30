@@ -1,11 +1,11 @@
 // El servicio en hilos que usa la ventana, y los filtros de la búsqueda.
 
 #include "EpubBuilder.hpp"
+#include "SignalRecorder.hpp"
 #include "libros/Library.hpp"
 #include "libros/formats/Formats.hpp"
 
 #include <QDir>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -61,23 +61,23 @@ struct Fixture {
     // Añade una carpeta y espera a que se haya escaneado.
     void addAndScan(const QString &folder)
     {
-        QSignalSpy idle(library.get(), &Library::scanIdle);
+        const SignalRecorder idle(library.get(), &Library::scanIdle);
         library->addFolder(path(folder));
-        QVERIFY(idle.wait(10000));
+        QVERIFY(idle.wait());
     }
 
     QList<qint64> search(const SearchQuery &query)
     {
-        QSignalSpy done(library.get(), &Library::searchDone);
+        const SignalRecorder done(library.get(), &Library::searchDone);
         library->search(query);
-        return done.wait(5000) ? done.first().at(1).value<QList<qint64>>() : QList<qint64> { -1 };
+        return done.wait() ? std::get<1>(done.first()) : QList<qint64> { -1 };
     }
 
     Facets facets()
     {
-        QSignalSpy ready(library.get(), &Library::facetsReady);
+        const SignalRecorder ready(library.get(), &Library::facetsReady);
         library->loadFacets();
-        return ready.wait(5000) ? ready.first().first().value<Facets>() : Facets();
+        return ready.wait() ? std::get<0>(ready.first()) : Facets();
     }
 };
 
@@ -102,10 +102,10 @@ private slots:
     void opensAndTellsIfThereIsAnything()
     {
         Fixture f;
-        QSignalSpy opened(f.library.get(), &Library::opened);
+        const SignalRecorder opened(f.library.get(), &Library::opened);
         f.library->open();
-        QVERIFY(opened.wait(5000));
-        QCOMPARE(opened.first().first().toBool(), false);
+        QVERIFY(opened.wait());
+        QCOMPARE(std::get<0>(opened.first()), false);
     }
 
     void aBrokenCatalogIsReported()
@@ -113,10 +113,10 @@ private slots:
         Fixture f;
         f.write(QStringLiteral("roto.sqlite"), QByteArray(5000, 'x'));
         Library library(f.path(QStringLiteral("roto.sqlite")), f.readers);
-        QSignalSpy failed(&library, &Library::openFailed);
+        const SignalRecorder failed(&library, &Library::openFailed);
         library.open();
-        QVERIFY(failed.wait(5000));
-        QVERIFY(!failed.first().first().toString().isEmpty());
+        QVERIFY(failed.wait());
+        QVERIFY(!std::get<0>(failed.first()).isEmpty());
         // Y no se estropea más de lo que estaba.
         QFile file(f.path(QStringLiteral("roto.sqlite")));
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -127,40 +127,40 @@ private slots:
     {
         Fixture f;
         f.write(QStringLiteral("a/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
-        QSignalSpy started(f.library.get(), &Library::scanStarted);
-        QSignalSpy done(f.library.get(), &Library::scanDone);
+        const SignalRecorder started(f.library.get(), &Library::scanStarted);
+        const SignalRecorder done(f.library.get(), &Library::scanDone);
         f.addAndScan(QStringLiteral("a"));
         QCOMPARE(started.size(), 1);
         QCOMPARE(done.size(), 1);
-        QCOMPARE(done.first().at(1).value<ScanSummary>().added, 1);
+        QCOMPARE(std::get<1>(done.first()).added, 1);
         QVERIFY(!f.library->isScanning());
         const QList<qint64> ids = f.search({ QStringLiteral("uno") });
         QCOMPARE(ids.size(), 1);
 
-        QSignalSpy rows(f.library.get(), &Library::rowsReady);
+        const SignalRecorder rows(f.library.get(), &Library::rowsReady);
         f.library->loadRows(ids + QList<qint64> { 9999 });
-        QVERIFY(rows.wait(5000));
-        const auto list = rows.first().first().value<QList<SearchRow>>();
+        QVERIFY(rows.wait());
+        const auto list = std::get<0>(rows.first());
         QCOMPARE(list.size(), 1); // el que no existe no da error
         QCOMPARE(list.first().title, QStringLiteral("Uno"));
         QCOMPARE(QFileInfo(list.first().file.path).canonicalFilePath(),
             QFileInfo(f.path(QStringLiteral("a/uno.epub"))).canonicalFilePath());
 
-        QSignalSpy book(f.library.get(), &Library::bookReady);
+        const SignalRecorder book(f.library.get(), &Library::bookReady);
         f.library->loadBook(ids.first());
-        QVERIFY(book.wait(5000));
-        QCOMPARE(book.first().first().value<BookView>().people.first().name, QStringLiteral("Ana"));
+        QVERIFY(book.wait());
+        QCOMPARE(std::get<0>(book.first()).people.first().name, QStringLiteral("Ana"));
     }
 
     void errorsArriveAsMessages()
     {
         Fixture f;
         f.addAndScan(QStringLiteral("a"));
-        QSignalSpy problem(f.library.get(), &Library::problem);
+        const SignalRecorder problem(f.library.get(), &Library::problem);
         f.library->addFolder(f.path(QStringLiteral("a")));
-        QVERIFY(problem.wait(5000));
+        QVERIFY(problem.wait());
         // I-5: sin rutas ni términos técnicos.
-        const QString message = problem.first().first().toString();
+        const QString message = std::get<0>(problem.first());
         QVERIFY2(!message.contains(f.dir.path()) && !message.contains(QLatin1String("SQL")), qPrintable(message));
     }
 
@@ -169,11 +169,11 @@ private slots:
         Fixture f;
         f.write(QStringLiteral("a/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
         f.addAndScan(QStringLiteral("a"));
-        QSignalSpy done(f.library.get(), &Library::searchDone);
+        const SignalRecorder done(f.library.get(), &Library::searchDone);
         quint64 last = 0;
         for (int i = 0; i < 50; ++i)
             last = f.library->search({ QStringLiteral("u") });
-        QTRY_VERIFY(!done.isEmpty() && done.last().first().toULongLong() == last);
+        QTRY_VERIFY(!done.isEmpty() && std::get<0>(done.last()) == last);
         QVERIFY(done.size() < 50);
     }
 
@@ -221,10 +221,10 @@ private slots:
 
         SearchQuery one;
         one.text = QStringLiteral("faro dos");
-        QSignalSpy ready(f.library.get(), &Library::bookReady);
+        const SignalRecorder ready(f.library.get(), &Library::bookReady);
         f.library->loadBook(f.search(one).first());
-        QVERIFY(ready.wait(5000));
-        const BookView book = ready.first().first().value<BookView>();
+        QVERIFY(ready.wait());
+        const BookView book = std::get<0>(ready.first());
         QCOMPARE(count([&](SearchFilter &s) { s.authorId = book.people.first().id; }), 2);
         QCOMPARE(count([&](SearchFilter &s) { s.seriesId = book.seriesId; }), 1);
         QCOMPARE(count([&](SearchFilter &s) { s.tagId = book.tagRefs.first().id; }), 1);
@@ -236,26 +236,26 @@ private slots:
         f.write(QStringLiteral("a/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
         f.write(QStringLiteral("a/dos.epub"), simpleEpub(QStringLiteral("Dos"), QStringLiteral("Ana")));
         f.addAndScan(QStringLiteral("a"));
-        QSignalSpy rows(f.library.get(), &Library::rowsReady);
+        const SignalRecorder rows(f.library.get(), &Library::rowsReady);
         f.library->loadRows(f.search({ QStringLiteral("uno") }));
-        QVERIFY(rows.wait(5000));
-        const qint64 file = rows.first().first().value<QList<SearchRow>>().first().file.fileId;
+        QVERIFY(rows.wait());
+        const qint64 file = std::get<0>(rows.first()).first().file.fileId;
 
-        QSignalSpy ready(f.library.get(), &Library::fileReady);
+        const SignalRecorder ready(f.library.get(), &Library::fileReady);
         f.library->prepareOpen(file, OpenMode::Read);
-        QVERIFY(ready.wait(5000));
+        QVERIFY(ready.wait());
 
-        QSignalSpy problem(f.library.get(), &Library::problem);
+        SignalRecorder problem(f.library.get(), &Library::problem);
         QVERIFY(QFile::remove(f.path(QStringLiteral("a/uno.epub"))));
         f.library->prepareOpen(file, OpenMode::Read);
-        QVERIFY(problem.wait(5000));
-        QVERIFY(problem.first().first().toString().contains(QStringLiteral("Actualizar")));
+        QVERIFY(problem.wait());
+        QVERIFY(std::get<0>(problem.first()).contains(QStringLiteral("Actualizar")));
 
         problem.clear();
         QVERIFY(QDir().rename(f.path(QStringLiteral("a")), f.path(QStringLiteral("desconectado"))));
         f.library->prepareOpen(file, OpenMode::ShowInFolder);
-        QVERIFY(problem.wait(5000));
-        QVERIFY(problem.first().first().toString().contains(QStringLiteral("no está disponible")));
+        QVERIFY(problem.wait());
+        QVERIFY(std::get<0>(problem.first()).contains(QStringLiteral("no está disponible")));
         QCOMPARE(ready.size(), 1);
     }
 
@@ -268,9 +268,9 @@ private slots:
         f.write(QStringLiteral("b/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
         f.library->addFolder(f.path(QStringLiteral("a")));
         f.library->addFolder(f.path(QStringLiteral("b")));
-        QSignalSpy progress(f.library.get(), &Library::scanProgress);
+        const SignalRecorder progress(f.library.get(), &Library::scanProgress);
         QTRY_VERIFY_WITH_TIMEOUT(!progress.isEmpty(), 10000);
-        QSignalSpy problem(f.library.get(), &Library::problem);
+        const SignalRecorder problem(f.library.get(), &Library::problem);
         const Facets facets = f.facets();
         QCOMPARE(facets.collections.size(), 2);
         f.library->removeCollection(facets.collections[0].collection.id);
@@ -284,19 +284,19 @@ private slots:
         Fixture f;
         for (int i = 0; i < 400; ++i)
             f.write(QStringLiteral("a/%1.lento").arg(i), QByteArray::number(i));
-        QSignalSpy progress(f.library.get(), &Library::scanProgress);
-        QSignalSpy idle(f.library.get(), &Library::scanIdle);
-        QSignalSpy done(f.library.get(), &Library::scanDone);
+        const SignalRecorder progress(f.library.get(), &Library::scanProgress);
+        SignalRecorder idle(f.library.get(), &Library::scanIdle);
+        const SignalRecorder done(f.library.get(), &Library::scanDone);
         f.library->addFolder(f.path(QStringLiteral("a")));
         QTRY_VERIFY_WITH_TIMEOUT(!progress.isEmpty(), 10000);
         f.library->cancelScan();
-        QVERIFY(idle.wait(10000));
-        QVERIFY(done.first().at(1).value<ScanSummary>().cancelled);
+        QVERIFY(idle.wait());
+        QVERIFY(std::get<1>(done.first()).cancelled);
         QVERIFY(f.facets().books < 400);
         // Lo que se pide después de cancelar sí se hace.
         idle.clear();
         f.library->scanAll();
-        QVERIFY(idle.wait(30000));
+        QVERIFY(idle.wait());
         QCOMPARE(f.facets().books, 400);
     }
 
@@ -306,7 +306,7 @@ private slots:
         Fixture f;
         for (int i = 0; i < 400; ++i)
             f.write(QStringLiteral("a/%1.lento").arg(i), QByteArray::number(i));
-        QSignalSpy progress(f.library.get(), &Library::scanProgress);
+        const SignalRecorder progress(f.library.get(), &Library::scanProgress);
         f.library->addFolder(f.path(QStringLiteral("a")));
         QTRY_VERIFY_WITH_TIMEOUT(!progress.isEmpty(), 10000);
         QElapsedTimer timer;

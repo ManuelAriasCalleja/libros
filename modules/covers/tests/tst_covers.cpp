@@ -1,13 +1,13 @@
 // Portadas en miniatura: de dónde salen, la caché y los ficheros estropeados.
 
 #include "EpubBuilder.hpp"
+#include "SignalRecorder.hpp"
 #include "libros/covers/CoverLoader.hpp"
 #include "libros/formats/Formats.hpp"
 
 #include <QBuffer>
 #include <QDir>
 #include <QDirIterator>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -201,8 +201,8 @@ private slots:
     {
         Fixture f;
         CoverLoader loader(f.cache(), f.readers);
-        QSignalSpy ready(&loader, &CoverLoader::ready);
-        QSignalSpy dropped(&loader, &CoverLoader::dropped);
+        const SignalRecorder ready(&loader, &CoverLoader::ready);
+        const SignalRecorder dropped(&loader, &CoverLoader::dropped);
         const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red));
         for (int i = 1; i <= 500; ++i)
             loader.request(i, book);

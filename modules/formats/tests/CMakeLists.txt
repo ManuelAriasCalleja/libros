@@ -1,5 +1,5 @@
 # Los epub de las pruebas, hechos al vuelo. Los usan también las de otros módulos.
-add_library(libros_test_support STATIC EpubBuilder.cpp EpubBuilder.hpp)
+add_library(libros_test_support STATIC EpubBuilder.cpp EpubBuilder.hpp SignalRecorder.hpp)
 target_include_directories(libros_test_support PUBLIC .)
 target_link_libraries(libros_test_support PUBLIC Libros::common Qt6::Core PRIVATE Libros::zlib)
 
