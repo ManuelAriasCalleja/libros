@@ -118,7 +118,10 @@ QString moveTrailingArticle(const QString &title)
     if (!m.hasMatch())
         return title;
     QString article = m.captured(2);
+    article = article.toLower();
     article[0] = article[0].toUpper();
+    if (m.captured(1) == m.captured(1).toUpper() && m.captured(1) != m.captured(1).toLower())
+        article = article.toUpper();
     return article + QLatin1Char(' ') + m.captured(1);
 }
 

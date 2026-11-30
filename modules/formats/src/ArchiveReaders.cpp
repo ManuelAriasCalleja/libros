@@ -46,7 +46,7 @@ ReadResult corrupt(const QString &details)
 
 class ArchiveReader : public FormatReader {
 public:
-    int version() const override { return 1; }
+    int version() const override { return 2; }
     bool extractsMetadata() const override { return false; }
     bool ambiguous() const override { return true; }
     QStringList extensions() const override { return { format() }; }

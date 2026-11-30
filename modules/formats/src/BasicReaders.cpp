@@ -1,9 +1,13 @@
-// Formatos con soporte básico (E-2): se reconocen y se catalogan con el nombre del fichero.
-// Los metadatos internos de PDF, mobi, azw3 y fb2 llegarán en la fase 5; cuando un lector
-// aprenda a leerlos, basta con subir su versión para que se vuelvan a leer.
+// Formatos con soporte básico (E-2): se reconocen y se catalogan con el nombre del fichero. Cuando
+// un lector aprende a leer algo más, se sube su versión para que se vuelvan a leer.
 
+#include "PdfInfo.hpp"
 #include "Readers.hpp"
 #include "ZipArchive.hpp"
+
+#include "libros/Values.hpp"
+
+#include <QXmlStreamReader>
 
 #include <functional>
 
@@ -29,7 +33,8 @@ public:
 
     QString format() const override { return format_; }
     QStringList extensions() const override { return extensions_; }
-    int version() const override { return 1; }
+    // 2: se deduce mejor del nombre (letras estropeadas, orden del título y el autor).
+    int version() const override { return 2; }
     bool extractsMetadata() const override { return false; }
     bool matchesSignature(const QByteArray &head) const override { return lenient_(head); }
     bool recognizes(const QByteArray &head) const override { return strict_(head); }
@@ -44,10 +49,76 @@ private:
     bool ambiguous_;
 };
 
+bool isZip(const QByteArray &head) { return head.startsWith("PK\x03\x04"); }
+
 // Un cómic en zip: la portada es la primera página.
 class ComicReader : public SignatureReader {
 public:
     using SignatureReader::SignatureReader;
+
+    bool extractsMetadata() const override { return true; }
+
+    // Los metadatos, si los hay, están en ComicInfo.xml.
+    ReadResult read(QIODevice &device) const override
+    {
+        ReadResult result;
+        try {
+            const ZipArchive zip(device);
+            const ZipEntry *entry = zip.find(QStringLiteral("ComicInfo.xml"));
+            if (!entry)
+                return result;
+            BookMetadata &m = result.metadata;
+            QXmlStreamReader xml(zip.read(*entry, 4 * 1024 * 1024));
+            QString number;
+            while (!xml.atEnd()) {
+                xml.readNext();
+                if (!xml.isStartElement() || xml.name() == QLatin1String("ComicInfo"))
+                    continue;
+                const QString name = xml.name().toString();
+                if (name == QLatin1String("Pages")) {
+                    xml.skipCurrentElement();
+                    continue;
+                }
+                const QString value = xml.readElementText(QXmlStreamReader::IncludeChildElements).simplified();
+                if (name == QLatin1String("Title"))
+                    m.title = value;
+                else if (name == QLatin1String("Series"))
+                    m.series = value;
+                else if (name == QLatin1String("Number"))
+                    number = value;
+                else if (name == QLatin1String("Publisher"))
+                    m.publisher = value;
+                else if (name == QLatin1String("Year"))
+                    m.date = normalizeDate(value);
+                else if (name == QLatin1String("LanguageISO"))
+                    m.language = normalizeLanguage(value);
+                else if (name == QLatin1String("Summary"))
+                    m.description = value;
+                else if (name == QLatin1String("Writer") || name == QLatin1String("Penciller")) {
+                    const QStringList people = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+                    for (const QString &person : people)
+                        m.contributors.append({ person.trimmed(), {},
+                            name == QLatin1String("Writer") ? Role::Author : Role::Illustrator });
+                }
+            }
+            bool ok = false;
+            const double index = number.toDouble(&ok);
+            if (ok)
+                m.seriesIndex = index;
+            // Los números sueltos de una colección no suelen llevar título propio.
+            if (m.title.isEmpty() && !m.series.isEmpty())
+                m.title = number.isEmpty() ? m.series : m.series + QLatin1Char(' ') + number;
+        } catch (const ZipError &e) {
+            // Un cbr que es un rar de verdad no se puede mirar por dentro, y no pasa nada.
+            device.seek(0);
+            if (isZip(device.read(4))) {
+                result.readable = false;
+                result.issue = IssueType::Corrupt;
+                result.issueDetails = QString::fromUtf8(e.what());
+            }
+        }
+        return result;
+    }
 
     QByteArray cover(QIODevice &device, const QString &) const override
     {
@@ -69,18 +140,6 @@ public:
     }
 };
 
-bool isMobi(const QByteArray &head) { return head.mid(60, 8) == "BOOKMOBI" || head.mid(60, 8) == "TEXtREAd"; }
-
-// Un XML cuya primera etiqueta es FictionBook; puede llevar marca de orden de octetos y ser
-// UTF-16.
-bool isFb2(const QByteArray &head)
-{
-    if (head.startsWith("\xFF\xFE") || head.startsWith("\xFE\xFF"))
-        return QByteArray(head).replace('\0', QByteArray()).contains("FictionBook");
-    return head.contains("<FictionBook") || head.contains("<fb:FictionBook");
-}
-
-bool isZip(const QByteArray &head) { return head.startsWith("PK\x03\x04"); }
 bool isRar(const QByteArray &head) { return head.startsWith("Rar!\x1A\x07"); }
 bool isOle(const QByteArray &head) { return head.startsWith("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"); }
 bool isRtf(const QByteArray &head) { return head.startsWith("{\\rtf"); }
@@ -107,28 +166,29 @@ bool isOldWord(const QByteArray &head)
 
 } // namespace
 
+// Lo que dice un PDF de sí mismo no es de fiar («Microsoft Word - x.doc», de «Administrador»): se
+// da como indicio, y solo vale si concuerda con el nombre del fichero.
+class PdfReader : public SignatureReader {
+public:
+    using SignatureReader::SignatureReader;
+
+    ReadResult read(QIODevice &device) const override
+    {
+        ReadResult result;
+        const PdfInfo info = readPdfInfo(device);
+        result.metadata.weak = true;
+        result.metadata.title = info.title;
+        if (!info.author.isEmpty())
+            result.metadata.contributors.append({ info.author, {}, Role::Author });
+        return result;
+    }
+};
+
 std::unique_ptr<FormatReader> makePdfReader()
 {
     // La norma permite basura delante de la cabecera, dentro de los primeros 1024 octetos.
-    return std::make_unique<SignatureReader>("pdf", QStringList { QStringLiteral("pdf") },
+    return std::make_unique<PdfReader>("pdf", QStringList { QStringLiteral("pdf") },
         [](const QByteArray &head) { return head.contains("%PDF-"); });
-}
-
-std::unique_ptr<FormatReader> makeMobiReader()
-{
-    return std::make_unique<SignatureReader>(
-        "mobi", QStringList { QStringLiteral("mobi"), QStringLiteral("prc") }, isMobi);
-}
-
-std::unique_ptr<FormatReader> makeAzw3Reader()
-{
-    return std::make_unique<SignatureReader>(
-        "azw3", QStringList { QStringLiteral("azw3"), QStringLiteral("azw") }, isMobi);
-}
-
-std::unique_ptr<FormatReader> makeFb2Reader()
-{
-    return std::make_unique<SignatureReader>("fb2", QStringList { QStringLiteral("fb2") }, isFb2);
 }
 
 std::unique_ptr<FormatReader> makeCbzReader()

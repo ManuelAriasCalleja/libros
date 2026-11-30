@@ -155,6 +155,8 @@ BookMetadata Store::extracted(qint64 fileId, const QString &source)
                 m.contents << value;
             else if (field == QLatin1String("valoracion"))
                 m.rating = value.toInt();
+            else if (field == QLatin1String("indicio"))
+                m.weak = true;
         });
     return m;
 }

@@ -1,0 +1,455 @@
+// Los lectores de mobi, fb2, PDF y cómics, con ficheros hechos al vuelo, buenos y estropeados.
+
+#include "EpubBuilder.hpp"
+#include "PdfInfo.hpp"
+#include "Readers.hpp"
+#include "libros/FileNames.hpp"
+#include "libros/Resolve.hpp"
+
+#include <QBuffer>
+#include <QTest>
+#include <QtEndian>
+
+#include <zlib.h>
+
+using namespace libros;
+using namespace libros::test;
+
+namespace {
+
+void be16(QByteArray &out, quint32 v)
+{
+    const quint16 x = qToBigEndian(quint16(v));
+    out.append(reinterpret_cast<const char *>(&x), 2);
+}
+
+void be32(QByteArray &out, quint32 v)
+{
+    const quint32 x = qToBigEndian(v);
+    out.append(reinterpret_cast<const char *>(&x), 4);
+}
+
+using Exth = QList<std::pair<quint32, QByteArray>>;
+
+QByteArray makeMobi(const QByteArray &name, const Exth &exth, quint32 encoding = 65001, quint16 encryption = 0)
+{
+    QByteArray block("EXTH");
+    QByteArray records;
+    for (const auto &[type, data] : exth) {
+        be32(records, type);
+        be32(records, quint32(8 + data.size()));
+        records += data;
+    }
+    be32(block, quint32(12 + records.size()));
+    be32(block, quint32(exth.size()));
+    block += records;
+
+    QByteArray r; // registro 0
+    be16(r, 1);
+    be16(r, 0);
+    be32(r, 0);
+    be16(r, 1);
+    be16(r, 4096);
+    be16(r, encryption);
+    be16(r, 0);
+    r += "MOBI";
+    be32(r, 232); // longitud de la cabecera
+    be32(r, 2);
+    be32(r, encoding);
+    r += QByteArray(84 - r.size(), '\0');
+    be32(r, quint32(16 + 232 + block.size())); // dónde está el título
+    be32(r, quint32(name.size()));
+    r += QByteArray(108 - r.size(), '\0');
+    be32(r, 1); // la primera imagen es el registro 1
+    r += QByteArray(128 - r.size(), '\0');
+    be32(r, 0x40);
+    r += QByteArray(16 + 232 - r.size(), '\0');
+    r += block + name;
+
+    const QByteArray image("\xFF\xD8\xFF imagen", 10);
+    QByteArray out(60, '\0');
+    out += "BOOKMOBI";
+    out += QByteArray(8, '\0');
+    be16(out, 2);
+    const quint32 first = 78 + 16;
+    be32(out, first);
+    be32(out, 0);
+    be32(out, first + quint32(r.size()));
+    be32(out, 0);
+    return out + r + image;
+}
+
+QByteArray number32(quint32 v)
+{
+    QByteArray out;
+    be32(out, v);
+    return out;
+}
+
+ReadResult readWith(const std::unique_ptr<FormatReader> &reader, QByteArray data)
+{
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::ReadOnly);
+    return reader->read(buffer);
+}
+
+formats::PdfInfo pdfInfo(QByteArray data)
+{
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::ReadOnly);
+    return formats::readPdfInfo(buffer);
+}
+
+// Un PDF con el índice en tabla, como los de siempre.
+QByteArray tablePdf(const QByteArray &info, const QByteArray &trailerExtra = {})
+{
+    QByteArray out("%PDF-1.4\n");
+    const qsizetype one = out.size();
+    out += "1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+    const qsizetype two = out.size();
+    out += "2 0 obj\n<< " + info + " >>\nendobj\n";
+    const qsizetype xref = out.size();
+    out += "xref\n0 3\n0000000000 65535 f \n";
+    for (const qsizetype at : { one, two })
+        out += QByteArray::number(at).rightJustified(10, '0') + " 00000 n \n";
+    out += "trailer\n<< /Size 3 /Root 1 0 R /Info 2 0 R " + trailerExtra + " >>\nstartxref\n" + QByteArray::number(xref)
+        + "\n%%EOF\n";
+    return out;
+}
+
+QByteArray flate(const QByteArray &data)
+{
+    uLongf size = compressBound(uLong(data.size()));
+    QByteArray out(qsizetype(size), '\0');
+    compress(reinterpret_cast<Bytef *>(out.data()), &size, reinterpret_cast<const Bytef *>(data.constData()),
+        uLong(data.size()));
+    out.resize(qsizetype(size));
+    return out;
+}
+
+// Un PDF moderno: el índice es un flujo con filtro de PNG y los objetos van dentro de otro.
+QByteArray streamPdf(const QByteArray &info)
+{
+    QByteArray out("%PDF-1.5\n");
+    const QByteArray objects = "1 0 2 22 " + QByteArray("<< /Type /Catalog >>  ") + "<< " + info + " >>";
+    const QByteArray packed = flate(objects);
+    const qsizetype three = out.size();
+    out += "3 0 obj\n<< /Type /ObjStm /N 2 /First 9 /Filter /FlateDecode /Length " + QByteArray::number(packed.size())
+        + " >>\nstream\r\n" + packed + "\r\nendstream\nendobj\n";
+    const qsizetype four = out.size();
+    QByteArray rows, previous(4, '\0');
+    const auto row = [&](int type, int middle, int last) {
+        QByteArray r;
+        r += char(type);
+        r += char(middle >> 8);
+        r += char(middle);
+        r += char(last);
+        rows += char(2); // filtro «arriba»
+        for (int i = 0; i < 4; ++i)
+            rows += char(uchar(r[i]) - uchar(previous[i]));
+        previous = r;
+    };
+    row(0, 0, 0);
+    row(2, 3, 0);
+    row(2, 3, 1);
+    row(1, int(three), 0);
+    row(1, int(four), 0);
+    const QByteArray index = flate(rows);
+    out += "4 0 obj\n<< /Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R /Info 2 0 R /Filter /FlateDecode "
+           "/DecodeParms << /Predictor 12 /Columns 4 >> /Length "
+        + QByteArray::number(index.size()) + " >>\nstream\n" + index + "\nendstream\nendobj\nstartxref\n"
+        + QByteArray::number(four) + "\n%%EOF";
+    return out;
+}
+
+ResolvedBook resolvePdf(const QString &path, const QString &title, const QString &author, const QStringList &known = {})
+{
+    BookMetadata m;
+    m.weak = true;
+    m.title = title;
+    if (!author.isEmpty())
+        m.contributors.append({ author, {}, Role::Author });
+    return resolveBook(m, std::nullopt, {}, path, [&](const QString &key) { return known.contains(key); });
+}
+
+QString authorOf(const ResolvedBook &b) { return b.people.isEmpty() ? QString() : b.people.first().first.display; }
+
+} // namespace
+
+class TestFormats : public QObject {
+    Q_OBJECT
+
+private slots:
+    void mobi()
+    {
+        const QByteArray data = makeMobi("Niebla",
+            { { 100, "Ferrán, Julio" }, { 100, "Eva Nadal & Ana Gil" }, { 101, "Inventada" },
+                { 103, "<p>Un faro.</p>" }, { 104, "0-306-40615-2" }, { 105, "Mar, Viajes" }, { 106, "1985-04-23" },
+                { 503, "Niebla azul (Spanish Edition)" }, { 524, "es" }, { 201, number32(0) } });
+        const auto reader = formats::makeMobiReader();
+        const ReadResult r = readWith(reader, data);
+        QVERIFY(r.readable && !r.issue);
+        const BookMetadata &m = r.metadata;
+        QCOMPARE(m.title, QStringLiteral("Niebla azul"));
+        QCOMPARE(m.contributors.size(), 3);
+        QCOMPARE(m.contributors[0].name, QStringLiteral("Ferrán, Julio"));
+        QCOMPARE(m.contributors[2].name, QStringLiteral("Ana Gil"));
+        QCOMPARE(m.publisher, QStringLiteral("Inventada"));
+        QCOMPARE(m.description, QStringLiteral("Un faro."));
+        QCOMPARE(m.isbn, QStringLiteral("9780306406157"));
+        QCOMPARE(m.tags, (QStringList { QStringLiteral("Mar"), QStringLiteral("Viajes") }));
+        QCOMPARE(m.date, QStringLiteral("1985-04-23"));
+        QCOMPARE(m.language, QStringLiteral("es"));
+        QCOMPARE(m.coverPath, QStringLiteral("1"));
+        QByteArray copy = data;
+        QBuffer buffer(&copy);
+        buffer.open(QIODevice::ReadOnly);
+        QVERIFY(reader->cover(buffer, m.coverPath).startsWith("\xFF\xD8\xFF"));
+        QVERIFY(reader->cover(buffer, QStringLiteral("99")).isEmpty());
+    }
+
+    void mobiVariants()
+    {
+        const auto reader = formats::makeMobiReader();
+        // Windows-1252, sin título en el EXTH, y con el autor delante.
+        ReadResult r = readWith(reader, makeMobi("Julio Ferr\xE1n - La ni\xF1""a \x93sola\x94", { { 100, "Julio Ferr\xE1n" } }, 1252));
+        QCOMPARE(r.metadata.title, QStringLiteral("La niña “sola”"));
+        r = readWith(reader, makeMobi("Ferr\xC3\xA1n, Julio - Niebla", { { 100, "Julio Ferr\xC3\xA1n" } }));
+        QCOMPARE(r.metadata.title, QStringLiteral("Niebla"));
+        // Protegido: se sabe qué es, y se avisa.
+        r = readWith(reader, makeMobi("Niebla", { { 100, "Ana" } }, 65001, 2));
+        QCOMPARE(r.issue, std::optional(IssueType::Protected));
+        QCOMPARE(r.metadata.title, QStringLiteral("Niebla"));
+        // PalmDOC, sin cabecera MOBI: se cataloga por el nombre.
+        QByteArray palm = makeMobi("Niebla", {});
+        palm.replace(palm.indexOf("MOBI", 70), 4, "XXXX");
+        r = readWith(reader, palm);
+        QVERIFY(r.readable && r.metadata.title.isEmpty());
+    }
+
+    void fb2()
+    {
+        const QByteArray data
+            = "<?xml version=\"1.0\" encoding=\"utf-8\"?><FictionBook xmlns:l=\"http://www.w3.org/1999/xlink\"><description>"
+              "<title-info><genre>sf</genre><author><first-name>Julio</first-name><middle-name>A.</middle-name>"
+              "<last-name>Ferrán</last-name></author><author><nickname>Zeta</nickname></author>"
+              "<book-title>Niebla</book-title><annotation><p>Un faro.</p></annotation>"
+              "<date value=\"1985-04-23\">abril</date><coverpage><image l:href=\"#c.jpg\"/></coverpage><lang>es</lang>"
+              "<translator><first-name>Eva</first-name><last-name>Nadal</last-name></translator>"
+              "<sequence name=\"Faros\" number=\"2\"/></title-info>"
+              "<src-title-info><book-title>Fog</book-title></src-title-info>"
+              "<publish-info><publisher>Inventada</publisher><year>1990</year><isbn>0306406152</isbn></publish-info>"
+              "</description><body><p>Hola</p></body><binary id=\"c.jpg\">/9j/4A==</binary></FictionBook>";
+        const auto reader = formats::makeFb2Reader();
+        const ReadResult r = readWith(reader, data);
+        QVERIFY(r.readable && !r.issue);
+        const BookMetadata &m = r.metadata;
+        QCOMPARE(m.title, QStringLiteral("Niebla"));
+        QCOMPARE(m.contributors.size(), 3);
+        QCOMPARE(m.contributors[0].name, QStringLiteral("Julio A. Ferrán"));
+        QCOMPARE(m.contributors[0].fileAs, QStringLiteral("Ferrán, Julio A."));
+        QCOMPARE(m.contributors[1].name, QStringLiteral("Zeta"));
+        QCOMPARE(m.contributors[2].role, Role::Translator);
+        QCOMPARE(m.series, QStringLiteral("Faros"));
+        QCOMPARE(m.seriesIndex, std::optional(2.0));
+        QCOMPARE(m.date, QStringLiteral("1985-04-23"));
+        QCOMPARE(m.publisher, QStringLiteral("Inventada"));
+        QCOMPARE(m.isbn, QStringLiteral("9780306406157"));
+        QByteArray copy = data;
+        QBuffer buffer(&copy);
+        buffer.open(QIODevice::ReadOnly);
+        QCOMPARE(reader->cover(buffer, m.coverPath), QByteArray("\xFF\xD8\xFF\xE0", 4));
+        // Roto después de la descripción: no hace falta leer más.
+        QVERIFY(!readWith(reader, data.left(data.indexOf("<body>") + 8)).issue);
+        QVERIFY(!readWith(reader, "<?xml version=\"1.0\"?><FictionBook><description><mal").readable);
+    }
+
+    void comic()
+    {
+        const QByteArray data = ZipBuilder()
+                                    .add(QStringLiteral("ComicInfo.xml"),
+                                        "<ComicInfo><Series>Faros</Series><Number>3</Number><Writer>Julio Ferrán, Eva Nadal</Writer>"
+                                        "<Penciller>Ana Gil</Penciller><Year>1999</Year><LanguageISO>es</LanguageISO>"
+                                        "<Pages><Page Image=\"0\"/></Pages></ComicInfo>")
+                                    .add(QStringLiteral("01.jpg"), "x")
+                                    .build();
+        const auto reader = formats::makeCbzReader();
+        const BookMetadata m = readWith(reader, data).metadata;
+        QCOMPARE(m.title, QStringLiteral("Faros 3"));
+        QCOMPARE(m.contributors.size(), 3);
+        QCOMPARE(m.contributors[2].role, Role::Illustrator);
+        QCOMPARE(m.date, QStringLiteral("1999"));
+        QVERIFY(readWith(reader, ZipBuilder().add(QStringLiteral("01.jpg"), "x").build()).readable);
+        QVERIFY(!readWith(reader, "PK\x03\x04roto").readable);
+    }
+
+    void pdf_data()
+    {
+        QTest::addColumn<QByteArray>("data");
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("author");
+        const auto row = [](const char *name, const QByteArray &data, const QString &title, const QString &author) {
+            QTest::newRow(name) << data << title << author;
+        };
+        const QString niebla = QStringLiteral("Niebla"), ana = QStringLiteral("Ana");
+        row("tabla", tablePdf("/Title (Niebla) /Author (Ana)"), niebla, ana);
+        row("flujos", streamPdf("/Title (Niebla) /Author (Ana)"), niebla, ana);
+        row("utf-16", tablePdf("/Title <FEFF004E00691EBF> /Author (Ana)"), QStringLiteral("Niế"), ana);
+        row("escapes", tablePdf("/Title (Ni\\(e\\)b\\154a \\(a\\\\b\\)) /Author (A(n)a)"), QStringLiteral("Ni(e)bla (a\\b)"), QStringLiteral("A(n)a"));
+        row("acentos", tablePdf("/Title (Canci\xF3n \x8Dsola\x8E) /Author (Ana)"), QStringLiteral("Canción “sola”"), ana);
+        row("nombres raros", tablePdf("/Otro [1 (x) << /Y /Z#20W >>] /Ti#74le (Niebla) /Author (Ana)"), niebla, ana);
+        row("cifrado", tablePdf("/Title (zzz) /Author (zzz)", "/Encrypt 1 0 R"), QString(), QString());
+        row("sin datos", tablePdf("/Producer (x)"), QString(), QString());
+        row("referencia en círculo", tablePdf("/Title 2 0 R /Author (Ana)"), QString(), QString());
+        row("basura", QByteArray(3000, 'z'), QString(), QString());
+        row("vacío", QByteArray(), QString(), QString());
+    }
+
+    void pdf()
+    {
+        QFETCH(QByteArray, data);
+        QFETCH(QString, title);
+        QFETCH(QString, author);
+        const formats::PdfInfo info = pdfInfo(data);
+        QCOMPARE(info.title, title);
+        if (!title.isEmpty())
+            QCOMPARE(info.author, author);
+    }
+
+    // Estropeados al azar: ni se cuelga ni se sale de donde debe (con los detectores activados).
+    void randomDamageIsSurvived()
+    {
+        const auto mobi = formats::makeMobiReader();
+        const auto fb2 = formats::makeFb2Reader();
+        const auto cbz = formats::makeCbzReader();
+        const QList<QByteArray> good { makeMobi("Niebla", { { 100, "Ana" }, { 201, number32(0) }, { 105, "a,b" } }),
+            tablePdf("/Title (Niebla) /Author (Ana)"), streamPdf("/Title (Niebla) /Author (Ana)"),
+            "<FictionBook><description><title-info><book-title>A</book-title></title-info></description></FictionBook>",
+            ZipBuilder().add(QStringLiteral("ComicInfo.xml"), "<ComicInfo><Title>A</Title></ComicInfo>").build() };
+        quint32 seed = 4242;
+        const auto next = [&](quint32 limit) {
+            seed = seed * 1664525 + 1013904223;
+            return (seed >> 8) % limit;
+        };
+        for (const QByteArray &original : good) {
+            for (int i = 0; i < 4000; ++i) {
+                QByteArray bad = original;
+                for (int j = 0; j < 6; ++j)
+                    bad[qsizetype(next(quint32(bad.size())))] = char(next(256));
+                if (next(10) == 0)
+                    bad.truncate(qsizetype(next(quint32(bad.size()))));
+                pdfInfo(bad);
+                for (const FormatReader *reader : { mobi.get(), fb2.get(), cbz.get() }) {
+                    QBuffer buffer(&bad);
+                    buffer.open(QIODevice::ReadOnly);
+                    reader->read(buffer);
+                    buffer.seek(0);
+                    reader->cover(buffer, QString::number(next(5)));
+                }
+            }
+        }
+    }
+
+    // Lo que dice un PDF solo confirma: nunca sustituye al nombre del fichero.
+    void pdfOnlyConfirms()
+    {
+        ResolvedBook b = resolvePdf(QStringLiteral("Ferrán, Julio - Niebla.pdf"), QStringLiteral("Microsoft Word - niebla2.doc"),
+            QStringLiteral("Administrador"));
+        QCOMPARE(b.title, QStringLiteral("Niebla"));
+        QCOMPARE(authorOf(b), QStringLiteral("Julio Ferrán"));
+        QVERIFY(b.missingTitle && b.missingAuthor);
+        QVERIFY(b.current.publisher.isEmpty());
+
+        // Concuerdan: ya no es una suposición, y se recuperan las tildes.
+        b = resolvePdf(QStringLiteral("Ferran, Julio - La cancion del faro.pdf"), QStringLiteral("La canción del faro"),
+            QStringLiteral("Julio Ferrán"));
+        QCOMPARE(b.title, QStringLiteral("La canción del faro"));
+        QCOMPARE(authorOf(b), QStringLiteral("Julio Ferrán"));
+        QVERIFY(!b.incomplete());
+
+        // Sin nada que lo aclare, dice cuál es el título y cuál el autor.
+        b = resolvePdf(QStringLiteral("Julio Ferrán - Niebla.pdf"), QStringLiteral("Niebla"), QString());
+        QCOMPARE(b.title, QStringLiteral("Niebla"));
+        QCOMPARE(authorOf(b), QStringLiteral("Julio Ferrán"));
+
+        // El título interno es el nombre entero, mejor escrito.
+        b = resolvePdf(QStringLiteral("Julio Ferr n - Ca¤as y faros - v1.0.pdf"),
+            QStringLiteral("Julio Ferrán - Cañas y faros - v1.0"), QStringLiteral("Usuario"), { QStringLiteral("julio ferran") });
+        QCOMPARE(b.title, QStringLiteral("Cañas y faros"));
+        QCOMPARE(authorOf(b), QStringLiteral("Julio Ferrán"));
+
+        // Todo en mayúsculas no es mejor.
+        b = resolvePdf(QStringLiteral("Ferrán, Julio - La cancion.pdf"), QStringLiteral("LA CANCIÓN"), QString());
+        QCOMPARE(b.title, QStringLiteral("La cancion"));
+
+        // Un autor que el nombre no dice, solo si se conoce y el título concuerda.
+        b = resolvePdf(QStringLiteral("Niebla azul.pdf"), QStringLiteral("Niebla azul"), QStringLiteral("Eva Nadal"), { QStringLiteral("eva nadal") });
+        QCOMPARE(authorOf(b), QStringLiteral("Eva Nadal"));
+        b = resolvePdf(QStringLiteral("Niebla azul.pdf"), QStringLiteral("Niebla azul"), QStringLiteral("Administrador"));
+        QVERIFY(authorOf(b).isEmpty());
+        // De dos grafías parecidas, la del autor conocido.
+        b = resolvePdf(QStringLiteral("Ferran, Juli - Niebla.pdf"), QStringLiteral("Niebla"), QStringLiteral("Julio Ferrán"), { QStringLiteral("julio ferran") });
+        QCOMPARE(authorOf(b), QStringLiteral("Julio Ferrán"));
+    }
+
+    void namesAreRepaired_data()
+    {
+        QTest::addColumn<QString>("broken");
+        QTest::addColumn<QString>("fixed");
+        const auto row = [](const char *a, const char *b) { QTest::newRow(a) << QString::fromUtf8(a) << QString::fromUtf8(b); };
+        row("Ca\u00A4as rojas", "Cañas rojas");
+        row("Poes¡a", "Poesía");
+        row("Canci\u00A2n", "Canción");
+        row("EdiciÃ³n", "Edición");
+        row("trav\u201As", "través");
+        row("Edición normal", "Edición normal");
+        // Lo que no está roto no se toca.
+        row("¡Hola! ¿Qué tal?", "¡Hola! ¿Qué tal?");
+        row("Cuesta 5 £", "Cuesta 5 £");
+        row("dos\u00A0palabras", "dos\u00A0palabras");
+        row("una cosa\u00A0rara", "una cosa\u00A0rara");
+        row("El c\u00A0ntico", "El cántico");
+        row("Julio Ib\u00A0\u00A4ez", "Julio Ibáñez");
+    }
+
+    void namesAreRepaired()
+    {
+        QFETCH(QString, broken);
+        QFETCH(QString, fixed);
+        QCOMPARE(repairText(broken), fixed);
+    }
+
+    void guesses_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("author");
+        const auto row = [](const char *p, const char *t, const char *a) {
+            QTest::newRow(p) << QString::fromUtf8(p) << QString::fromUtf8(t) << QString::fromUtf8(a);
+        };
+        // Un título con coma no es un autor, si el autor ya se conoce.
+        row("Dime adiós, Faro - Eva Nadal.mobi", "Dime adiós, Faro", "Eva Nadal");
+        row("Sal, Arena - Eva Nadal & Ana Gil.mobi", "Sal, Arena", "Eva Nadal & Ana Gil");
+        row("Ferrán, Julio/El faro/1155.rtf", "El faro", "Ferrán, Julio");
+        row("Ferrán, Julio/1984.rtf", "1984", "Ferrán, Julio");
+        row("Ferrán, Julio-El faro rojo.rtf", "El faro rojo", "Ferrán, Julio");
+        row("Ferrán, Julio - Varios.zip", "Varios", "Ferrán, Julio");
+        row("Varios - Ensayos de faros.zip", "Ensayos de faros", "Varios");
+        row("Varia/Julio Ferr\u00A0n - Monta\u00A4as.rtf", "Montañas", "Julio Ferrán");
+    }
+
+    void guesses()
+    {
+        QFETCH(QString, path);
+        QFETCH(QString, title);
+        QFETCH(QString, author);
+        const NameGuess g = guessFromPath(path, [](const QString &key) {
+            return key == QLatin1String("eva nadal") || key == QLatin1String("varios") || key == QLatin1String("julio ferran");
+        });
+        QCOMPARE(g.title, title);
+        QCOMPARE(g.author, author);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestFormats)
+#include "tst_formats.moc"

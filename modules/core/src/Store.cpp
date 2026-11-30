@@ -548,6 +548,8 @@ void Store::storeExtracted(qint64 fileId, const QString &source, const BookMetad
         put(QStringLiteral("contenido"), order++, name);
     if (m.rating)
         put(QStringLiteral("valoracion"), 0, QString::number(*m.rating));
+    if (m.weak)
+        put(QStringLiteral("indicio"), 0, QStringLiteral("1"));
 }
 
 qint64 Store::insertBook(qint64 collectionId, const FileData &file, const ResolvedBook &book)

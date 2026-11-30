@@ -391,7 +391,8 @@ private slots:
         f.write(QStringLiteral("F/Ferrán, Julio - Cinco.htm"), "<html>hola</html>");
         f.write(QStringLiteral("F/Ferrán, Julio - Seis.txt"), "Érase una vez");
         f.write(QStringLiteral("F/Ferrán, Julio - Siete.djvu"), "AT&TFORM....");
-        f.write(QStringLiteral("F/Ferrán, Julio - Ocho.cbr"), "PK\x03\x04...");
+        f.write(QStringLiteral("F/Ferrán, Julio - Ocho.cbr"),
+            ZipBuilder().add(QStringLiteral("01.jpg"), "x").build());
         f.write(QStringLiteral("F/Ferrán, Julio - Nueve.docx"), "PK\x03\x04...");
         f.write(QStringLiteral("F/portada.jpg"), "no es un libro");
         const ScanSummary s = f.scan();

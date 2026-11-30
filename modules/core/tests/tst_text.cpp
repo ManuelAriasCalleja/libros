@@ -135,7 +135,8 @@ private slots:
         row("Quidam - [La saga del faro 01] Volumen A [12345] (r1.3).epub", "Volumen A", "Quidam",
             "La saga del faro");
         row("Varios/Ferrán, Julio - Una niebla amarga- Julio Ferrán.epub", "Una niebla amarga", "Ferrán, Julio");
-        row("Ferrán, Julio, Sir/Faros/1234.epub", "1234", "Ferrán, Julio, Sir");
+        row("Ferrán, Julio, Sir/Faros/1234.epub", "Faros", "Ferrán, Julio, Sir");
+        row("Ferrán, Julio, Sir/Faros/1984.epub", "1984", "Ferrán, Julio, Sir");
         row("faro-rojo.epub", "faro-rojo", "");
     }
 
