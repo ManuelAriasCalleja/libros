@@ -169,12 +169,20 @@ private slots:
         Fixture f;
         f.write(QStringLiteral("a/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
         f.addAndScan(QStringLiteral("a"));
-        const SignalRecorder done(f.library.get(), &Library::searchDone);
+        SignalRecorder done(f.library.get(), &Library::searchDone);
+        // Con el hilo ocupado, para que las cincuenta se acumulen: si no, uno rápido puede ir
+        // contestándolas según llegan, y tampoco estaría mal.
+        const QList<qint64> ids = f.search({ QStringLiteral("uno") });
+        QCOMPARE(ids.size(), 1);
+        done.clear();
+        f.library->loadRows(QList<qint64>(30000, ids.first()));
         quint64 last = 0;
         for (int i = 0; i < 50; ++i)
             last = f.library->search({ QStringLiteral("u") });
-        QTRY_VERIFY(!done.isEmpty() && std::get<0>(done.last()) == last);
-        QVERIFY(done.size() < 50);
+        QVERIFY(done.wait(60000));
+        QTest::qWait(200);
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(std::get<0>(done.first()), last);
     }
 
     void filters()
