@@ -15,6 +15,7 @@ Get-ChildItem -Recurse $app | ForEach-Object { $_.FullName.Substring($app.Length
 # Solo el sistema: si falta alguna biblioteca, aquí no arranca.
 $path = $env:PATH
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+Remove-Item Env:QT_PLUGIN_PATH, Env:QML2_IMPORT_PATH, Env:QT_ROOT_DIR -ErrorAction SilentlyContinue
 $cli = Join-Path $app 'libros-cli.exe'
 & $cli --catalogo $catalog coleccion añadir $books 'Prueba' | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "libros-cli no funciona: $LASTEXITCODE" }

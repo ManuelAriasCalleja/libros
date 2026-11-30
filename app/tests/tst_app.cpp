@@ -100,6 +100,17 @@ struct Fixture {
         window->start();
     }
 
+    // Cierra y estropea el catálogo. También el diario: si dos conexiones se cierran a la vez puede
+    // quedarse ahí, y entonces SQLite lo recupera todo de él.
+    void damageCatalog()
+    {
+        window.reset();
+        library.reset();
+        write(QStringLiteral("datos/c.sqlite"), QByteArray(20000, 'z'));
+        QFile::remove(path(QStringLiteral("datos/c.sqlite-wal")));
+        QFile::remove(path(QStringLiteral("datos/c.sqlite-shm")));
+    }
+
     // Arranca con una colección ya escaneada.
     void startWithBooks(int expected)
     {
@@ -1114,9 +1125,7 @@ private slots:
         f.startWithBooks(3);
         const QString catalog = f.path(QStringLiteral("datos/c.sqlite"));
         QTRY_COMPARE_WITH_TIMEOUT(Backups(catalog).list().size(), 1, 15000);
-        f.window.reset();
-        f.library.reset();
-        f.write(QStringLiteral("datos/c.sqlite"), QByteArray(20000, 'z'));
+        f.damageCatalog();
 
         int windows = 0, rows = 0;
         QTimer watchdog;
@@ -1157,9 +1166,7 @@ private slots:
         f.startWithBooks(3);
         const Backups backups(f.path(QStringLiteral("datos/c.sqlite")));
         QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
-        f.window.reset();
-        f.library.reset();
-        f.write(QStringLiteral("datos/c.sqlite"), QByteArray(20000, 'z'));
+        f.damageCatalog();
         f.answer = false;
         f.start();
         QString wanted;

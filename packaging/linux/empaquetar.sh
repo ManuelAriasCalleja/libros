@@ -1,0 +1,63 @@
+#!/bin/bash
+# Paquete autocontenido para Linux (NF-15): una carpeta con el programa y todo lo que necesita, en
+# un .tar.gz. Se descomprime donde se quiera y se ejecuta «libros».
+#
+#   empaquetar.sh <carpeta de compilación> <carpeta de salida> <versión>
+#
+# Se hace en la distribución más antigua que se quiera admitir: la biblioteca de C es la del sistema.
+set -euo pipefail
+
+build=$1
+out=$2
+version=$3
+here=$(cd "$(dirname "$0")" && pwd)
+name=libros-$version-linux-$(uname -m)
+root=$out/$name
+qmake=$(command -v qmake6)
+plugins=$("$qmake" -query QT_INSTALL_PLUGINS)
+translations=$("$qmake" -query QT_INSTALL_TRANSLATIONS)
+
+rm -rf "$root"
+mkdir -p "$root/bin" "$root/lib" "$root/plugins" "$root/translations" "$root/share"
+cp "$build/app/libros" "$build/cli/libros-cli" "$root/bin/"
+cp "$here/../LICENCIAS.txt" "$root/"
+
+# Los complementos que se usan; los que no estén en esta versión de Qt, no hacen falta.
+for plugin in platforms/libqxcb.so platforms/libqoffscreen.so platforms/libqwayland-generic.so \
+    platforms/libqwayland-egl.so sqldrivers/libqsqlite.so imageformats/libqjpeg.so imageformats/libqgif.so \
+    imageformats/libqwebp.so platforminputcontexts/libcomposeplatforminputcontextplugin.so \
+    platforminputcontexts/libibusplatforminputcontextplugin.so platformthemes/libqxdgdesktopportal.so \
+    xcbglintegrations/libqxcb-glx-integration.so xcbglintegrations/libqxcb-egl-integration.so \
+    wayland-shell-integration/libxdg-shell.so wayland-decoration-client/libbradient.so \
+    wayland-graphics-integration-client/libqt-plugin-wayland-egl.so; do
+    if [ -e "$plugins/$plugin" ]; then
+        mkdir -p "$root/plugins/$(dirname "$plugin")"
+        cp "$plugins/$plugin" "$root/plugins/$plugin"
+    fi
+done
+for needed in platforms/libqxcb.so sqldrivers/libqsqlite.so imageformats/libqjpeg.so; do
+    [ -e "$root/plugins/$needed" ] || { echo "Falta $needed" >&2; exit 1; }
+done
+cp "$translations/qtbase_es.qm" "$root/translations/"
+
+# Lo que tiene que ser del sistema: la biblioteca de C y lo que depende del servidor gráfico, de
+# los controladores o de la configuración del escritorio. libOpenGL no, que no todos la traen.
+system='^(ld-linux.*|libc|libm|libdl|libpthread|librt|libresolv|libutil|libanl|libGL|libEGL|libGLX|libGLdispatch|libdrm|libgbm|libX11|libX11-xcb|libxcb|libwayland-client|libfontconfig|libfreetype|libexpat|libz)\.so.*$'
+find "$root/bin" "$root/plugins" -type f | while read -r file; do
+    # ldd ya da también lo que necesitan las que necesita.
+    ldd "$file"
+done | awk '/=> \//{print $3} /not found/{print "FALTA " $1; bad=1} END{exit bad}' | sort -u | while read -r lib; do
+    case $lib in FALTA*) echo "$lib" >&2; exit 1 ;; esac
+    if ! [[ $(basename "$lib") =~ $system ]]; then
+        cp -L "$lib" "$root/lib/$(basename "$lib")"
+    fi
+done
+
+for file in "$root"/bin/*; do patchelf --set-rpath '$ORIGIN/../lib' "$file"; done
+for file in "$root"/lib/*; do patchelf --set-rpath '$ORIGIN' "$file"; done
+find "$root/plugins" -name '*.so' -exec patchelf --set-rpath '$ORIGIN/../../lib' {} \;
+strip --strip-unneeded "$root"/bin/* "$root"/lib/* 2>/dev/null || true
+printf '[Paths]\nPrefix = ..\nPlugins = plugins\nTranslations = translations\n' > "$root/bin/qt.conf"
+ln -s bin/libros "$root/libros"
+tar -C "$out" -czf "$out/$name.tar.gz" "$name"
+echo "$out/$name.tar.gz"
