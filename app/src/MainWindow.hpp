@@ -26,7 +26,6 @@
 
 class QAction;
 class QMenu;
-class QScrollArea;
 class QSplitter;
 
 namespace libros {
@@ -130,7 +129,6 @@ private:
     QToolButton *coversButton_;
     QToolButton *tableButton_;
     QSplitter *splitter_;
-    QScrollArea *filterArea_;
     FilterPanel *filters_;
     QStackedWidget *views_;
     QListView *list_;

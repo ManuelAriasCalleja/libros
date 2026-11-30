@@ -601,22 +601,33 @@ private slots:
         f.start();
         f.window->resize(1180, height);
         QTRY_VERIFY_WITH_TIMEOUT(f.window->model()->rowCount() == 3, 15000);
-        QTest::qWait(50);
         const QComboBox *box = f.window->filters()->maintenanceBox();
         const QScrollArea *area = nullptr;
         for (QWidget *p = box->parentWidget(); p && !area; p = p->parentWidget())
             area = qobject_cast<QScrollArea *>(p);
         QVERIFY(area);
-        const QRect place(box->mapTo(area->viewport(), QPoint(0, 0)), box->size());
-        const QRect view = area->viewport()->rect();
-        const bool visible = view.left() <= place.left() && place.right() <= view.right()
-            && (font > 16 || place.bottom() <= view.bottom());
+        QRect place, view;
+        const auto visible = [&] {
+            place = QRect(box->mapTo(area->viewport(), QPoint(0, 0)), box->size());
+            view = area->viewport()->rect();
+            return view.left() <= place.left() && place.right() <= view.right()
+                && (font > 16 || place.bottom() <= view.bottom());
+        };
+        // Los datos y la letra llegan por partes: se espera a que todo esté en su sitio, y se
+        // comprueba que se queda ahí.
+        bool good = QTest::qWaitFor(visible, 5000);
+        QTest::qWait(150);
+        good = good && visible();
         f.settings->setFontSize(0);
-        QVERIFY2(visible, qPrintable(QStringLiteral("de ancho acaba en %1 de %2; de alto, en %3 de %4")
-                                .arg(place.right())
-                                .arg(view.right())
-                                .arg(place.bottom())
-                                .arg(view.bottom())));
+        QVERIFY2(good,
+            qPrintable(QStringLiteral("de ancho acaba en %1 de %2; de alto, en %3 de %4; panel %5, mínimo %6, contenido %7")
+                           .arg(place.right())
+                           .arg(view.right())
+                           .arg(place.bottom())
+                           .arg(view.bottom())
+                           .arg(area->width())
+                           .arg(area->minimumWidth())
+                           .arg(f.window->filters()->minimumSizeHint().width())));
     }
 
     // También está en el menú Ver, y los dos dicen lo mismo.

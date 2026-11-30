@@ -1,6 +1,7 @@
 // La ficha del libro (I-3).
 #pragma once
 
+#include "VerticalScrollArea.hpp"
 #include "libros/Library.hpp"
 #include "libros/covers/CoverLoader.hpp"
 
@@ -8,13 +9,12 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QPushButton>
-#include <QScrollArea>
 
 namespace libros {
 
 class CoverWidget;
 
-class BookPanel : public QScrollArea {
+class BookPanel : public VerticalScrollArea {
     Q_OBJECT
 
 public:

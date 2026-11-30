@@ -5,6 +5,7 @@
 #include "EditDialog.hpp"
 #include "IssuesDialog.hpp"
 #include "PreferencesDialog.hpp"
+#include "VerticalScrollArea.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -22,7 +23,6 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QScreen>
-#include <QScrollArea>
 #include <QScrollBar>
 #include <QSplitter>
 #include <QStatusBar>
@@ -227,13 +227,9 @@ QWidget *MainWindow::buildLibrary()
 
     splitter_ = new QSplitter(Qt::Horizontal, page);
     // Con la letra grande o en una pantalla baja no cabe todo: se puede bajar.
-    filterArea_ = new QScrollArea(page);
-    filterArea_->setWidgetResizable(true);
-    filterArea_->setFrameShape(QFrame::NoFrame);
-    filterArea_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    filterArea_->setWidget(filters_);
-    filters_->installEventFilter(this);
-    splitter_->addWidget(filterArea_);
+    auto *filterArea = new VerticalScrollArea(page);
+    filterArea->setWidget(filters_);
+    splitter_->addWidget(filterArea);
     splitter_->addWidget(views_);
     splitter_->addWidget(panel_);
     splitter_->setStretchFactor(0, 0);
@@ -1031,11 +1027,6 @@ void MainWindow::openCurrent()
 
 bool MainWindow::eventFilter(QObject *object, QEvent *event)
 {
-    // El panel no se puede estrechar más que su contenido, que cambia con la letra y el idioma: no
-    // hay barra horizontal, y lo que no cupiera quedaría cortado.
-    if (object == filters_ && event->type() == QEvent::LayoutRequest)
-        filterArea_->setMinimumWidth(
-            filters_->minimumSizeHint().width() + filterArea_->verticalScrollBar()->sizeHint().width());
     if (event->type() == QEvent::Resize && object == list_->viewport())
         QTimer::singleShot(0, this, &MainWindow::fitGrid);
     if (event->type() == QEvent::KeyPress) {

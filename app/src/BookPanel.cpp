@@ -81,13 +81,9 @@ int preference(const QString &format)
 } // namespace
 
 BookPanel::BookPanel(covers::CoverLoader &covers, QWidget *parent)
-    : QScrollArea(parent)
+    : VerticalScrollArea(parent)
     , covers_(covers)
 {
-    setWidgetResizable(true);
-    setFrameShape(QFrame::NoFrame);
-    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
     auto *root = new QWidget(this);
     hint_ = new QLabel(root);
     hint_->setAlignment(Qt::AlignCenter);
