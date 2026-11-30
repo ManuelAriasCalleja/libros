@@ -263,6 +263,8 @@ public:
             || fileName.endsWith(QLatin1String(".opf"), Qt::CaseInsensitive);
     }
 
+    QString coverFileName() const override { return QStringLiteral("cover.jpg"); }
+
     std::unique_ptr<ExternalMetadata> open(const QString &root, const WalkResult &walk) const override
     {
         return std::make_unique<CalibreMetadata>(root, walk);

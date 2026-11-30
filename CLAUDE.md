@@ -31,7 +31,10 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
   `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. Qt Core y Qt Sql; nunca Qt Widgets.
 - `modules/formats` (`libros_formats`): un lector por formato y las fuentes de metadatos externos
   (Calibre). El núcleo no los conoce: `FormatReader` y `MetadataSource` son las interfaces.
-- `cli`: `libros-cli`. La aplicación de escritorio (fase 2) irá en `app`.
+- `modules/covers` (`libros_covers`): portadas en miniatura. Qt Gui, sin ventanas.
+- `app` (`libros_gui` + ejecutable `libros`): la ventana. Solo habla con `Library` (núcleo) y con
+  `CoverLoader`; ni SQL ni ficheros de libros.
+- `cli`: `libros-cli`.
 
 ## Reglas de trabajo
 
@@ -44,8 +47,8 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 4. **La identidad es la huella, no la ruta.** Los movimientos se emparejan antes de leer nada
    y se aplican en una transacción, soltando primero todas las rutas.
 5. **Un reescaneo nunca pisa una corrección** (tabla `correccion`).
-6. **Una migración publicada no se toca.** La 1 se puede cambiar hasta que haya un catálogo
-   de verdad en uso; ver `docs/estado.md`.
+6. **Una migración publicada no se toca.** La 1 ya está en uso: todo cambio del esquema va en una
+   migración nueva, probada con una copia de un catálogo de verdad.
 7. En las consultas con `MATCH`, `CROSS JOIN` desde el índice de texto: ver `Store::search`.
 8. Al cambiar lo que extrae un lector, subir su `version()`.
 9. **Nada de las colecciones reales entra en el repositorio**: ni catálogos, ni títulos, autores
@@ -53,6 +56,12 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
    de commit. Los ejemplos son inventados (Julio Ferrán, Eva Nadal) y los libros de las pruebas
    los hace `EpubBuilder`. Antes de subir, cruzar lo que se sube con un catálogo de verdad. Para probar con libros de verdad, `--catalogo` en una carpeta temporal.
 10. Compatibilidad: Qt 6.4 y GCC 13 (Ubuntu 24.04).
+
+11. Los textos de la ventana, con `tr` y en español. Después de cambiarlos, `lupdate` (el de Qt 6:
+    `/usr/lib/qt6/bin/lupdate`, o el objetivo `libros_lupdate`) y traducir `libros_en.ts`; en
+    `libros_es.ts` van solo los plurales. `tst_app` falla si queda alguno sin traducir.
+12. Nunca lanzar el programa sin `--catalogo`, `--cache` y `--ajustes` en una carpeta temporal: sin
+    ellos usa el catálogo de verdad de quien lo ejecuta.
 
 ## Convenciones
 

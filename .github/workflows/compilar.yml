@@ -20,7 +20,7 @@ jobs:
       - name: Instalar Qt y las herramientas de compilación
         run: |
           sudo apt-get update
-          sudo apt-get install -y qt6-base-dev libqt6sql6-sqlite zlib1g-dev cmake ninja-build
+          sudo apt-get install -y qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqt6sql6-sqlite zlib1g-dev cmake ninja-build
 
       - name: Configurar
         run: cmake --preset ${{ matrix.preset }}

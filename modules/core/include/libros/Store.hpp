@@ -81,6 +81,18 @@ struct Issue {
     QString date;
 };
 
+// Dónde está un fichero y de dónde sale su portada.
+struct FileLocation {
+    qint64 fileId = 0;
+    QString path; // absoluta
+    QString format;
+    QString coverPath;      // dentro del fichero; vacía si no lleva
+    quint64 coverKey = 0;   // cambia cuando puede haber cambiado la portada; 0 si no se sabe
+    bool external = false;  // otro programa (Calibre) sabe algo de él
+    bool available = true;  // su colección está accesible
+    QString collection;
+};
+
 struct FileView {
     qint64 id = 0;
     QString collection;
@@ -90,10 +102,18 @@ struct FileView {
     QString state;
 };
 
+struct NamedRef {
+    qint64 id = 0;
+    QString name;
+};
+
 struct BookView {
     qint64 workId = 0;
     QString title;
-    QStringList authors;
+    QStringList authors;         // con su papel, si no es autor
+    QList<NamedRef> people;      // los mismos, para buscar por ellos
+    std::optional<qint64> seriesId;
+    QList<NamedRef> tagRefs;
     QString series;
     std::optional<double> seriesIndex;
     QString language;
@@ -105,6 +125,7 @@ struct BookView {
     std::optional<int> rating;
     QStringList contents;
     bool incomplete = false;
+    FileLocation cover; // el fichero del que se enseña la portada
     QList<FileView> files;
 };
 
@@ -117,9 +138,51 @@ struct SearchRow {
     QString formats;
     QString location; // la carpeta, empezando por la colección
     int copies = 0;   // en cuántos ficheros está
+    FileLocation file; // el primero, que es del que se enseña la portada
 };
 
 enum class SortOrder { Title, Author, Series, Published, Added };
+
+// Lo que acota una búsqueda (B-3). Vacío no acota nada.
+struct SearchFilter {
+    std::optional<qint64> collectionId;
+    QString folder; // carpeta de primer nivel de la colección
+    QString format;
+    QString language;
+    std::optional<qint64> authorId;
+    std::optional<qint64> seriesId;
+    std::optional<qint64> tagId;
+    int yearFrom = 0;
+    int yearTo = 0;
+
+    bool isEmpty() const
+    {
+        return !collectionId && folder.isEmpty() && format.isEmpty() && language.isEmpty() && !authorId && !seriesId
+            && !tagId && !yearFrom && !yearTo;
+    }
+};
+
+// Los valores entre los que se puede elegir en el panel de filtros, con cuántos libros hay.
+struct Facet {
+    qint64 id = 0;
+    QString name;
+    qint64 count = 0;
+};
+
+struct CollectionFacet {
+    Collection collection;
+    qint64 count = 0;
+    QList<Facet> folders; // las de primer nivel
+};
+
+struct Facets {
+    QList<CollectionFacet> collections;
+    QList<Facet> formats;
+    QList<Facet> languages;
+    QList<Facet> tags;
+    qint64 books = 0;
+    qint64 issues = 0;
+};
 
 struct CatalogTotals {
     qint64 works = 0;
@@ -142,6 +205,9 @@ public:
     Store &operator=(const Store &) = delete;
 
     QString path() const { return path_; }
+
+    // Donde está el catálogo si no se dice otra cosa.
+    static QString defaultPath();
 
     // Deshace lo hecho si no se llega a `commit`.
     class Transaction {
@@ -192,7 +258,11 @@ public:
     QList<Issue> issues(std::optional<qint64> collectionId = std::nullopt);
 
     // Para los clientes.
-    QList<SearchRow> search(const QString &match, SortOrder order, int limit, int offset = 0);
+    // Las obras que cumplen, en orden. Después se piden los datos de las que hagan falta.
+    QList<qint64> searchIds(const QString &match, SortOrder order, const SearchFilter &filter = {});
+    QList<SearchRow> rows(const QList<qint64> &workIds);
+    Facets facets();
+    std::optional<FileLocation> fileLocation(qint64 fileId);
     qint64 countMatches(const QString &match);
     std::optional<BookView> book(qint64 workId);
     QList<QList<FileView>> exactDuplicates();
@@ -225,6 +295,7 @@ private:
     void indexWork(qint64 workId);
     void removeOrphans();
     KnownFile knownFileFrom(QSqlQuery &query);
+    static FileLocation locationFrom(const QSqlQuery &query, int first);
 
     QString path_;
     QString connectionName_;

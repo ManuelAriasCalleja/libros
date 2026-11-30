@@ -11,7 +11,6 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
-#include <QStandardPaths>
 #include <QTextStream>
 
 #include <atomic>
@@ -53,11 +52,6 @@ bool errIsTerminal()
 #else
     return isatty(STDERR_FILENO);
 #endif
-}
-
-QString defaultCatalogPath()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/catalogo.sqlite");
 }
 
 QString size(qint64 bytes)
@@ -345,7 +339,7 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({ QStringLiteral("catalogo"), QStringLiteral("Fichero del catálogo."), QStringLiteral("ruta"),
-        defaultCatalogPath() });
+        Store::defaultPath() });
     parser.addOption({ QStringLiteral("sin-escanear"), QStringLiteral("No escanear al añadir o mover.") });
     parser.addOption({ QStringLiteral("limite"), QStringLiteral("Cuántos resultados mostrar."), QStringLiteral("n"),
         QStringLiteral("20") });

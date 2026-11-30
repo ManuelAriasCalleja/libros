@@ -92,7 +92,8 @@ QString normalizeDate(const QString &text)
     if (!m.hasMatch())
         return {};
     const int year = m.captured(1).toInt();
-    if (year <= 101 || year > QDate::currentDate().year() + 1)
+    static const int lastYear = QDate::currentDate().year() + 1; // se llama para cada libro
+    if (year <= 101 || year > lastYear)
         return {};
     QString out = m.captured(1);
     const int month = m.captured(2).toInt();

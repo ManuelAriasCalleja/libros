@@ -3,14 +3,15 @@
 Cataloga colecciones de libros electrónicos y permite encontrarlos al instante, **sin
 modificar nunca los ficheros**. C++20, Qt 6 y SQLite; Linux y Windows.
 
-Hecha la fase 1 (núcleo y línea de órdenes). Las especificaciones están en
-[`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo pendiente en
-[`docs/estado.md`](docs/estado.md).
+Hechas la fase 1 (núcleo y línea de órdenes) y la 2 (aplicación con ventana). Las
+especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
+pendiente en [`docs/estado.md`](docs/estado.md).
 
 ## Compilar
 
 Hace falta CMake 3.21, Ninja, Qt 6.4 o posterior y, en Linux, zlib
-(`sudo apt install cmake ninja-build qt6-base-dev libqt6sql6-sqlite zlib1g-dev`). En Windows
+(`sudo apt install cmake ninja-build qt6-base-dev qt6-tools-dev qt6-l10n-tools libqt6sql6-sqlite
+zlib1g-dev`). En Windows
 zlib se descarga sola al configurar.
 
 ```bash
@@ -18,6 +19,18 @@ cmake --preset release && cmake --build build-release && ctest --preset release
 ```
 
 ## Usar
+
+```bash
+build-release/app/libros
+```
+
+La primera vez pide la carpeta de los libros; después los pone al día al arrancar. Con el
+teclado: `Ctrl+F` buscar, flecha abajo o Intro para pasar a la lista, Intro para abrir, `F5`
+actualizar, `Ctrl+1` portadas, `Ctrl+2` lista, `Ctrl++` y `Ctrl+-` el tamaño de la letra.
+
+### Línea de órdenes
+
+Usa el mismo catálogo que la ventana.
 
 ```bash
 libros-cli coleccion añadir <carpeta> "Mis libros"   # añade y escanea

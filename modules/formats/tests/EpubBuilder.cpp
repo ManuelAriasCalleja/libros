@@ -119,7 +119,7 @@ QByteArray makeEpub(const EpubOptions &o)
             + o.metadata + "</metadata><manifest>" + o.manifest + "</manifest><guide>" + o.guide
             + "</guide></package>");
     zip.add(QStringLiteral("OEBPS/texto.xhtml"), "<html><body><p>Hola.</p></body></html>" + o.padding);
-    zip.add(QStringLiteral("OEBPS/img/portada.jpg"), QByteArray("\xFF\xD8\xFF\xE0 portada", 12));
+    zip.add(QStringLiteral("OEBPS/img/portada.jpg"), o.cover.isEmpty() ? QByteArray("\xFF\xD8\xFF\xE0 portada", 12) : o.cover);
     return zip.build();
 }
 

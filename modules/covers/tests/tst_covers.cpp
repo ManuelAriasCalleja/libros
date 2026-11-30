@@ -1,0 +1,249 @@
+// Portadas en miniatura: de dónde salen, la caché y los ficheros estropeados.
+
+#include "EpubBuilder.hpp"
+#include "libros/covers/CoverLoader.hpp"
+#include "libros/formats/Formats.hpp"
+
+#include <QBuffer>
+#include <QDir>
+#include <QDirIterator>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace libros;
+using namespace libros::covers;
+using namespace libros::test;
+
+namespace {
+
+QByteArray picture(const QColor &color, const QSize &size = { 400, 600 }, const char *format = "PNG")
+{
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(color);
+    QByteArray data;
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, format);
+    return data;
+}
+
+bool isColor(const QImage &image, const QColor &color)
+{
+    if (image.isNull())
+        return false;
+    const QColor c = image.pixelColor(image.width() / 2, image.height() / 2);
+    return std::abs(c.red() - color.red()) < 12 && std::abs(c.green() - color.green()) < 12
+        && std::abs(c.blue() - color.blue()) < 12;
+}
+
+struct Fixture {
+    QTemporaryDir dir;
+    std::shared_ptr<ReaderRegistry> readers = std::make_shared<ReaderRegistry>();
+
+    Fixture()
+    {
+        formats::registerAllFormats(*readers);
+        QDir(dir.path()).mkpath(QStringLiteral("libros"));
+    }
+
+    QString cache() const { return dir.filePath(QStringLiteral("cache")); }
+
+    FileLocation write(const QString &name, const QByteArray &data, const QString &format, quint64 key = 1) const
+    {
+        const QString path = dir.filePath(QStringLiteral("libros/") + name);
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(data);
+        FileLocation l;
+        l.path = path;
+        l.format = format;
+        l.coverKey = key;
+        return l;
+    }
+
+    FileLocation epub(const QString &name, const QByteArray &image, quint64 key = 1) const
+    {
+        EpubOptions o;
+        o.metadata = "<dc:title>T</dc:title>";
+        o.cover = image;
+        FileLocation l = write(name, makeEpub(o), QStringLiteral("epub"), key);
+        l.coverPath = QStringLiteral("OEBPS/img/portada.jpg");
+        return l;
+    }
+
+    QStringList cached() const
+    {
+        QStringList out;
+        QDirIterator it(cache(), QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            out << it.next();
+        return out;
+    }
+};
+
+} // namespace
+
+class TestCovers : public QObject {
+    Q_OBJECT
+
+private slots:
+    void coverOfAnEpubIsShrunkAndKept()
+    {
+        Fixture f;
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red));
+        CoverLoader loader(f.cache(), f.readers);
+        const QImage image = loader.load(book);
+        QCOMPARE(image.size(), CoverLoader::thumbnailSize);
+        QVERIFY(isColor(image, Qt::red));
+        QCOMPARE(f.cached().size(), 1);
+        // La segunda vez sale de la caché, aunque el libro ya no esté.
+        QVERIFY(QFile::remove(book.path));
+        QVERIFY(isColor(loader.load(book), Qt::red));
+        // Con otra huella es otro libro.
+        FileLocation other = book;
+        other.coverKey = 2;
+        QVERIFY(loader.load(other).isNull());
+    }
+
+    void nothingIsWrittenNextToTheBooks()
+    {
+        Fixture f;
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red));
+        CoverLoader(f.cache(), f.readers).load(book);
+        QCOMPARE(QDir(f.dir.filePath(QStringLiteral("libros"))).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+            QStringList { QStringLiteral("a.epub") });
+    }
+
+    void calibreCoverWhenTheBookHasNone()
+    {
+        Fixture f;
+        FileLocation pdf = f.write(QStringLiteral("x/a.pdf"), "%PDF-1.4", QStringLiteral("pdf"));
+        f.write(QStringLiteral("x/cover.jpg"), picture(Qt::blue, { 300, 450 }, "JPG"), {});
+        CoverLoader loader(f.cache(), f.readers);
+        // Sin nada de Calibre, un cover.jpg cualquiera no se toma por la portada.
+        QVERIFY(loader.load(pdf).isNull());
+        pdf.external = true;
+        pdf.coverKey = 2;
+        QVERIFY(isColor(loader.load(pdf), Qt::blue));
+    }
+
+    void firstPageOfAComic()
+    {
+        Fixture f;
+        const QByteArray zip = ZipBuilder()
+                                   .add(QStringLiteral("pag02.png"), picture(Qt::green))
+                                   .add(QStringLiteral("pag01.png"), picture(Qt::blue))
+                                   .add(QStringLiteral("leeme.txt"), "x")
+                                   .build();
+        CoverLoader loader(f.cache(), f.readers);
+        QVERIFY(isColor(loader.load(f.write(QStringLiteral("a.cbz"), zip, QStringLiteral("cbz"), 1)), Qt::blue));
+        QVERIFY(isColor(loader.load(f.write(QStringLiteral("a.cbr"), zip, QStringLiteral("cbr"), 2)), Qt::blue));
+    }
+
+    void badImages_data()
+    {
+        QTest::addColumn<QByteArray>("data");
+        QTest::newRow("vacía") << QByteArray();
+        QTest::newRow("basura") << QByteArray(3000, 'z');
+        QTest::newRow("jpeg truncado") << QByteArray("\xFF\xD8\xFF\xE0 nada", 9);
+        QTest::newRow("png sin datos") << QByteArray("\x89PNG\r\n\x1A\n", 8);
+        QTest::newRow("diminuta") << picture(Qt::red, { 2, 2 });
+        // Un PNG que dice medir 60000 × 60000.
+        QByteArray bomb = picture(Qt::red, { 64, 64 });
+        bomb.replace(16, 8, QByteArray("\x00\x00\xEA\x60\x00\x00\xEA\x60", 8));
+        QTest::newRow("desmesurada") << bomb;
+        QTest::newRow("svg") << QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'/>");
+    }
+
+    void badImages()
+    {
+        QFETCH(QByteArray, data);
+        Fixture f;
+        FileLocation book = f.epub(QStringLiteral("a.epub"), data.isEmpty() ? QByteArray(" ") : data);
+        CoverLoader loader(f.cache(), f.readers);
+        QVERIFY(loader.load(book).isNull());
+        // Se apunta que no tiene, para no volver a mirarlo.
+        QCOMPARE(f.cached().size(), 1);
+        QCOMPARE(QFileInfo(f.cached().first()).size(), 0);
+    }
+
+    // Si el disco no está, no se apunta nada: al volver, la portada tiene que aparecer.
+    void unavailableBookIsTriedAgain()
+    {
+        Fixture f;
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red));
+        CoverLoader loader(f.cache(), f.readers);
+        QVERIFY(QFile::rename(book.path, book.path + QStringLiteral(".x")));
+        QVERIFY(loader.load(book).isNull());
+        QCOMPARE(f.cached().size(), 0);
+        QVERIFY(QFile::rename(book.path + QStringLiteral(".x"), book.path));
+        QVERIFY(isColor(loader.load(book), Qt::red));
+    }
+
+    void transparencyBecomesWhite()
+    {
+        Fixture f;
+        QImage image(200, 300, QImage::Format_ARGB32);
+        image.fill(Qt::transparent);
+        QByteArray data;
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), data);
+        CoverLoader loader(f.cache(), f.readers);
+        loader.load(book);
+        QVERIFY(isColor(loader.load(book), Qt::white)); // la de la caché
+    }
+
+    void requestsAreAnsweredInThreads()
+    {
+        Fixture f;
+        CoverLoader loader(f.cache(), f.readers);
+        QSignalSpy ready(&loader, &CoverLoader::ready);
+        QSignalSpy dropped(&loader, &CoverLoader::dropped);
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red));
+        for (int i = 1; i <= 500; ++i)
+            loader.request(i, book);
+        // Cada petición se contesta o se olvida; ninguna se pierde.
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size() + dropped.size(), 500, 20000);
+        QVERIFY(ready.size() >= 200);
+    }
+
+    void closingWithRequestsPending()
+    {
+        Fixture f;
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red, { 2000, 3000 }));
+        CoverLoader loader(f.cache(), f.readers);
+        for (int i = 1; i <= 200; ++i) {
+            FileLocation l = book;
+            l.coverKey = quint64(i);
+            loader.request(i, l);
+        }
+    }
+
+    void trimRemovesTheOldest()
+    {
+        Fixture f;
+        CoverLoader loader(f.cache(), f.readers);
+        for (int i = 1; i <= 4; ++i) {
+            loader.load(f.epub(QStringLiteral("%1.epub").arg(i), picture(Qt::red), quint64(i)));
+            QFile file(f.cached().isEmpty() ? QString() : QStringLiteral("%1/00/%2.jpg").arg(f.cache()).arg(i, 16, 16, QLatin1Char('0')));
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            file.setFileTime(QDateTime::currentDateTime().addDays(i - 10), QFileDevice::FileModificationTime);
+        }
+        qint64 total = 0;
+        const QStringList all = f.cached();
+        for (const QString &p : all)
+            total += QFileInfo(p).size();
+        CoverLoader::trim(f.cache(), total / 2);
+        const QStringList left = f.cached();
+        QCOMPARE(left.size(), 2);
+        for (const QString &p : left)
+            QVERIFY(p.endsWith(QStringLiteral("3.jpg")) || p.endsWith(QStringLiteral("4.jpg")));
+    }
+};
+
+QTEST_MAIN(TestCovers)
+#include "tst_covers.moc"

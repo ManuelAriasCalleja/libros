@@ -1,0 +1,147 @@
+// La ventana principal (I-1, I-2).
+#pragma once
+
+#include "BookModel.hpp"
+#include "BookPanel.hpp"
+#include "FilterPanel.hpp"
+#include "Opener.hpp"
+#include "ScanBar.hpp"
+#include "Settings.hpp"
+
+#include "libros/Library.hpp"
+#include "libros/covers/CoverLoader.hpp"
+
+#include <QComboBox>
+#include <QLineEdit>
+#include <QListView>
+#include <QMainWindow>
+#include <QStackedWidget>
+#include <QTableView>
+#include <QTimer>
+#include <QToolButton>
+
+#include <functional>
+
+class QAction;
+class QMenu;
+class QSplitter;
+
+namespace libros {
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT
+
+public:
+    MainWindow(Library &library, covers::CoverLoader &covers, Settings &settings, Opener &opener,
+        QWidget *parent = nullptr);
+
+    // Abre el catálogo y, si hay colecciones, las pone al día (E-10).
+    void start();
+
+    // Para las pruebas, que no pueden contestar a un diálogo.
+    std::function<QString()> askFolder;
+    std::function<bool(const QString &text, const QString &button)> askConfirmation;
+    std::function<void(const QString &text)> showError;
+    // Lo llama al cambiar de idioma; quien crea la ventana instala las traducciones.
+    std::function<void(const QString &code)> applyLanguage;
+
+    BookModel *model() const { return model_; }
+    QLineEdit *searchBox() const { return search_; }
+    QPushButton *welcomeButton() const { return welcomeButton_; }
+    FilterPanel *filters() const { return filters_; }
+    BookPanel *panel() const { return panel_; }
+    ScanBar *scanBar() const { return bar_; }
+    QListView *coverList() const { return list_; }
+    QTableView *table() const { return table_; }
+    QComboBox *orderBox() const { return order_; }
+    bool isWelcomeShown() const;
+    bool isEmptyResultShown() const;
+    qint64 currentWork() const;
+    void setCoverView(bool covers);
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *object, QEvent *event) override;
+
+private:
+    QWidget *buildWelcome();
+    QWidget *buildLibrary();
+    void buildMenus();
+    void connectLibrary();
+    void retranslate();
+    void applyFont();
+    void changeFont(int delta);
+
+    void addFolder();
+    void showCollectionMenu(const QPoint &position);
+    void removeSelectedCollection();
+    void moveSelectedCollection();
+    void showPreferences();
+    void showIssues(const QList<Issue> &issues);
+    void showAbout();
+
+    void search();
+    // Repite la búsqueda porque el catálogo ha cambiado, sin perder el sitio.
+    void refresh();
+    void onResults(quint64 ticket, const QList<qint64> &ids);
+    void onCurrentChanged();
+    void openCurrent();
+    void updateCount();
+    void showPage(QWidget *page);
+    void fitGrid();
+
+    Library &library_;
+    covers::CoverLoader &covers_;
+    Settings &settings_;
+    Opener &opener_;
+
+    QStackedWidget *pages_;
+    QWidget *welcome_;
+    QLabel *welcomeText_;
+    QPushButton *welcomeButton_;
+    QLabel *welcomeNote_;
+    QWidget *libraryPage_;
+    QLineEdit *search_;
+    QComboBox *order_;
+    QLabel *orderLabel_;
+    QToolButton *coversButton_;
+    QToolButton *tableButton_;
+    QSplitter *splitter_;
+    FilterPanel *filters_;
+    QStackedWidget *views_;
+    QListView *list_;
+    QTableView *table_;
+    QWidget *emptyPage_;
+    QLabel *emptyText_;
+    QPushButton *emptyButton_;
+    BookPanel *panel_;
+    ScanBar *bar_;
+    BookModel *model_;
+
+    QMenu *collectionsMenu_;
+    QMenu *viewMenu_;
+    QMenu *helpMenu_;
+    QAction *addAction_;
+    QAction *updateAction_;
+    QAction *moveAction_;
+    QAction *removeAction_;
+    QAction *preferencesAction_;
+    QAction *quitAction_;
+    QAction *coversAction_;
+    QAction *tableAction_;
+    QAction *biggerAction_;
+    QAction *smallerAction_;
+    QAction *aboutAction_;
+
+    QTimer searchTimer_;
+    QTimer refreshTimer_;
+    quint64 ticket_ = 0;
+    bool catalogChanged_ = false; // la respuesta que llega es de un `refresh`
+    bool refreshPending_ = false;
+    qint64 issues_ = 0;
+    bool issuesWanted_ = false;
+    qreal systemFont_ = 0;
+};
+
+} // namespace libros

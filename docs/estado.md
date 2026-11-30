@@ -21,6 +21,27 @@ Además de lo que pedían las especificaciones:
 Los objetivos NF-1, NF-4, NF-5, NF-6 y NF-8 se han comprobado con una colección de tamaño
 parecido al de diseño. Los datos de esa colección no están en el repositorio a propósito.
 
+## Hecho: fase 2, aplicación mínima
+
+Primer arranque con un solo botón, escaneo en segundo plano con progreso, lista (portadas o
+tabla), búsqueda mientras se escribe, filtros (colección, carpeta, formato, idioma, etiqueta,
+año; autor y serie desde la ficha), ficha con «Abrir» y «Mostrar en carpeta», lista de libros con
+problemas, preferencias, español e inglés.
+
+- **`Library`** (en el núcleo) es lo único con lo que habla la ventana: todo se pide y se
+  responde con señales, desde tres hilos con su propia conexión.
+- **El modelo de la lista** recibe todos los resultados como números y pide los datos de cada
+  libro, y su portada, cuando se van a pintar.
+- **Las portadas** se guardan en la caché por huella de contenido, y la caché se recorta al
+  arrancar si pasa de 500 MB. Solo se decodifican JPEG, PNG, GIF, WebP y BMP, reconocidos por el
+  programa y no por los complementos de Qt.
+- NF-3 y NF-7 medidos con una colección de tamaño parecido al de diseño: lista a la vista en
+  menos de una décima de segundo, y la interfaz nunca bloqueada más de 25 ms.
+
+Falta de lo que piden las especificaciones, y va en las fases 3 a 5: editar metadatos, agrupar
+formatos y duplicados, filtros de mantenimiento, búsquedas guardadas (B-8), deshacer, texto
+completo, instaladores, copias automáticas y exportación.
+
 ## Decisiones tomadas (sección 12 de las especificaciones)
 
 1. **El núcleo depende de Qt Core y Qt Sql.** Resuelve Unicode, rutas largas de Windows y
@@ -48,4 +69,4 @@ Estado de lectura, valoración y notas; escribir metadatos en el epub; licencia.
 - Con el nombre del fichero como única fuente puede salir el título y el autor cambiados,
   sobre todo en nombres «Autor - Título» sin nada que lo aclare.
 
-## Siguiente: fase 2, aplicación mínima
+## Siguiente: fase 3, metadatos

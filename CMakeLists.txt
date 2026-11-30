@@ -1,8 +1,8 @@
 # Libros — cataloga colecciones de libros electrónicos sin modificar nunca los ficheros.
 #
 # Tres capas: `modules/core` (catálogo, escáner, búsqueda) no conoce ningún formato ni
-# ninguna ventana; `modules/formats` lee los formatos; los clientes (`cli` y, en la fase 2,
-# la aplicación de escritorio) solo hablan con el núcleo.
+# ninguna ventana; `modules/formats` lee los formatos y `modules/covers` saca las portadas;
+# los clientes (`app`, la aplicación de escritorio, y `cli`) solo hablan con el núcleo.
 
 cmake_minimum_required(VERSION 3.21)
 
@@ -23,7 +23,9 @@ option(LIBROS_WARNINGS_AS_ERRORS "Tratar los avisos del compilador como errores"
 include(cmake/LibrosCompileOptions.cmake)
 include(cmake/LibrosZlib.cmake)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Sql)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Sql Widgets LinguistTools)
+# Para señalar un libro en el gestor de archivos, en Linux.
+find_package(Qt6 6.4 QUIET OPTIONAL_COMPONENTS DBus)
 find_package(Threads REQUIRED)
 qt_standard_project_setup()
 
@@ -34,7 +36,9 @@ endif()
 
 add_subdirectory(modules/core)
 add_subdirectory(modules/formats)
+add_subdirectory(modules/covers)
 add_subdirectory(cli)
+add_subdirectory(app)
 
 message(STATUS "Libros ${PROJECT_VERSION}")
 message(STATUS "  Qt          : ${Qt6_VERSION}")

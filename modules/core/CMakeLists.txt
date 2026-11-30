@@ -8,6 +8,8 @@ add_library(libros_core STATIC
     src/FileNames.cpp
     src/FormatReader.cpp
     src/Hash.cpp
+    src/Library.cpp
+    include/libros/Library.hpp
     src/MetadataSource.cpp
     src/Migrations.cpp
     src/Scanner.cpp

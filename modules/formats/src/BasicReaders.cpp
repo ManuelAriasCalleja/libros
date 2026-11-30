@@ -3,6 +3,7 @@
 // aprenda a leerlos, basta con subir su versión para que se vuelvan a leer.
 
 #include "Readers.hpp"
+#include "ZipArchive.hpp"
 
 #include <functional>
 
@@ -41,6 +42,31 @@ private:
     Matcher lenient_;
     Matcher strict_;
     bool ambiguous_;
+};
+
+// Un cómic en zip: la portada es la primera página.
+class ComicReader : public SignatureReader {
+public:
+    using SignatureReader::SignatureReader;
+
+    QByteArray cover(QIODevice &device, const QString &) const override
+    {
+        constexpr quint64 maxPage = 32 * 1024 * 1024;
+        static const QStringList images { QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
+            QStringLiteral("gif"), QStringLiteral("webp") };
+        try {
+            const ZipArchive zip(device);
+            const ZipEntry *first = nullptr;
+            for (const ZipEntry &entry : zip.entries()) {
+                if (images.contains(extensionOf(entry.name)) && !entry.name.startsWith(QLatin1String("__MACOSX"))
+                    && (!first || entry.name.compare(first->name, Qt::CaseInsensitive) < 0))
+                    first = &entry;
+            }
+            return first ? zip.read(*first, maxPage) : QByteArray();
+        } catch (const ZipError &) {
+            return {};
+        }
+    }
 };
 
 bool isMobi(const QByteArray &head) { return head.mid(60, 8) == "BOOKMOBI" || head.mid(60, 8) == "TEXtREAd"; }
@@ -107,7 +133,7 @@ std::unique_ptr<FormatReader> makeFb2Reader()
 
 std::unique_ptr<FormatReader> makeCbzReader()
 {
-    return std::make_unique<SignatureReader>("cbz", QStringList { QStringLiteral("cbz") }, isZip, never);
+    return std::make_unique<ComicReader>("cbz", QStringList { QStringLiteral("cbz") }, isZip, never);
 }
 
 void registerDocuments(ReaderRegistry &registry)
@@ -122,7 +148,8 @@ void registerDocuments(ReaderRegistry &registry)
     };
 
     // Un cbr puede ser un zip con la extensión cambiada: los programas de cómics lo abren igual.
-    add("cbr", { QStringLiteral("cbr") }, [](const QByteArray &h) { return isRar(h) || isZip(h); }, never);
+    registry.add(std::make_unique<ComicReader>(
+        "cbr", QStringList { QStringLiteral("cbr") }, [](const QByteArray &h) { return isRar(h) || isZip(h); }, never));
     add("cb7", { QStringLiteral("cb7") }, starts("7z\xBC\xAF\x27\x1C"), never);
     add("rtf", { QStringLiteral("rtf") }, isRtf);
     // A lo que se llama .doc es a veces un rtf o un html: Word los abre igual.

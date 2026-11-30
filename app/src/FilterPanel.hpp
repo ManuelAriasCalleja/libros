@@ -1,0 +1,70 @@
+// El panel lateral (I-2): colecciones y filtros.
+#pragma once
+
+#include "libros/Store.hpp"
+
+#include <QComboBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QWidget>
+
+namespace libros {
+
+class FilterPanel : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit FilterPanel(QWidget *parent = nullptr);
+
+    void setFacets(const Facets &facets);
+    SearchFilter filter() const;
+    bool hasFilter() const { return !filter().isEmpty(); }
+    // La colección elegida en la lista, o la de la carpeta elegida.
+    std::optional<Collection> selectedCollection() const;
+
+    // Desde la ficha: ver los demás libros de un autor, de una serie o con una etiqueta.
+    void filterByAuthor(const NamedRef &author);
+    void filterBySeries(const NamedRef &series);
+    void filterByTag(const NamedRef &tag);
+    void clear();
+    void retranslate();
+
+    QTreeWidget *tree() const { return tree_; }
+    QComboBox *formatBox() const { return format_; }
+    QComboBox *languageBox() const { return language_; }
+
+signals:
+    void filterChanged();
+    void addFolderRequested();
+    void collectionMenuRequested(const QPoint &globalPosition);
+
+private:
+    void changed();
+    void updateChips();
+
+    QLabel *collectionsLabel_;
+    QTreeWidget *tree_;
+    QPushButton *add_;
+    QLabel *filtersLabel_;
+    QToolButton *authorChip_;
+    QToolButton *seriesChip_;
+    QLabel *formatLabel_;
+    QComboBox *format_;
+    QLabel *languageLabel_;
+    QComboBox *language_;
+    QLabel *tagLabel_;
+    QComboBox *tag_;
+    QLabel *yearLabel_;
+    QSpinBox *yearFrom_;
+    QSpinBox *yearTo_;
+    QPushButton *clear_;
+    Facets facets_;
+    std::optional<NamedRef> author_;
+    std::optional<NamedRef> series_;
+    bool updating_ = false;
+};
+
+} // namespace libros

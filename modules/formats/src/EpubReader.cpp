@@ -12,6 +12,7 @@ namespace libros::formats {
 namespace {
 
 constexpr quint64 maxXml = 32 * 1024 * 1024;
+constexpr quint64 maxCover = 32 * 1024 * 1024;
 
 // «OEBPS/../portada.jpg» → «portada.jpg», y sin los %20 de las URL.
 QString resolvePath(const QString &base, const QString &href)
@@ -120,6 +121,19 @@ public:
             return fail(IssueType::Corrupt, QString::fromUtf8(e.what()));
         }
         return result;
+    }
+
+    QByteArray cover(QIODevice &device, const QString &coverPath) const override
+    {
+        if (coverPath.isEmpty())
+            return {};
+        try {
+            const ZipArchive zip(device);
+            const ZipEntry *entry = zip.find(coverPath);
+            return entry ? zip.read(*entry, maxCover) : QByteArray();
+        } catch (const ZipError &) {
+            return {};
+        }
     }
 };
 

@@ -27,6 +27,7 @@ struct EpubOptions {
     QString opfPath = QStringLiteral("OEBPS/content.opf");
     bool container = true;
     QByteArray encryption;
+    QByteArray cover;   // la imagen de OEBPS/img/portada.jpg, si no vale la de relleno
     QByteArray padding; // contenido distinto para que dos epub no sean idénticos
 };
 

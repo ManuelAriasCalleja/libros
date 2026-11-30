@@ -44,6 +44,9 @@ public:
     virtual bool ambiguous() const { return false; }
     // `device` está abierto en solo lectura. Se llama desde varios hilos a la vez.
     virtual ReadResult read(QIODevice &device) const = 0;
+    // La imagen de la portada, sin decodificar; vacía si no hay. `coverPath` es la que dio
+    // `read`.
+    virtual QByteArray cover(QIODevice &device, const QString &coverPath) const;
 };
 
 class ReaderRegistry {

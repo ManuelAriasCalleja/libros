@@ -63,6 +63,8 @@ QString issueText(IssueType type)
 
 bool isTransient(IssueType type) { return type == IssueType::NoPermission || type == IssueType::ReadError; }
 
+QByteArray FormatReader::cover(QIODevice &, const QString &) const { return {}; }
+
 void ReaderRegistry::addSource(std::unique_ptr<MetadataSource> source) { sources_.push_back(std::move(source)); }
 
 void ReaderRegistry::add(std::unique_ptr<FormatReader> reader) { readers_.push_back(std::move(reader)); }

@@ -11,6 +11,8 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStandardPaths>
+#include <QThread>
 #include <QUuid>
 #include <QVersionNumber>
 
@@ -18,11 +20,9 @@ namespace libros {
 
 namespace {
 
-QString tr(const char *text) { return QCoreApplication::translate("Store", text); }
-
 Error sqlError(const QSqlError &error, const QString &sql = {})
 {
-    return Error(tr("Ha fallado el catálogo de libros."), error.text() + QLatin1Char('\n') + sql);
+    return Error(QCoreApplication::translate("Store", "Ha fallado el catálogo de libros."), error.text() + QLatin1Char('\n') + sql);
 }
 
 QString now() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
@@ -71,18 +71,23 @@ Store::~Store()
     QSqlDatabase::removeDatabase(connectionName_);
 }
 
+QString Store::defaultPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/catalogo.sqlite");
+}
+
 std::unique_ptr<Store> Store::open(const QString &path, const QList<Migration> &migrations)
 {
     const QFileInfo info(path);
     if (!QDir().mkpath(info.absolutePath()))
-        throw Error(tr("No se puede crear la carpeta del catálogo."), info.absolutePath());
+        throw Error(QCoreApplication::translate("Store", "No se puede crear la carpeta del catálogo."), info.absolutePath());
 
     std::unique_ptr<Store> store(new Store(info.absoluteFilePath()));
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), store->connectionName_);
         db.setDatabaseName(store->path_);
         if (!db.open())
-            throw Error(tr("No se puede abrir el catálogo de libros."), db.lastError().text());
+            throw Error(QCoreApplication::translate("Store", "No se puede abrir el catálogo de libros."), db.lastError().text());
     }
     store->configure();
     store->migrate(migrations);
@@ -148,13 +153,25 @@ void Store::configure()
     static const QVersionNumber minimum(3, 37); // las tablas STRICT
     const QString version = scalar(QStringLiteral("SELECT sqlite_version()")).toString();
     if (QVersionNumber::fromString(version) < minimum)
-        throw Error(tr("La instalación del programa no está completa."), QStringLiteral("SQLite %1").arg(version));
+        throw Error(QCoreApplication::translate("Store", "La instalación del programa no está completa."), QStringLiteral("SQLite %1").arg(version));
 
     run(QStringLiteral("PRAGMA foreign_keys = ON"));
     run(QStringLiteral("PRAGMA busy_timeout = 10000"));
-    const QString mode = scalar(QStringLiteral("PRAGMA journal_mode = WAL")).toString();
+    // Pasar a WAL necesita el fichero en exclusiva y no respeta busy_timeout: si otro lo está
+    // abriendo en este momento, se vuelve a intentar.
+    QString mode;
+    for (int attempt = 0;; ++attempt) {
+        try {
+            mode = scalar(QStringLiteral("PRAGMA journal_mode = WAL")).toString();
+            break;
+        } catch (const Error &) {
+            if (attempt >= 100)
+                throw;
+            QThread::msleep(20);
+        }
+    }
     if (mode != QLatin1String("wal"))
-        throw Error(tr("El catálogo está en una carpeta que no admite bases de datos."), mode);
+        throw Error(QCoreApplication::translate("Store", "El catálogo está en una carpeta que no admite bases de datos."), mode);
     // En modo WAL, NORMAL basta para que un cierre inesperado no estropee el catálogo
     // (NF-8); lo más que se pierde es la última tanda, que se vuelve a escanear.
     run(QStringLiteral("PRAGMA synchronous = NORMAL"));
@@ -164,14 +181,23 @@ void Store::configure()
 
 void Store::migrate(const QList<Migration> &migrations)
 {
-    const int current = schemaVersion();
+    // Todo en una consulta: si otro está creando el catálogo, leerlo en varias mezclaría el
+    // antes y el después.
+    int current = 0;
+    int id = 0;
+    int objects = 0;
+    run(QStringLiteral("SELECT (SELECT user_version FROM pragma_user_version), "
+                       "(SELECT application_id FROM pragma_application_id), (SELECT count(*) FROM sqlite_schema)"),
+        {}, [&](QSqlQuery &q) {
+            current = q.value(0).toInt();
+            id = q.value(1).toInt();
+            objects = q.value(2).toInt();
+        });
     const int target = migrations.isEmpty() ? 0 : migrations.last().version;
-    const int id = scalar(QStringLiteral("PRAGMA application_id")).toInt();
-    const int objects = scalar(QStringLiteral("SELECT count(*) FROM sqlite_schema")).toInt();
     if (id != catalogApplicationId && (id != 0 || objects > 0))
-        throw Error(tr("El fichero no es un catálogo de Libros."), path_);
+        throw Error(QCoreApplication::translate("Store", "El fichero no es un catálogo de Libros."), path_);
     if (current > target)
-        throw Error(tr("El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo."));
+        throw Error(QCoreApplication::translate("Store", "El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo."));
     if (current == target)
         return;
 
@@ -182,6 +208,10 @@ void Store::migrate(const QList<Migration> &migrations)
         if (migration.version <= current)
             continue;
         Transaction transaction(*this);
+        // Otro programa (la ventana y la línea de órdenes a la vez) puede haberla aplicado
+        // mientras se esperaba el turno.
+        if (schemaVersion() >= migration.version)
+            continue;
         for (const QString &sql : migration.statements)
             run(sql);
         // Los PRAGMA no admiten parámetros; los números son del programa.
@@ -242,18 +272,18 @@ void Store::checkRoot(const QString &root, qint64 exceptId)
 {
     const QString key = rootKey(root);
     if (pathKey(QFileInfo(path_).absoluteFilePath()).startsWith(key))
-        throw Error(tr("Esa carpeta contiene los datos del programa y no puede ser una colección."), root);
+        throw Error(QCoreApplication::translate("Store", "Esa carpeta contiene los datos del programa y no puede ser una colección."), root);
     const QList<Collection> all = collections();
     for (const Collection &other : all) {
         if (other.id == exceptId)
             continue;
         const QString otherKey = rootKey(other.root);
         if (key == otherKey)
-            throw Error(tr("Esa carpeta ya es la colección «%1».").arg(other.name), root);
+            throw Error(QCoreApplication::translate("Store", "Esa carpeta ya es la colección «%1».").arg(other.name), root);
         if (key.startsWith(otherKey))
-            throw Error(tr("Esa carpeta ya está dentro de la colección «%1».").arg(other.name), root);
+            throw Error(QCoreApplication::translate("Store", "Esa carpeta ya está dentro de la colección «%1».").arg(other.name), root);
         if (otherKey.startsWith(key))
-            throw Error(tr("Esa carpeta contiene la colección «%1».").arg(other.name), root);
+            throw Error(QCoreApplication::translate("Store", "Esa carpeta contiene la colección «%1».").arg(other.name), root);
     }
 }
 
@@ -262,12 +292,12 @@ Collection Store::addCollection(const QString &name, const QString &root)
     const QFileInfo info(root);
     const QString canonical = info.canonicalFilePath();
     if (canonical.isEmpty() || !info.isDir())
-        throw Error(tr("No se encuentra la carpeta."), root);
+        throw Error(QCoreApplication::translate("Store", "No se encuentra la carpeta."), root);
     checkRoot(canonical, 0);
 
     // El nombre se inventa a partir de la carpeta; si ya hay uno igual, se numera.
     const QString base = name.trimmed().isEmpty() ? QDir(canonical).dirName() : name.trimmed();
-    QString unique = base.isEmpty() ? tr("Libros") : base;
+    QString unique = base.isEmpty() ? QCoreApplication::translate("Store", "Libros") : base;
     const QString stem = unique;
     for (int i = 2; scalar(QStringLiteral("SELECT 1 FROM coleccion WHERE nombre_clave = ?"), { pathKey(unique) })
                         .isValid();
@@ -308,7 +338,7 @@ void Store::setCollectionRoot(qint64 id, const QString &root)
     const QFileInfo info(root);
     const QString canonical = info.canonicalFilePath();
     if (canonical.isEmpty() || !info.isDir())
-        throw Error(tr("No se encuentra la carpeta."), root);
+        throw Error(QCoreApplication::translate("Store", "No se encuentra la carpeta."), root);
     checkRoot(canonical, id);
     run(QStringLiteral("UPDATE coleccion SET raiz = ?, raiz_clave = ? WHERE id = ?"),
         { canonical, rootKey(canonical), id });
@@ -731,7 +761,7 @@ void Store::indexWork(qint64 workId)
             fold(tags.join(QLatin1Char(' '))), fold(publisher), fold(isbn), fold(contents) });
 }
 
-QList<SearchRow> Store::search(const QString &match, SortOrder order, int limit, int offset)
+QList<qint64> Store::searchIds(const QString &match, SortOrder order, const SearchFilter &filter)
 {
     QString orderBy;
     switch (order) {
@@ -751,49 +781,182 @@ QList<SearchRow> Store::search(const QString &match, SortOrder order, int limit,
         orderBy = QStringLiteral("o.incorporada DESC, o.id DESC");
         break;
     }
-    const QString source = match.isEmpty()
-        ? QStringLiteral("obra o WHERE o.visible = 1")
-        // CROSS JOIN obliga a SQLite a empezar por el índice de texto. Si elige él, recorre
-        // las obras por orden y consulta el índice una a una: de 50 ms pasa a más de 1 s.
-        : QStringLiteral("indice_metadatos m CROSS JOIN obra o ON o.id = m.rowid "
-                         "WHERE indice_metadatos MATCH ? AND o.visible = 1");
-    // Primero se eligen las obras de la página y solo a ellas se les buscan los autores y
-    // los formatos: con 50 000 libros, hacerlo para todas sería lo que tarda.
-    const QString sql = QStringLiteral(
-        "SELECT o.id, o.titulo, "
-        "(SELECT group_concat(nombre, ' & ') FROM (SELECT a.nombre FROM obra_autor oa JOIN autor a ON a.id = oa.autor "
-        "  WHERE oa.obra = o.id AND oa.papel = 'autor' ORDER BY oa.orden)), "
-        "(SELECT s.nombre FROM serie s WHERE s.id = o.serie), o.posicion_serie, "
-        "(SELECT group_concat(DISTINCT f.formato) FROM edicion e JOIN fichero f ON f.edicion = e.id "
-        "  WHERE e.obra = o.id AND f.estado <> 'desaparecido'), "
-        "(SELECT c.nombre || '/' || f.ruta FROM edicion e JOIN fichero f ON f.edicion = e.id "
-        "  JOIN coleccion c ON c.id = f.coleccion WHERE e.obra = o.id AND f.estado <> 'desaparecido' "
-        "  ORDER BY f.id LIMIT 1), "
-        "(SELECT count(*) FROM edicion e JOIN fichero f ON f.edicion = e.id "
-        "  WHERE e.obra = o.id AND f.estado <> 'desaparecido') "
-        "FROM (SELECT o.id AS elegida FROM %1 ORDER BY %2 LIMIT ? OFFSET ?) p CROSS JOIN obra o ON o.id = p.elegida "
-        "ORDER BY %2")
-                            .arg(source, orderBy);
-    QVariantList values;
-    if (!match.isEmpty())
-        values << match;
-    values << limit << offset;
 
+    QString where = QStringLiteral("o.visible = 1");
+    QVariantList values;
+    // CROSS JOIN obliga a SQLite a empezar por el índice de texto. Si elige él, recorre las
+    // obras por orden y consulta el índice una a una: de 50 ms pasa a más de 1 s.
+    QString from = QStringLiteral("obra o");
+    if (!match.isEmpty()) {
+        from = QStringLiteral("indice_metadatos m CROSS JOIN obra o ON o.id = m.rowid");
+        where = QStringLiteral("indice_metadatos MATCH ? AND o.visible = 1");
+        values << match;
+    }
+
+    // Colección, carpeta y formato son del fichero: tiene que cumplirlos todos el mismo.
+    if (filter.collectionId || !filter.folder.isEmpty() || !filter.format.isEmpty()) {
+        QString file = QStringLiteral("f.estado <> 'desaparecido'");
+        if (filter.collectionId) {
+            file += QStringLiteral(" AND f.coleccion = ?");
+            values << *filter.collectionId;
+        }
+        if (!filter.folder.isEmpty()) {
+            // Todas las rutas que empiezan por «carpeta/»: «0» es el carácter que sigue a «/».
+            file += QStringLiteral(" AND f.ruta_clave >= ? AND f.ruta_clave < ?");
+            values << pathKey(filter.folder) + QLatin1Char('/') << pathKey(filter.folder) + QLatin1Char('0');
+        }
+        if (!filter.format.isEmpty()) {
+            file += QStringLiteral(" AND f.formato = ?");
+            values << filter.format;
+        }
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                                "WHERE e.obra = o.id AND %1)")
+                     .arg(file);
+    }
+    if (!filter.language.isEmpty()) {
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM edicion e WHERE e.obra = o.id AND e.idioma = ?)");
+        values << filter.language;
+    }
+    if (filter.authorId) {
+        where += QStringLiteral(" AND o.id IN (SELECT oa.obra FROM obra_autor oa WHERE oa.autor = ?)");
+        values << *filter.authorId;
+    }
+    if (filter.seriesId) {
+        where += QStringLiteral(" AND o.serie = ?");
+        values << *filter.seriesId;
+    }
+    if (filter.tagId) {
+        where += QStringLiteral(" AND o.id IN (SELECT oe.obra FROM obra_etiqueta oe WHERE oe.etiqueta = ?)");
+        values << *filter.tagId;
+    }
+    if (filter.yearFrom) {
+        where += QStringLiteral(" AND o.fecha_orden >= ?");
+        values << QStringLiteral("%1").arg(filter.yearFrom, 4, 10, QLatin1Char('0'));
+    }
+    if (filter.yearTo) {
+        where += QStringLiteral(" AND o.fecha_orden <> '' AND o.fecha_orden < ?");
+        values << QStringLiteral("%1").arg(filter.yearTo + 1, 4, 10, QLatin1Char('0'));
+    }
+
+    QList<qint64> ids;
+    run(QStringLiteral("SELECT o.id FROM %1 WHERE %2 ORDER BY %3").arg(from, where, orderBy), values,
+        [&](QSqlQuery &q) { ids.append(q.value(0).toLongLong()); });
+    return ids;
+}
+
+namespace {
+const QString locationColumns = QStringLiteral("f.id, c.raiz || '/' || f.ruta, f.formato, f.portada, "
+                                               "f.huella_rapida, f.firma_externa, c.disponible AND f.accesible, "
+                                               "c.nombre");
+} // namespace
+
+FileLocation Store::locationFrom(const QSqlQuery &q, int first)
+{
+    FileLocation l;
+    l.fileId = q.value(first).toLongLong();
+    l.path = q.value(first + 1).toString();
+    l.format = q.value(first + 2).toString();
+    l.coverPath = q.value(first + 3).toString();
+    const auto external = static_cast<quint64>(q.value(first + 5).toLongLong());
+    l.external = external != 0;
+    if (!q.value(first + 4).isNull())
+        l.coverKey = static_cast<quint64>(q.value(first + 4).toLongLong()) ^ (external * 0x9E3779B97F4A7C15ULL);
+    l.available = q.value(first + 6).toBool();
+    l.collection = q.value(first + 7).toString();
+    return l;
+}
+
+std::optional<FileLocation> Store::fileLocation(qint64 fileId)
+{
+    std::optional<FileLocation> location;
+    run(QStringLiteral("SELECT %1 FROM fichero f JOIN coleccion c ON c.id = f.coleccion WHERE f.id = ?")
+            .arg(locationColumns),
+        { fileId }, [&](QSqlQuery &q) { location = locationFrom(q, 0); });
+    return location;
+}
+
+QList<SearchRow> Store::rows(const QList<qint64> &workIds)
+{
     QList<SearchRow> rows;
-    run(sql, values, [&](QSqlQuery &q) {
+    rows.reserve(workIds.size());
+    for (const qint64 id : workIds) {
         SearchRow row;
-        row.workId = q.value(0).toLongLong();
-        row.title = q.value(1).toString();
-        row.authors = q.value(2).toString();
-        row.series = q.value(3).toString();
-        if (!q.value(4).isNull())
-            row.seriesIndex = q.value(4).toDouble();
-        row.formats = q.value(5).toString();
-        row.location = q.value(6).toString().section(QLatin1Char('/'), 0, -2);
-        row.copies = q.value(7).toInt();
+        run(QStringLiteral(
+                "SELECT o.id, o.titulo, "
+                "(SELECT group_concat(nombre, ' & ') FROM (SELECT a.nombre FROM obra_autor oa "
+                "  JOIN autor a ON a.id = oa.autor WHERE oa.obra = o.id AND oa.papel = 'autor' ORDER BY oa.orden)), "
+                "(SELECT s.nombre FROM serie s WHERE s.id = o.serie), o.posicion_serie "
+                "FROM obra o WHERE o.id = ?"),
+            { id }, [&](QSqlQuery &q) {
+                row.workId = q.value(0).toLongLong();
+                row.title = q.value(1).toString();
+                row.authors = q.value(2).toString();
+                row.series = q.value(3).toString();
+                if (!q.value(4).isNull())
+                    row.seriesIndex = q.value(4).toDouble();
+            });
+        if (!row.workId)
+            continue; // se ha quitado entre la búsqueda y ahora
+        QStringList formats;
+        run(QStringLiteral("SELECT %1, c.nombre || '/' || f.ruta FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                           "JOIN coleccion c ON c.id = f.coleccion "
+                           "WHERE e.obra = ? AND f.estado <> 'desaparecido' ORDER BY f.id")
+                .arg(locationColumns),
+            { id }, [&](QSqlQuery &q) {
+                if (row.copies++ == 0) {
+                    row.file = locationFrom(q, 0);
+                    row.location = q.value(8).toString().section(QLatin1Char('/'), 0, -2);
+                }
+                const QString format = q.value(2).toString();
+                if (!formats.contains(format))
+                    formats << format;
+            });
+        row.formats = formats.join(QStringLiteral(", "));
         rows.append(row);
-    });
+    }
     return rows;
+}
+
+Facets Store::facets()
+{
+    // Una colección con miles de carpetas (una biblioteca de Calibre tiene una por autor) no
+    // se puede elegir en una lista.
+    constexpr qsizetype maxFolders = 200;
+
+    Facets facets;
+    const QList<Collection> all = collections();
+    QHash<qint64, qsizetype> position;
+    for (const Collection &c : all) {
+        position.insert(c.id, facets.collections.size());
+        facets.collections.append({ c, 0, {} });
+    }
+    run(QStringLiteral("SELECT f.coleccion, substr(f.ruta, 1, instr(f.ruta, '/') - 1) AS carpeta, count(*) "
+                       "FROM fichero f WHERE f.estado <> 'desaparecido' GROUP BY f.coleccion, carpeta "
+                       "ORDER BY carpeta COLLATE NOCASE"),
+        {}, [&](QSqlQuery &q) {
+            CollectionFacet &c = facets.collections[position.value(q.value(0).toLongLong())];
+            c.count += q.value(2).toLongLong();
+            if (!q.value(1).toString().isEmpty())
+                c.folders.append({ 0, q.value(1).toString(), q.value(2).toLongLong() });
+        });
+    for (CollectionFacet &c : facets.collections) {
+        if (c.folders.size() > maxFolders)
+            c.folders.clear();
+    }
+    run(QStringLiteral("SELECT f.formato, count(*) FROM fichero f WHERE f.estado <> 'desaparecido' "
+                       "GROUP BY f.formato ORDER BY count(*) DESC"),
+        {}, [&](QSqlQuery &q) { facets.formats.append({ 0, q.value(0).toString(), q.value(1).toLongLong() }); });
+    run(QStringLiteral("SELECT e.idioma, count(*) FROM edicion e WHERE e.idioma <> '' GROUP BY e.idioma "
+                       "ORDER BY count(*) DESC"),
+        {}, [&](QSqlQuery &q) { facets.languages.append({ 0, q.value(0).toString(), q.value(1).toLongLong() }); });
+    run(QStringLiteral("SELECT t.id, t.nombre, n FROM (SELECT etiqueta, count(*) AS n FROM obra_etiqueta "
+                       "GROUP BY etiqueta) JOIN etiqueta t ON t.id = etiqueta ORDER BY t.clave"),
+        {}, [&](QSqlQuery &q) {
+            facets.tags.append({ q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toLongLong() });
+        });
+    facets.books = countMatches({});
+    facets.issues = scalar(QStringLiteral("SELECT count(*) FROM incidencia")).toLongLong();
+    return facets;
 }
 
 qint64 Store::countMatches(const QString &match)
@@ -810,7 +973,7 @@ std::optional<BookView> Store::book(qint64 workId)
 {
     std::optional<BookView> view;
     run(QStringLiteral("SELECT o.id, o.titulo, coalesce(s.nombre, ''), o.posicion_serie, o.descripcion, "
-                       "o.datos_incompletos, e.idioma, e.editorial, e.fecha, e.isbn "
+                       "o.datos_incompletos, e.idioma, e.editorial, e.fecha, e.isbn, o.serie "
                        "FROM obra o LEFT JOIN serie s ON s.id = o.serie LEFT JOIN edicion e ON e.obra = o.id "
                        "WHERE o.id = ? ORDER BY e.id LIMIT 1"),
         { workId }, [&](QSqlQuery &q) {
@@ -826,20 +989,31 @@ std::optional<BookView> Store::book(qint64 workId)
             view->publisher = q.value(7).toString();
             view->date = q.value(8).toString();
             view->isbn = q.value(9).toString();
+            if (!q.value(10).isNull())
+                view->seriesId = q.value(10).toLongLong();
         });
     if (!view)
         return view;
-    run(QStringLiteral("SELECT a.nombre, oa.papel FROM obra_autor oa JOIN autor a ON a.id = oa.autor "
+    run(QStringLiteral("SELECT a.nombre, oa.papel, a.id FROM obra_autor oa JOIN autor a ON a.id = oa.autor "
                        "WHERE oa.obra = ? ORDER BY oa.papel = 'autor' DESC, oa.orden"),
         { workId }, [&](QSqlQuery &q) {
             const QString role = q.value(1).toString();
             view->authors << (role == QLatin1String("autor")
                     ? q.value(0).toString()
                     : QStringLiteral("%1 (%2)").arg(q.value(0).toString(), role));
+            view->people.append({ q.value(2).toLongLong(), view->authors.last() });
         });
-    run(QStringLiteral("SELECT e.nombre FROM obra_etiqueta oe JOIN etiqueta e ON e.id = oe.etiqueta "
+    run(QStringLiteral("SELECT e.nombre, e.id FROM obra_etiqueta oe JOIN etiqueta e ON e.id = oe.etiqueta "
                        "WHERE oe.obra = ? ORDER BY e.clave"),
-        { workId }, [&](QSqlQuery &q) { view->tags << q.value(0).toString(); });
+        { workId }, [&](QSqlQuery &q) {
+            view->tags << q.value(0).toString();
+            view->tagRefs.append({ q.value(1).toLongLong(), q.value(0).toString() });
+        });
+    run(QStringLiteral("SELECT %1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                       "JOIN coleccion c ON c.id = f.coleccion WHERE e.obra = ? "
+                       "ORDER BY f.estado = 'desaparecido', f.id LIMIT 1")
+            .arg(locationColumns),
+        { workId }, [&](QSqlQuery &q) { view->cover = locationFrom(q, 0); });
     run(QStringLiteral("SELECT m.campo, m.valor FROM metadato_extraido m JOIN fichero f ON f.id = m.fichero "
                        "JOIN edicion e ON e.id = f.edicion WHERE e.obra = ? AND m.campo IN ('contenido', 'valoracion') "
                        "ORDER BY m.orden"),

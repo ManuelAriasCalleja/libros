@@ -1,0 +1,53 @@
+// Lo que está haciendo el programa, abajo en la ventana: el progreso del escaneo y, al
+// acabar, lo que haya que decir.
+#pragma once
+
+#include "libros/Scanner.hpp"
+
+#include <QElapsedTimer>
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QWidget>
+
+namespace libros {
+
+class ScanBar : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit ScanBar(QWidget *parent = nullptr);
+
+    void setCount(const QString &text);
+    void start(const QString &collection);
+    void progress(const QString &collection, const ScanProgress &progress);
+    void done(const QString &collection, const ScanSummary &summary);
+    // No queda nada por escanear: se dice el resultado de todo.
+    void finish(qint64 issues);
+    void setIssues(qint64 issues);
+    void showMessage(const QString &text);
+    void retranslate();
+
+    QString messageText() const { return message_->text(); }
+    QPushButton *stopButton() const { return stop_; }
+
+signals:
+    void stopRequested();
+    void issuesRequested();
+
+private:
+    void updateIssues();
+
+    QLabel *count_;
+    QLabel *message_;
+    QLabel *issuesLabel_;
+    QProgressBar *progress_;
+    QPushButton *stop_;
+    qint64 issues_ = 0;
+    qint64 added_ = 0;
+    qint64 missing_ = 0;
+    bool cancelled_ = false;
+    QStringList unavailable_;
+};
+
+} // namespace libros

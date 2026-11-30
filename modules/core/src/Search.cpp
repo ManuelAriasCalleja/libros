@@ -4,18 +4,20 @@
 
 namespace libros {
 
-SearchResult search(Store &store, const SearchQuery &query)
+QList<qint64> searchIds(Store &store, const SearchQuery &query)
 {
-    SearchResult result;
     const QString match = matchExpression(query.text);
     // Si el usuario solo ha escrito signos, no hay nada que buscar; devolverlo todo sería
     // desconcertante.
     if (match.isEmpty() && !query.text.trimmed().isEmpty())
-        return result;
-    result.rows = store.search(match, query.order, query.limit, query.offset);
-    result.total = result.rows.size() < query.limit && query.offset == 0 ? result.rows.size()
-                                                                          : store.countMatches(match);
-    return result;
+        return {};
+    return store.searchIds(match, query.order, query.filter);
+}
+
+SearchResult search(Store &store, const SearchQuery &query)
+{
+    const QList<qint64> ids = searchIds(store, query);
+    return { store.rows(ids.mid(query.offset, query.limit)), ids.size() };
 }
 
 } // namespace libros

@@ -34,6 +34,8 @@ public:
 
     virtual QString id() const = 0; // «calibre»
     virtual bool isSidecar(const QString &fileName) const = 0;
+    // Nombre del fichero con la portada, en la carpeta del libro; vacío si la fuente no la pone.
+    virtual QString coverFileName() const { return {}; }
     virtual std::unique_ptr<ExternalMetadata> open(const QString &root, const WalkResult &walk) const = 0;
 };
 

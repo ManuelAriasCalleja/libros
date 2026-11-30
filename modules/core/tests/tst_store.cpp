@@ -11,6 +11,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <vector>
+
 using namespace libros;
 
 namespace {
@@ -101,6 +106,35 @@ private slots:
         QVERIFY(QFile::exists(path + QStringLiteral(".copia-v1")));
         // Con el programa antiguo, el catálogo nuevo no se abre.
         QVERIFY_THROWS_EXCEPTION(Error, Store::open(path));
+    }
+
+    // La ventana y la línea de órdenes a la vez, con un catálogo que todavía no existe.
+    void severalOpenANewCatalogAtOnce()
+    {
+        for (int round = 0; round < 10; ++round) {
+            QTemporaryDir dir;
+            const QString path = dir.filePath(QStringLiteral("c.sqlite"));
+            std::atomic<int> opened { 0 };
+            QStringList errors;
+            std::mutex mutex;
+            std::vector<std::thread> threads;
+            for (int i = 0; i < 6; ++i) {
+                threads.emplace_back([&] {
+                    try {
+                        const auto store = Store::open(path);
+                        if (store->schemaVersion() == builtInMigrations().last().version)
+                            ++opened;
+                    } catch (const Error &e) {
+                        const std::lock_guard lock(mutex);
+                        errors << e.message() + e.details();
+                    }
+                });
+            }
+            for (std::thread &t : threads)
+                t.join();
+            QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+            QCOMPARE(opened.load(), 6);
+        }
     }
 
     void foreignFilesAreRejected()
