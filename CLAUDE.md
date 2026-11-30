@@ -63,6 +63,10 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 12. Nunca lanzar el programa sin `--catalogo`, `--cache` y `--ajustes` en una carpeta temporal: sin
     ellos usa el catálogo de verdad de quien lo ejecuta.
 
+13. En las pruebas, las señales que llegan de otro hilo se esperan con `SignalRecorder`, no con
+    `QSignalSpy`: este no cuenta las que llegan antes de `wait`, y la prueba falla a veces. Y se
+    espera al estado definitivo, no al primero que se parezca.
+
 ## Convenciones
 
 Estilo de Qt, miembros con guion bajo al final, `.clang-format` (WebKit, 120 columnas). Los
