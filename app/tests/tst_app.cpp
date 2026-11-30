@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QMenuBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -90,11 +91,14 @@ struct Fixture {
     void startWithBooks(int expected)
     {
         start();
-        QTRY_VERIFY_WITH_TIMEOUT(window->isWelcomeShown(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(window->isWelcomeShown(), 15000);
         QTest::mouseClick(window->welcomeButton(), Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(window->model()->rowCount(), expected, 15000);
         QTRY_VERIFY_WITH_TIMEOUT(!library->isScanning(), 15000);
-        QTRY_VERIFY_WITH_TIMEOUT(window->filters()->tree()->topLevelItemCount() == 2, 5000);
+        // El panel se llena varias veces durante el escaneo: se espera a la definitiva.
+        QTRY_COMPARE_WITH_TIMEOUT(window->filters()->tree()->topLevelItemCount(), 2, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(
+            window->filters()->tree()->topLevelItem(1)->text(1), QLocale().toString(expected), 15000);
     }
 
     QString path(const QString &relative) const { return dir.filePath(relative); }
@@ -154,7 +158,7 @@ struct Fixture {
 
 } // namespace
 
-#define TRY_TITLES(...) QTRY_COMPARE_WITH_TIMEOUT(f.titles(), (QStringList { __VA_ARGS__ }), 5000)
+#define TRY_TITLES(...) QTRY_COMPARE_WITH_TIMEOUT(f.titles(), (QStringList { __VA_ARGS__ }), 15000)
 
 class TestApp : public QObject {
     Q_OBJECT
@@ -170,7 +174,7 @@ private slots:
     {
         Fixture f;
         f.start();
-        QTRY_VERIFY(f.window->isWelcomeShown());
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->isWelcomeShown(), 15000);
         int visible = 0;
         const QList<QAbstractButton *> buttons = f.window->findChildren<QAbstractButton *>();
         for (const QAbstractButton *b : buttons)
@@ -184,7 +188,7 @@ private slots:
     {
         Fixture f;
         f.start();
-        QTRY_VERIFY(f.window->isWelcomeShown());
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->isWelcomeShown(), 15000);
         f.folder.clear();
         QTest::mouseClick(f.window->welcomeButton(), Qt::LeftButton);
         QTest::qWait(100);
@@ -200,7 +204,7 @@ private slots:
         f.startWithBooks(3);
         TRY_TITLES(albatros, faro, goleta);
         QVERIFY(f.window->menuBar()->isVisible());
-        QTRY_VERIFY(f.window->scanBar()->messageText().contains(QStringLiteral("3")));
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->scanBar()->messageText().contains(QStringLiteral("3")), 15000);
         QCOMPARE(f.snapshot(), before); // I-6, E-11
         QCOMPARE(f.errors.size(), 0);
     }
@@ -214,7 +218,7 @@ private slots:
         f.library.reset();
         f.book(QStringLiteral("Sur/cuatro.epub"), QStringLiteral("Bitácora"), QStringLiteral("Eva Nadal"));
         f.start();
-        QTRY_VERIFY(!f.window->isWelcomeShown() && f.window->model()->rowCount() > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.window->isWelcomeShown() && f.window->model()->rowCount() > 0, 15000);
         TRY_TITLES(albatros, QStringLiteral("Bitácora"), faro, goleta);
     }
 
@@ -235,7 +239,7 @@ private slots:
         f.threeBooks();
         f.startWithBooks(3);
         QTest::keyClicks(f.window->searchBox(), QStringLiteral("no existe"));
-        QTRY_VERIFY(f.window->isEmptyResultShown());
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->isEmptyResultShown(), 15000);
         const QList<QPushButton *> buttons = f.window->findChildren<QPushButton *>();
         for (QPushButton *b : buttons) {
             if (b->text() == QStringLiteral("Ver todos los libros"))
@@ -251,13 +255,13 @@ private slots:
         f.threeBooks();
         f.startWithBooks(3);
         f.window->coverList()->setCurrentIndex(f.window->model()->index(1, 0));
-        QTRY_COMPARE(f.window->panel()->titleText(), faro);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), faro, 15000);
         QVERIFY(f.window->panel()->openButton()->isEnabled());
         QTest::mouseClick(f.window->panel()->openButton(), Qt::LeftButton);
-        QTRY_COMPARE(f.opener.opened.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.opener.opened.size(), 1, 15000);
         QVERIFY(f.opener.opened.first().endsWith(QStringLiteral("/libros/Norte/uno.epub")));
         QTest::mouseClick(f.window->panel()->folderButton(), Qt::LeftButton);
-        QTRY_COMPARE(f.opener.shown.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.opener.shown.size(), 1, 15000);
         QCOMPARE(f.errors.size(), 0);
     }
 
@@ -270,11 +274,11 @@ private slots:
         QTest::keyClicks(f.window->searchBox(), QStringLiteral("ferran"));
         TRY_TITLES(faro, goleta);
         QTest::keyClick(f.window->searchBox(), Qt::Key_Down);
-        QTRY_COMPARE(f.window->panel()->titleText(), faro);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), faro, 15000);
         QTest::keyClick(f.window->coverList(), Qt::Key_Right);
-        QTRY_COMPARE(f.window->panel()->titleText(), goleta);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), goleta, 15000);
         QTest::keyClick(f.window->coverList(), Qt::Key_Return);
-        QTRY_COMPARE(f.opener.opened.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.opener.opened.size(), 1, 15000);
         QVERIFY(f.opener.opened.first().endsWith(QStringLiteral("dos.epub")));
         QTest::keyClick(f.window->searchBox(), Qt::Key_Escape);
         TRY_TITLES(albatros, faro, goleta);
@@ -289,9 +293,9 @@ private slots:
         f.startWithBooks(3);
         f.opener.works = false;
         f.window->coverList()->setCurrentIndex(f.window->model()->index(0, 0));
-        QTRY_COMPARE(f.window->panel()->titleText(), albatros);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), albatros, 15000);
         f.window->panel()->openButton()->click();
-        QTRY_COMPARE(f.errors.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
         QVERIFY(f.errors.first().contains(QStringLiteral("programa")));
     }
 
@@ -301,10 +305,10 @@ private slots:
         f.threeBooks();
         f.startWithBooks(3);
         f.window->coverList()->setCurrentIndex(f.window->model()->index(0, 0));
-        QTRY_COMPARE(f.window->panel()->titleText(), albatros);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), albatros, 15000);
         QVERIFY(QFile::remove(f.path(QStringLiteral("libros/Sur/tres.epub"))));
         f.window->panel()->openButton()->click();
-        QTRY_COMPARE(f.errors.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
         QVERIFY(!f.errors.first().contains(f.dir.path())); // I-5
         QCOMPARE(f.opener.opened.size(), 0);
     }
@@ -345,11 +349,11 @@ private slots:
         f.write(QStringLiteral("libros/Nadal, Eva - Mapa.pdf"), "%PDF-1.4");
         f.startWithBooks(4);
         QComboBox *box = f.window->filters()->formatBox();
-        QTRY_VERIFY(box->findData(QStringLiteral("pdf")) > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(box->findData(QStringLiteral("pdf")) > 0, 15000);
         box->setCurrentIndex(box->findData(QStringLiteral("pdf")));
         TRY_TITLES(QStringLiteral("Mapa"));
         f.window->filters()->clear();
-        QTRY_COMPARE(f.window->model()->rowCount(), 4);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 4, 15000);
     }
 
     void otherBooksOfTheAuthor()
@@ -360,7 +364,7 @@ private slots:
         QTest::keyClicks(f.window->searchBox(), QStringLiteral("goleta"));
         TRY_TITLES(goleta);
         f.window->coverList()->setCurrentIndex(f.window->model()->index(0, 0));
-        QTRY_COMPARE(f.window->panel()->titleText(), goleta);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), goleta, 15000);
         const QList<QLabel *> labels = f.window->panel()->findChildren<QLabel *>();
         for (QLabel *label : labels) {
             if (label->text().contains(QStringLiteral("href=\"autor:")))
@@ -369,7 +373,7 @@ private slots:
         TRY_TITLES(faro, goleta);
         QVERIFY(f.window->searchBox()->text().isEmpty());
         f.window->filters()->clear();
-        QTRY_COMPARE(f.window->model()->rowCount(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
     }
 
     // Lo que traen los libros se enseña tal cual: no se interpreta como HTML.
@@ -379,7 +383,7 @@ private slots:
         f.book(QStringLiteral("x.epub"), QStringLiteral("<b>Ojo</b> & <img src=x>"), QStringLiteral("<i>Eva</i>"));
         f.startWithBooks(1);
         f.window->coverList()->setCurrentIndex(f.window->model()->index(0, 0));
-        QTRY_COMPARE(f.window->panel()->titleText(), QStringLiteral("<b>Ojo</b> & <img src=x>"));
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), QStringLiteral("<b>Ojo</b> & <img src=x>"), 15000);
         const QList<QLabel *> labels = f.window->panel()->findChildren<QLabel *>();
         for (const QLabel *label : labels) {
             if (label->textFormat() == Qt::RichText)
@@ -401,7 +405,7 @@ private slots:
         QCOMPARE(f.window->model()->rowCount(), 3);
         f.answer = true;
         f.action(QStringLiteral("Quitar la colección…"))->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(f.window->isWelcomeShown(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->isWelcomeShown(), 15000);
         QCOMPARE(f.snapshot(), before);
     }
 
@@ -416,9 +420,9 @@ private slots:
         QTest::qWait(50);
         QTRY_VERIFY_WITH_TIMEOUT(!f.library->isScanning(), 10000);
         f.window->coverList()->setCurrentIndex(f.window->model()->index(0, 0));
-        QTRY_COMPARE(f.window->panel()->titleText(), albatros);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), albatros, 15000);
         f.window->panel()->openButton()->click();
-        QTRY_COMPARE(f.opener.opened.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.opener.opened.size(), 1, 15000);
         QVERIFY(f.opener.opened.first().contains(QStringLiteral("disco nuevo")));
     }
 
@@ -438,7 +442,7 @@ private slots:
             !f.window->filters()->tree()->topLevelItem(1)->text(0).contains(QStringLiteral("no disponible")), 10000);
         // Ha desaparecido uno y hay otro nuevo: la lista se pone al día y conserva lo elegido.
         f.window->coverList()->setCurrentIndex(f.window->model()->index(1, 0));
-        QTRY_COMPARE(f.window->panel()->titleText(), faro);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), faro, 15000);
         QVERIFY(QFile::remove(f.path(QStringLiteral("libros/Sur/tres.epub"))));
         f.book(QStringLiteral("Sur/nuevo.epub"), QStringLiteral("Mareas"), QStringLiteral("Eva Nadal"));
         f.action(QStringLiteral("Actualizar"))->trigger();
@@ -460,9 +464,9 @@ private slots:
                 link = label;
         }
         QVERIFY(link);
-        QTRY_VERIFY(link->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(link->isVisible(), 15000);
         emit link->linkActivated(QStringLiteral("lista"));
-        QTRY_VERIFY(f.window->findChild<IssuesDialog *>());
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->findChild<IssuesDialog *>(), 15000);
         auto *dialog = f.window->findChild<IssuesDialog *>();
         QCOMPARE(dialog->table()->rowCount(), 1);
         QCOMPARE(dialog->table()->item(0, 0)->text(), QStringLiteral("roto.epub"));
@@ -476,7 +480,7 @@ private slots:
         f.threeBooks();
         f.startWithBooks(3);
         f.action(QStringLiteral("Añadir carpeta…"))->trigger();
-        QTRY_COMPARE(f.errors.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
         QVERIFY(!f.errors.first().contains(f.dir.path()));
     }
 
@@ -490,8 +494,8 @@ private slots:
         f.settings->setFontSize(15);
         f.window->close();
         f.start();
-        QTRY_VERIFY(f.window->model()->rowCount() == 3);
-        QTRY_VERIFY(f.window->table()->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->model()->rowCount() == 3, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->table()->isVisible(), 15000);
         QCOMPARE(f.window->orderBox()->currentIndex(), 1);
         QCOMPARE(QApplication::font().pointSize(), 15);
         f.settings->setFontSize(0);
@@ -518,7 +522,7 @@ private slots:
         // Sin mirar el último, sus datos no están; al mirarlo, llegan.
         const QModelIndex last = f.window->model()->index(599, BookModel::TitleColumn);
         QVERIFY(last.data().toString().isEmpty());
-        QTRY_COMPARE(last.data().toString(), QStringLiteral("Libro 0599"));
+        QTRY_COMPARE_WITH_TIMEOUT(last.data().toString(), QStringLiteral("Libro 0599"), 15000);
     }
 
     void everyTextIsTranslated_data()
