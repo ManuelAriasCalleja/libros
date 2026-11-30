@@ -37,8 +37,11 @@ public:
         // En español también hace falta: los plurales («1 libro», «2 libros») salen de ahí.
         if (own_.load(inSpanish ? QStringLiteral(":/i18n/libros_es.qm") : QStringLiteral(":/i18n/libros_en.qm")))
             QCoreApplication::installTranslator(&own_);
-        if (qt_.load(QLocale(), QStringLiteral("qtbase"), QStringLiteral("_"),
-                QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+        // En el instalador de Windows están junto al programa, y con otro nombre.
+        const QString installed = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+        const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/translations");
+        if (qt_.load(QLocale(), QStringLiteral("qtbase"), QStringLiteral("_"), installed)
+            || qt_.load(QLocale(), QStringLiteral("qt"), QStringLiteral("_"), bundled))
             QCoreApplication::installTranslator(&qt_);
     }
 

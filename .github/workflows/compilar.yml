@@ -69,7 +69,7 @@ jobs:
         shell: bash
         run: grep -hE -A4 "^(FAIL|XPASS|Totals)" build*/informe-*.txt || true
 
-  # Windows con MinGW (GCC para Windows). El paquete para instalar llega en la fase 5.
+  # Windows con MinGW (GCC para Windows), que es con el que se hace el instalador.
   windows-mingw:
     runs-on: windows-latest
     steps:
@@ -103,3 +103,31 @@ jobs:
         if: failure()
         shell: bash
         run: grep -hE -A4 "^(FAIL|XPASS|Totals)" build*/informe-*.txt || true
+
+      - name: Juntar lo que necesita el programa
+        shell: bash
+        run: |
+          mkdir paquete
+          cp build-release/app/libros.exe build-release/cli/libros-cli.exe packaging/LICENCIAS.txt paquete/
+          windeployqt --release --compiler-runtime --no-opengl-sw --no-system-d3d-compiler --translations es,en paquete/libros.exe paquete/libros-cli.exe
+          # De los controladores de bases de datos, solo el de SQLite.
+          find paquete/sqldrivers -name '*.dll' ! -name 'qsqlite.dll' -delete
+
+      - name: Hacer el instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version=6.4.3 -y --no-progress }
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+)' | Select-Object -First 1).Matches[0].Groups[1].Value
+          & $iscc "/DVersion=$version" "/DSource=$pwd\paquete" "/DOutput=$pwd\salida" packaging\windows\libros.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Probar el instalador
+        shell: pwsh
+        run: packaging\windows\probar.ps1 -Installer (Get-ChildItem salida\*.exe).FullName
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: salida/*.exe
+          if-no-files-found: error

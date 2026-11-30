@@ -1,0 +1,13 @@
+Libros incluye estas bibliotecas, sin modificar:
+
+Qt 6 (Core, Gui, Widgets, Sql y sus complementos), de The Qt Company Ltd. y otros, con la licencia
+LGPL versión 3. Se usa como biblioteca dinámica: se puede sustituir por otra versión compatible. El
+texto de la licencia está en https://www.gnu.org/licenses/lgpl-3.0.html y el código fuente en
+https://download.qt.io/official_releases/qt/
+
+SQLite, de dominio público. https://www.sqlite.org/copyright.html
+
+zlib, (C) Jean-loup Gailly y Mark Adler, con la licencia zlib. https://zlib.net/zlib_license.html
+
+Las bibliotecas de GCC y de mingw-w64 (libgcc, libstdc++ y winpthreads), con la GPL versión 3 y la
+excepción para bibliotecas en tiempo de ejecución, y con la licencia MIT.
