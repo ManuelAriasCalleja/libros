@@ -93,9 +93,15 @@ Hecho:
 - **Exportación** (`Export`) de la lista que se ve, a CSV o JSON. No escribe en las colecciones, ni
   por medio de enlaces, y protege las hojas de cálculo de los títulos que empiezan como una fórmula.
 
+- **Instalador de Windows** (`packaging/windows`, Inno Setup, con MinGW) y **paquete de Linux**
+  (`packaging/linux`, un `.tar.gz` hecho en Debian 12). Los hace y los prueba la compilación remota
+  en sistemas sin Qt, y los deja como artefactos. El de Linux no lleva `libEGL`, `libGL`,
+  `fontconfig` ni lo demás que es de cualquier escritorio; `libOpenGL` sí, que no todos la traen.
+
 Falta:
 
-- El **paquete autocontenido de Linux**, el icono y el `.desktop`.
+- El icono y el `.desktop`. El paquete de Linux es un `.tar.gz` y no un AppImage.
+- En el paquete de Linux, la ventana solo se ha probado sin pantalla.
 - Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
   las correcciones no se tocan.
 

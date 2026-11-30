@@ -53,6 +53,17 @@ done | awk '/=> \//{print $3} /not found/{print "FALTA " $1; bad=1} END{exit bad
     fi
 done
 
+# La licencia de cada biblioteca incluida, del paquete de Debian del que sale.
+mkdir "$root/licencias"
+for lib in "$root"/lib/*; do
+    package=$(dpkg -S "*/$(basename "$lib")" 2>/dev/null | head -1 | cut -d: -f1)
+    if [ -z "$package" ] || [ ! -e "/usr/share/doc/$package/copyright" ]; then
+        echo "No se sabe la licencia de $(basename "$lib")" >&2
+        exit 1
+    fi
+    cp -L "/usr/share/doc/$package/copyright" "$root/licencias/$package.txt"
+done
+
 for file in "$root"/bin/*; do patchelf --set-rpath '$ORIGIN/../lib' "$file"; done
 for file in "$root"/lib/*; do patchelf --set-rpath '$ORIGIN' "$file"; done
 find "$root/plugins" -name '*.so' -exec patchelf --set-rpath '$ORIGIN/../../lib' {} \;

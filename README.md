@@ -18,6 +18,12 @@ zlib se descarga sola al configurar.
 cmake --preset release && cmake --build build-release && ctest --preset release
 ```
 
+## Instalar sin compilar
+
+La compilación remota (`gh workflow run compilar.yml`) deja como artefactos un instalador de Windows
+y un paquete de Linux (Debian 12, Ubuntu 24.04, Fedora o posteriores), que se descomprime donde se
+quiera: el programa es `libros`.
+
 ## Usar
 
 ```bash

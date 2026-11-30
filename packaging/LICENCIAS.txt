@@ -1,4 +1,5 @@
-Libros incluye estas bibliotecas, sin modificar:
+Libros incluye estas bibliotecas, sin modificar. El paquete de Linux incluye además otras, cada una
+con su licencia en la carpeta «licencias».
 
 Qt 6 (Core, Gui, Widgets, Sql y sus complementos), de The Qt Company Ltd. y otros, con la licencia
 LGPL versión 3. Se usa como biblioteca dinámica: se puede sustituir por otra versión compatible. El
