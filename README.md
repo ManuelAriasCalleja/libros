@@ -33,7 +33,11 @@ build-release/app/libros
 
 La primera vez pide la carpeta de los libros; después los pone al día al arrancar. Con el
 teclado: `Ctrl+F` buscar, flecha abajo o Intro para pasar a la lista, Intro para abrir, `F5`
-actualizar, `F2` corregir, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista, `Ctrl++` y `Ctrl+-` el tamaño de la letra.
+actualizar, `F2` corregir, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista.
+
+El tamaño de la letra y el de las portadas van cada uno por su lado: `Ctrl++`, `Ctrl+-` y `Ctrl+0`
+(normal) para la letra, y `Alt++`, `Alt+-` o el deslizador de arriba para las portadas. `Ctrl` y la
+rueda del ratón cambian las portadas sobre ellas, y la letra en lo demás.
 
 ### Línea de órdenes
 

@@ -7,6 +7,7 @@
 #include "IssuesDialog.hpp"
 #include "PreferencesDialog.hpp"
 #include "VerticalScrollArea.hpp"
+#include "WheelZoom.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -29,6 +30,7 @@
 #include <QPixmap>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
@@ -37,6 +39,47 @@
 #include <algorithm>
 
 namespace libros {
+
+namespace {
+
+constexpr int coverStep = 10; // de cada paso de la rueda o del teclado, en tanto por ciento
+
+// Al cambiar de tamaño las portadas, lo que se estaba mirando sigue a la vista, y a la misma altura:
+// el libro elegido, si se ve, y si no el primero de los que se ven.
+class Place {
+public:
+    explicit Place(QListView *list)
+        : list_(list)
+    {
+        if (!list->isVisible())
+            return;
+        const QRect view = list->viewport()->rect();
+        index_ = list->currentIndex();
+        if (!index_.isValid() || !view.intersects(list->visualRect(index_)))
+            index_ = list->indexAt(QPoint(list->gridSize().width() / 2, list->gridSize().height() / 2));
+        if (index_.isValid())
+            top_ = list->visualRect(index_).top();
+    }
+
+    void restore() const
+    {
+        if (!index_.isValid())
+            return;
+        list_->doItemsLayout(); // ya: hasta entonces no se sabe dónde cae cada libro
+        QScrollBar *bar = list_->verticalScrollBar();
+        bar->setValue(bar->value() + list_->visualRect(index_).top() - top_);
+        // La ventana puede haberse quedado sin sitio para él entero.
+        if (!list_->viewport()->rect().contains(list_->visualRect(index_)))
+            list_->scrollTo(index_, QAbstractItemView::EnsureVisible);
+    }
+
+private:
+    QListView *list_;
+    QPersistentModelIndex index_;
+    int top_ = 0;
+};
+
+} // namespace
 
 MainWindow::MainWindow(
     Library &library, covers::CoverLoader &covers, Settings &settings, Opener &opener, QWidget *parent)
@@ -185,12 +228,20 @@ QWidget *MainWindow::buildLibrary()
     top->addWidget(order_);
     top->addWidget(coversButton_);
     top->addWidget(tableButton_);
+    coverSlider_ = new QSlider(Qt::Horizontal, page);
+    coverSlider_->setRange(Settings::minimumCoverZoom, Settings::maximumCoverZoom);
+    coverSlider_->setSingleStep(coverStep);
+    coverSlider_->setPageStep(coverStep * 2);
+    coverSlider_->setValue(settings_.coverZoom());
+    coverSlider_->setFixedWidth(110);
+    top->addWidget(coverSlider_);
 
     filters_ = new FilterPanel(page);
 
     list_ = new QListView(page);
     list_->setModel(model_);
-    list_->setItemDelegate(new CoverDelegate(list_));
+    delegate_ = new CoverDelegate(list_);
+    list_->setItemDelegate(delegate_);
     list_->setViewMode(QListView::IconMode);
     list_->setResizeMode(QListView::Adjust);
     list_->setMovement(QListView::Static);
@@ -269,6 +320,8 @@ QWidget *MainWindow::buildLibrary()
     connect(filters_, &FilterPanel::collectionMenuRequested, this, &MainWindow::showCollectionMenu);
     connect(coversButton_, &QToolButton::clicked, this, [this] { setCoverView(true); });
     connect(tableButton_, &QToolButton::clicked, this, [this] { setCoverView(false); });
+    connect(coverSlider_, &QSlider::valueChanged, this, &MainWindow::setCoverZoom);
+    new WheelZoom(this, [this](QWidget *under, int steps) { zoomWheel(under, steps); });
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged, this, &MainWindow::onCurrentChanged);
     connect(list_, &QWidget::customContextMenuRequested, this,
         [this](const QPoint &at) { showBookMenu(list_->viewport()->mapToGlobal(at)); });
@@ -396,6 +449,17 @@ void MainWindow::buildMenus()
     biggerAction_->setShortcuts({ QKeySequence(Qt::CTRL | Qt::Key_Plus), QKeySequence(Qt::CTRL | Qt::Key_Equal) });
     smallerAction_ = viewMenu_->addAction(QString(), this, [this] { changeFont(-1); });
     smallerAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Minus));
+    normalAction_ = viewMenu_->addAction(QString(), this, &MainWindow::resetFont);
+    normalAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
+    viewMenu_->addSeparator();
+    biggerCoversAction_ = viewMenu_->addAction(
+        QString(), this, [this] { coverSlider_->setValue(coverSlider_->value() + coverStep); });
+    biggerCoversAction_->setShortcuts({ QKeySequence(Qt::ALT | Qt::Key_Plus), QKeySequence(Qt::ALT | Qt::Key_Equal) });
+    smallerCoversAction_ = viewMenu_->addAction(
+        QString(), this, [this] { coverSlider_->setValue(coverSlider_->value() - coverStep); });
+    smallerCoversAction_->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Minus));
+    // Sin atajo: Alt y el 0 del teclado numérico es como se escriben letras por su código en Windows.
+    normalCoversAction_ = viewMenu_->addAction(QString(), this, [this] { coverSlider_->setValue(100); });
 
     helpMenu_ = menuBar()->addMenu(QString());
     aboutAction_ = helpMenu_->addAction(QString(), this, &MainWindow::showAbout);
@@ -605,6 +669,12 @@ void MainWindow::retranslate()
     reviewMenu_->setTitle(tr("&Revisar los libros"));
     biggerAction_->setText(tr("Letra más &grande"));
     smallerAction_->setText(tr("Letra más pe&queña"));
+    normalAction_->setText(tr("Letra de tamaño &normal"));
+    biggerCoversAction_->setText(tr("Portadas &más grandes"));
+    smallerCoversAction_->setText(tr("Portadas más p&equeñas"));
+    normalCoversAction_->setText(tr("Portadas de &tamaño normal"));
+    coverSlider_->setToolTip(tr("Tamaño de las portadas"));
+    coverSlider_->setAccessibleName(tr("Tamaño de las portadas"));
     helpMenu_->setTitle(tr("A&yuda"));
     aboutAction_->setText(tr("&Acerca de Libros"));
     filters_->retranslate();
@@ -625,16 +695,23 @@ void MainWindow::applyFont()
 {
     QFont font = QApplication::font();
     font.setPointSizeF(settings_.fontSize() > 0 ? settings_.fontSize() : systemFont_);
+    const Place place(list_);
     if (font != QApplication::font())
         QApplication::setFont(font);
     table_->verticalHeader()->setDefaultSectionSize(QFontMetrics(font).height() + 8);
     fitGrid();
+    place.restore();
 }
 
 // Reparte el ancho entre las columnas que caben, para no dejar un hueco a la derecha.
 void MainWindow::fitGrid()
 {
-    const QSize cell = CoverDelegate::cellSize(QFontMetrics(QApplication::font()));
+    // Las portadas, según la letra del sistema: cambiar la del programa no las cambia.
+    QFont font = QApplication::font();
+    if (systemFont_ > 0)
+        font.setPointSizeF(systemFont_);
+    delegate_->setCoverHeight(QFontMetrics(font).height() * 10 * settings_.coverZoom() / 100);
+    const QSize cell = delegate_->cellSize(QFontMetrics(QApplication::font()));
     const int width = list_->viewport()->width();
     const int columns = std::max(1, width / cell.width());
     const QSize grid(std::max(cell.width(), (width - 1) / columns), cell.height());
@@ -657,9 +734,35 @@ void MainWindow::changeFont(int delta)
     applyFont();
 }
 
+void MainWindow::resetFont()
+{
+    settings_.setFontSize(0);
+    applyFont();
+}
+
+void MainWindow::setCoverZoom(int percent)
+{
+    settings_.setCoverZoom(percent);
+    const Place place(list_);
+    fitGrid();
+    place.restore();
+}
+
+// Sobre las portadas, las portadas; en lo demás, la letra.
+void MainWindow::zoomWheel(QWidget *under, int steps)
+{
+    if (under == list_ || list_->isAncestorOf(under))
+        coverSlider_->setValue(coverSlider_->value() + steps * coverStep);
+    else
+        changeFont(steps);
+}
+
 void MainWindow::setCoverView(bool covers)
 {
     settings_.setCoverView(covers);
+    coverSlider_->setVisible(covers);
+    for (QAction *action : { biggerCoversAction_, smallerCoversAction_, normalCoversAction_ })
+        action->setEnabled(covers);
     (covers ? coversAction_ : tableAction_)->setChecked(true);
     if (views_->currentWidget() != emptyPage_)
         views_->setCurrentWidget(covers ? static_cast<QWidget *>(list_) : table_);

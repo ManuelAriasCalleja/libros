@@ -4,12 +4,33 @@
 
 #include <QFontMetrics>
 #include <QGuiApplication>
+#include <QPaintDevice>
 #include <QPalette>
+#include <QPixmapCache>
 #include <QTextOption>
 
 #include <algorithm>
 
 namespace libros {
+
+namespace {
+
+// Al pintar, Qt solo mezcla los puntos vecinos: reducida a menos de la mitad, la portada saldría
+// rota. Esas se reducen bien una vez y se guardan.
+QPixmap reduced(const QPixmap &cover, const QSize &size)
+{
+    if (size.isEmpty() || size.width() * 2 >= cover.width())
+        return cover;
+    const QString key = QStringLiteral("portada-%1-%2").arg(cover.cacheKey()).arg(size.width());
+    QPixmap out;
+    if (!QPixmapCache::find(key, &out)) {
+        out = cover.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        QPixmapCache::insert(key, out);
+    }
+    return out;
+}
+
+} // namespace
 
 void paintCover(QPainter &painter, const QRect &box, const QPixmap &cover)
 {
@@ -18,7 +39,7 @@ void paintCover(QPainter &painter, const QRect &box, const QPixmap &cover)
         size.height());
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawPixmap(target, cover);
+    painter.drawPixmap(target, reduced(cover, size * painter.device()->devicePixelRatioF()));
     QColor edge = QGuiApplication::palette().color(QPalette::WindowText);
     edge.setAlpha(50);
     painter.setPen(edge);

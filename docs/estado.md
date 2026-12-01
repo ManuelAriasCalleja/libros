@@ -102,6 +102,10 @@ Hecho:
   usuario con la ruta de la carpeta, y con `--quitar` lo quita.
 - **Licencia**: GPL versión 3, solo esa. Los paquetes llevan su texto y el de la LGPL, por Qt.
 - **«Acerca de»** como el de md-editor. La foto crece con la letra.
+- **Dos zooms**: la letra de todo el programa y el tamaño de las portadas de la lista (50-200 %), que
+  se mide con la letra del sistema y por eso no cambia con la otra. Al cambiar de tamaño, lo que se
+  miraba sigue a la vista. Con 100 000 libros ningún paso pasa de 30 ms (NF-7). Las miniaturas son
+  de 240 × 360: con las portadas muy grandes en pantallas densas se ven algo borrosas.
 
 Falta:
 

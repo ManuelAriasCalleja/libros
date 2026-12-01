@@ -1070,6 +1070,26 @@
         <translation>&amp;Smaller text</translation>
     </message>
     <message>
+        <source>Letra de tamaño &amp;normal</source>
+        <translation>&amp;Normal text size</translation>
+    </message>
+    <message>
+        <source>Portadas &amp;más grandes</source>
+        <translation>B&amp;igger covers</translation>
+    </message>
+    <message>
+        <source>Portadas más p&amp;equeñas</source>
+        <translation>Smaller cov&amp;ers</translation>
+    </message>
+    <message>
+        <source>Portadas de &amp;tamaño normal</source>
+        <translation>Normal c&amp;over size</translation>
+    </message>
+    <message>
+        <source>Tamaño de las portadas</source>
+        <translation>Cover size</translation>
+    </message>
+    <message>
         <source>A&amp;yuda</source>
         <translation>&amp;Help</translation>
     </message>

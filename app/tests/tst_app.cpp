@@ -17,6 +17,7 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QDir>
+#include <QDialog>
 #include <QDirIterator>
 #include <QFile>
 #include <QHeaderView>
@@ -27,11 +28,14 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QStyleOptionViewItem>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QWheelEvent>
 #include <QXmlStreamReader>
 
 using namespace libros;
@@ -693,6 +697,150 @@ private slots:
         QCOMPARE(QApplication::font().pointSizeF(), system);
     }
 
+    // El tamaño de la letra y el de las portadas van cada uno por su lado.
+    void twoZooms()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QFont font = QApplication::font();
+        const auto *delegate = qobject_cast<CoverDelegate *>(f.window->coverList()->itemDelegate());
+        QVERIFY(delegate);
+        const QSize cover = delegate->coverSize();
+        const QSize grid = f.window->coverList()->gridSize();
+
+        f.window->coverSlider()->setValue(150);
+        QCOMPARE(QApplication::font(), font);
+        QCOMPARE(delegate->coverSize().height(), cover.height() * 3 / 2);
+        QVERIFY(f.window->coverList()->gridSize().height() > grid.height());
+        const QSize bigger = delegate->coverSize();
+
+        f.action(QStringLiteral("Letra más grande"))->trigger();
+        QCOMPARE(QApplication::font().pointSizeF(), qRound(font.pointSizeF()) + 1.0);
+        QCOMPARE(delegate->coverSize(), bigger);
+        f.action(QStringLiteral("Letra de tamaño normal"))->trigger();
+        QCOMPARE(QApplication::font(), font);
+        QCOMPARE(f.settings->fontSize(), 0); // la del sistema, aunque luego cambie
+
+        f.action(QStringLiteral("Portadas más grandes"))->trigger();
+        QCOMPARE(f.window->coverSlider()->value(), 160);
+        f.action(QStringLiteral("Portadas más pequeñas"))->trigger();
+        QCOMPARE(f.window->coverSlider()->value(), 150);
+
+        // Se recuerda, sin pasar de los límites.
+        f.window->close();
+        f.start();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->model()->rowCount() == 3, 15000);
+        delegate = qobject_cast<CoverDelegate *>(f.window->coverList()->itemDelegate());
+        QCOMPARE(f.window->coverSlider()->value(), 150);
+        QCOMPARE(delegate->coverSize(), bigger);
+        f.settings->setCoverZoom(1000);
+        QCOMPARE(f.settings->coverZoom(), int(Settings::maximumCoverZoom));
+        f.settings->setCoverZoom(1);
+        QCOMPARE(f.settings->coverZoom(), int(Settings::minimumCoverZoom));
+        f.action(QStringLiteral("Portadas de tamaño normal"))->trigger();
+        QCOMPARE(delegate->coverSize(), cover);
+
+        // En la lista no hay portadas que agrandar.
+        f.window->setCoverView(false);
+        QVERIFY(!f.window->coverSlider()->isVisible());
+        QVERIFY(!f.action(QStringLiteral("Portadas más grandes"))->isEnabled());
+        f.window->setCoverView(true);
+        QVERIFY(f.window->coverSlider()->isVisible());
+        QVERIFY(f.action(QStringLiteral("Portadas más grandes"))->isEnabled());
+    }
+
+    void controlAndTheWheel()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        // Como si viniera del sistema: las demás, Qt no se las ofrece a los de detrás. QTest::wheelEvent
+        // no está en Qt 6.4.
+        const auto wheel = [](QWidget *over, int delta, Qt::KeyboardModifiers modifiers) {
+            const QPointF at = over->rect().center();
+            QWheelEvent event(
+                at, over->mapToGlobal(at), QPoint(), QPoint(0, delta), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+            QSpontaneKeyEvent::setSpontaneous(&event);
+            qApp->notify(over, &event);
+        };
+        QWidget *covers = f.window->coverList()->viewport();
+        const double font = QApplication::font().pointSizeF();
+
+        // Sobre las portadas, las portadas.
+        wheel(covers, 120, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 110);
+        QCOMPARE(QApplication::font().pointSizeF(), font);
+        wheel(covers, -240, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 90);
+        // Un panel táctil manda trozos de paso; al cambiar de sentido se empieza de nuevo.
+        for (int i = 0; i < 7; ++i)
+            wheel(covers, 15, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 90);
+        wheel(covers, 15, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+        wheel(covers, 105, Qt::ControlModifier);
+        wheel(covers, -15, Qt::ControlModifier);
+        wheel(covers, 15, Qt::ControlModifier);
+        wheel(covers, 15, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+        // Sin Control, la rueda es para moverse.
+        wheel(covers, 120, Qt::NoModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+
+        // En lo demás, la letra, y una sola vez aunque el de debajo esté dentro de otros.
+        for (QWidget *over : { static_cast<QWidget *>(f.window->searchBox()), static_cast<QWidget *>(f.window->panel()),
+                 f.window->filters()->tree()->viewport(), static_cast<QWidget *>(f.window->orderBox()) }) {
+            const double before = QApplication::font().pointSizeF();
+            wheel(over, 120, Qt::ControlModifier);
+            QCOMPARE(QApplication::font().pointSizeF(), qRound(before) + 1.0);
+        }
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+        QCOMPARE(f.window->orderBox()->currentIndex(), 0);
+        f.window->setCoverView(false);
+        const double before = QApplication::font().pointSizeF();
+        wheel(f.window->table()->viewport(), -120, Qt::ControlModifier);
+        QCOMPARE(QApplication::font().pointSizeF(), before - 1);
+
+        // Un diálogo no es cosa suya.
+        QDialog dialog(f.window.get());
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        wheel(&dialog, 120, Qt::ControlModifier);
+        QCOMPARE(QApplication::font().pointSizeF(), before - 1);
+        f.action(QStringLiteral("Letra de tamaño normal"))->trigger();
+        QCOMPARE(QApplication::font().pointSizeF(), font);
+    }
+
+    // Al agrandar las portadas se sigue viendo lo que se estaba mirando.
+    void zoomingKeepsThePlace()
+    {
+        Fixture f;
+        for (int i = 0; i < 200; ++i)
+            f.write(QStringLiteral("libros/Nadal, Eva - Viaje %1.txt").arg(i, 3, 10, QLatin1Char('0')), "hola");
+        f.startWithBooks(200);
+        QListView *list = f.window->coverList();
+        const auto visible = [&](int row) {
+            return list->viewport()->rect().contains(list->visualRect(f.window->model()->index(row, 0)));
+        };
+        f.select({ 120 });
+        list->scrollTo(f.window->model()->index(120, 0));
+        QTRY_VERIFY(visible(120));
+        for (const int zoom : { 110, 160, 200, 120, 50, 100 }) {
+            f.window->coverSlider()->setValue(zoom);
+            QVERIFY2(visible(120), qPrintable(QString::number(zoom)));
+        }
+        f.action(QStringLiteral("Letra más grande"))->trigger();
+        QVERIFY(visible(120));
+        f.action(QStringLiteral("Letra de tamaño normal"))->trigger();
+        QVERIFY(visible(120));
+        // Si el elegido no se ve, manda lo que se ve.
+        list->verticalScrollBar()->setValue(0);
+        QTRY_VERIFY(visible(0));
+        f.window->coverSlider()->setValue(200);
+        QVERIFY(visible(0));
+    }
+
     // Los recursos están en una biblioteca estática: si no se enlazan, no hay icono ni foto.
     void iconsAreBuiltIn()
     {
@@ -768,7 +916,7 @@ private slots:
             QStyleOptionViewItem option;
             option.font = f.window->font();
             option.fontMetrics = QFontMetrics(option.font);
-            option.rect = QRect(QPoint(0, 0), CoverDelegate::cellSize(option.fontMetrics));
+            option.rect = QRect(QPoint(0, 0), CoverDelegate().cellSize(option.fontMetrics));
             option.palette = f.window->palette();
             option.state = QStyle::State_Enabled | (selected ? QStyle::State_Selected | QStyle::State_HasFocus : QStyle::State_None);
             QImage canvas(option.rect.size(), QImage::Format_RGB32);

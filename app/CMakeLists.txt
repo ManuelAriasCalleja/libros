@@ -41,6 +41,8 @@ add_library(libros_gui STATIC
     src/Settings.cpp
     src/Settings.hpp
     src/VerticalScrollArea.hpp
+    src/WheelZoom.cpp
+    src/WheelZoom.hpp
 )
 target_include_directories(libros_gui PUBLIC src)
 target_link_libraries(libros_gui PUBLIC Libros::core Libros::formats Libros::covers Qt6::Widgets)

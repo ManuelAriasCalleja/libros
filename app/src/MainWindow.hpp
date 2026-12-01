@@ -26,9 +26,12 @@
 
 class QAction;
 class QMenu;
+class QSlider;
 class QSplitter;
 
 namespace libros {
+
+class CoverDelegate;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -61,6 +64,7 @@ public:
     QListView *coverList() const { return list_; }
     QTableView *table() const { return table_; }
     QComboBox *orderBox() const { return order_; }
+    QSlider *coverSlider() const { return coverSlider_; }
     bool isWelcomeShown() const;
     bool isEmptyResultShown() const;
     qint64 currentWork() const;
@@ -80,6 +84,9 @@ private:
     void retranslate();
     void applyFont();
     void changeFont(int delta);
+    void resetFont();
+    void setCoverZoom(int percent);
+    void zoomWheel(QWidget *under, int steps);
 
     void addFolder();
     void showCollectionMenu(const QPoint &position);
@@ -135,6 +142,8 @@ private:
     QLabel *orderLabel_;
     QToolButton *coversButton_;
     QToolButton *tableButton_;
+    QSlider *coverSlider_;
+    CoverDelegate *delegate_;
     QSplitter *splitter_;
     FilterPanel *filters_;
     QStackedWidget *views_;
@@ -174,6 +183,10 @@ private:
     QAction *tableAction_;
     QAction *biggerAction_;
     QAction *smallerAction_;
+    QAction *normalAction_;
+    QAction *biggerCoversAction_;
+    QAction *smallerCoversAction_;
+    QAction *normalCoversAction_;
     QAction *aboutAction_;
 
     QTimer searchTimer_;

@@ -2,6 +2,8 @@
 
 #include <QStandardPaths>
 
+#include <algorithm>
+
 namespace libros {
 
 Settings::Settings(const QString &file)
@@ -16,6 +18,15 @@ QString Settings::language() const { return settings_.value(QStringLiteral("idio
 void Settings::setLanguage(const QString &code) { settings_.setValue(QStringLiteral("idioma"), code); }
 int Settings::fontSize() const { return settings_.value(QStringLiteral("letra"), 0).toInt(); }
 void Settings::setFontSize(int points) { settings_.setValue(QStringLiteral("letra"), points); }
+int Settings::coverZoom() const
+{
+    return std::clamp(
+        settings_.value(QStringLiteral("tamano_portadas"), 100).toInt(), minimumCoverZoom, maximumCoverZoom);
+}
+void Settings::setCoverZoom(int percent)
+{
+    settings_.setValue(QStringLiteral("tamano_portadas"), std::clamp(percent, minimumCoverZoom, maximumCoverZoom));
+}
 bool Settings::coverView() const { return settings_.value(QStringLiteral("portadas"), true).toBool(); }
 void Settings::setCoverView(bool on) { settings_.setValue(QStringLiteral("portadas"), on); }
 int Settings::sortOrder() const { return settings_.value(QStringLiteral("orden"), 0).toInt(); }
