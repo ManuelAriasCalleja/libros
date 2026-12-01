@@ -60,7 +60,7 @@ QString normalizeIsbn(const QString &text)
     auto it = group.globalMatch(s);
     while (it.hasNext() && pieces.size() < 200) {
         const auto m = it.next();
-        pieces.append({ m.captured(), !pieces.isEmpty() && joint.matchView(QStringView(s).mid(end, m.capturedStart() - end)).hasMatch() });
+        pieces.append({ m.captured(), !pieces.isEmpty() && joint.match(s.mid(end, m.capturedStart() - end)).hasMatch() });
         end = m.capturedEnd();
     }
     for (const int length : { 13, 10 }) {
