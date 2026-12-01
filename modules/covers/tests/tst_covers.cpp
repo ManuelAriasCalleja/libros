@@ -298,6 +298,35 @@ private slots:
     }
 #endif
 
+    // La caché es un apaño: estropeada, sin permiso o sin sitio, las portadas salen igual.
+    void damagedCache()
+    {
+        Fixture f;
+        {
+            CoverLoader loader(f.cache(), f.readers);
+            QVERIFY(isColor(loader.load(f.epub(QStringLiteral("1.epub"), picture(Qt::red), 1)), Qt::red));
+        }
+        const QStringList cached = f.cached();
+        QCOMPARE(cached.size(), 1);
+        for (const QByteArray &garbage : { QByteArray(500, 'z'), QByteArray("\xFF\xD8\xFF\xE0 cortado") }) {
+            QFile file(cached.first());
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(garbage);
+            file.close();
+            CoverLoader loader(f.cache(), f.readers);
+            QVERIFY(isColor(loader.load(f.epub(QStringLiteral("1.epub"), picture(Qt::red), 1)), Qt::red));
+        }
+        // Un fichero donde tendría que ir la carpeta.
+        QVERIFY(QDir(f.cache()).removeRecursively());
+        QFile file(f.cache());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        CoverLoader loader(f.cache(), f.readers);
+        QVERIFY(isColor(loader.load(f.epub(QStringLiteral("1.epub"), picture(Qt::red), 1)), Qt::red));
+        CoverLoader::trim(f.cache(), 0);
+        QVERIFY(QFile::exists(f.cache()));
+    }
+
     void trimRemovesTheOldest()
     {
         Fixture f;

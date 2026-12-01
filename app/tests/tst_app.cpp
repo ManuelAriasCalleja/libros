@@ -581,10 +581,31 @@ private slots:
         emit link->linkActivated(QStringLiteral("lista"));
         QTRY_VERIFY_WITH_TIMEOUT(f.window->findChild<IssuesDialog *>(), 15000);
         auto *dialog = f.window->findChild<IssuesDialog *>();
-        QCOMPARE(dialog->table()->rowCount(), 1);
-        QCOMPARE(dialog->table()->item(0, 0)->text(), QStringLiteral("roto.epub"));
-        QCOMPARE(dialog->table()->item(0, 2)->text(), QStringLiteral("Sur"));
+        QCOMPARE(dialog->model()->rowCount(), 1);
+        QCOMPARE(dialog->model()->index(0, 0).data().toString(), QStringLiteral("roto.epub"));
+        QCOMPARE(dialog->model()->index(0, 2).data().toString(), QStringLiteral("Sur"));
+        // Se puede ver dónde está.
+        dialog->table()->selectRow(0);
+        for (QPushButton *button : dialog->findChildren<QPushButton *>()) {
+            if (button->text() == QStringLiteral("&Mostrar en carpeta"))
+                button->click();
+        }
+        QTRY_COMPARE(f.opener.shown, QStringList { f.path(QStringLiteral("libros/Sur/roto.epub")) });
         dialog->close();
+    }
+
+    // Con decenas de miles de problemas, abrir la lista no para la ventana (NF-7).
+    void manyIssuesOpenAtOnce()
+    {
+        QList<Issue> issues(50000);
+        for (Issue &issue : issues)
+            issue.path = QStringLiteral("Carpeta/libro.epub");
+        QElapsedTimer timer;
+        timer.start();
+        IssuesDialog dialog(issues);
+        dialog.show();
+        QTest::qWait(1);
+        QVERIFY2(timer.elapsed() < 300, qPrintable(QString::number(timer.elapsed())));
     }
 
     void sameFolderTwiceIsExplained()

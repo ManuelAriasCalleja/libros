@@ -942,6 +942,17 @@
         <translation>These files are in your folders, but they could not be read completely. The program does not change or delete them.</translation>
     </message>
     <message>
+        <source>&amp;Mostrar en carpeta</source>
+        <translation>&amp;Show in folder</translation>
+    </message>
+    <message>
+        <source>&amp;Cerrar</source>
+        <translation>&amp;Close</translation>
+    </message>
+</context>
+<context>
+    <name>libros::IssuesModel</name>
+    <message>
         <source>Fichero</source>
         <translation>File</translation>
     </message>
@@ -952,14 +963,6 @@
     <message>
         <source>Carpeta</source>
         <translation>Folder</translation>
-    </message>
-    <message>
-        <source>&amp;Mostrar en carpeta</source>
-        <translation>&amp;Show in folder</translation>
-    </message>
-    <message>
-        <source>&amp;Cerrar</source>
-        <translation>&amp;Close</translation>
     </message>
 </context>
 <context>
