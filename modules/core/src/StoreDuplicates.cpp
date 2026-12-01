@@ -48,6 +48,18 @@ private:
     std::vector<size_t> parent_;
 };
 
+QJsonArray fromGroups(const QList<QList<qint64>> &groups)
+{
+    QJsonArray array;
+    for (const QList<qint64> &group : groups) {
+        QJsonArray ids;
+        for (const qint64 id : group)
+            ids.append(id);
+        array.append(ids);
+    }
+    return array;
+}
+
 std::pair<qint64, qint64> ordered(qint64 a, qint64 b) { return { std::min(a, b), std::max(a, b) }; }
 
 } // namespace
@@ -409,7 +421,8 @@ int Store::groupWorks(const QList<QList<qint64>> &groups)
     const int count = int(history.size());
     if (count > 0)
         addHistory(ChangeType::Group, count, count == 1 ? name : QString(),
-            count == 1 ? history[0][QStringLiteral("o")].toInteger() : 0, { { QStringLiteral("grupos"), history } });
+            count == 1 ? history[0][QStringLiteral("o")].toInteger() : 0, { { QStringLiteral("grupos"), history } },
+            { { QStringLiteral("grupos"), fromGroups(groups) } });
     transaction.commit();
     return count;
 }
@@ -434,8 +447,9 @@ int Store::splitWork(qint64 workId)
             && !isLive(previous.toLongLong());
         qint64 work = reusable ? previous.toLongLong() : 0;
         if (!work) {
-            work = run(QStringLiteral("INSERT INTO obra (titulo, titulo_orden, incorporada) VALUES ('', '', ?)"),
-                { added });
+            // Al rehacer, con el número que tuvo.
+            work = run(QStringLiteral("INSERT INTO obra (id, titulo, titulo_orden, incorporada) VALUES (?, '', '', ?)"),
+                { redoWorks_.isEmpty() ? QVariant() : QVariant(redoWorks_.takeFirst()), added });
             created.append(work);
         } else {
             states.append(snapshot(work, workFields())); // para poder deshacerlo
@@ -461,7 +475,8 @@ int Store::splitWork(qint64 workId)
             { QStringLiteral("s"), states }, { QStringLiteral("d"), pairs } };
     if (group)
         data.insert(QStringLiteral("dg"), group);
-    addHistory(ChangeType::Split, int(works.size()), workTitle(workId), workId, data);
+    addHistory(ChangeType::Split, int(works.size()), workTitle(workId), workId, data,
+        { { QStringLiteral("obras"), QJsonArray { workId } } });
     transaction.commit();
     return int(works.size());
 }
@@ -486,7 +501,7 @@ int Store::rejectGroups(const QList<QList<qint64>> &groups)
     if (count > 0)
         addHistory(ChangeType::Reject, count,
             count == 1 && !groups.isEmpty() && !groups.first().isEmpty() ? workTitle(groups.first().first()) : QString(), 0,
-            { { QStringLiteral("d"), pairs }, { QStringLiteral("dg"), marked } });
+            { { QStringLiteral("d"), pairs }, { QStringLiteral("dg"), marked } }, { { QStringLiteral("grupos"), fromGroups(groups) } });
     transaction.commit();
     return count;
 }

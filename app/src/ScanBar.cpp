@@ -41,7 +41,12 @@ ScanBar::ScanBar(QWidget *parent)
     layout->addWidget(stop_);
 
     connect(stop_, &QPushButton::clicked, this, &ScanBar::stopRequested);
-    connect(undo_, &QLabel::linkActivated, this, &ScanBar::undoRequested);
+    connect(undo_, &QLabel::linkActivated, this, [this](const QString &link) {
+        if (link == QLatin1String("rehacer"))
+            emit redoRequested();
+        else
+            emit undoRequested();
+    });
     connect(duplicatesLabel_, &QLabel::linkActivated, this, &ScanBar::duplicatesRequested);
     connect(issuesLabel_, &QLabel::linkActivated, this, &ScanBar::issuesRequested);
     retranslate();
@@ -58,12 +63,15 @@ void ScanBar::setCount(const QString &text) { count_->setText(text); }
 
 void ScanBar::showMessage(const QString &text) { message_->setText(text); }
 
-void ScanBar::showChange(const QString &text, bool canUndo)
+void ScanBar::showChange(const QString &text, Link link)
 {
     undo_->setVisible(!text.isEmpty());
-    undo_->setText(canUndo ? QStringLiteral("%1 <a href=\"deshacer\">%2</a>")
-                                 .arg(text.toHtmlEscaped(), tr("Deshacer").toHtmlEscaped())
-                           : text.toHtmlEscaped());
+    const QString label = link == Link::Undo ? tr("Deshacer") : link == Link::Redo ? tr("Rehacer") : QString();
+    undo_->setText(label.isEmpty() ? text.toHtmlEscaped()
+                                   : QStringLiteral("%1 <a href=\"%2\">%3</a>")
+                                         .arg(text.toHtmlEscaped(),
+                                             link == Link::Undo ? QStringLiteral("deshacer") : QStringLiteral("rehacer"),
+                                             label.toHtmlEscaped()));
 }
 
 void ScanBar::setDuplicates(int groups)

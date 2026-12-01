@@ -106,6 +106,7 @@ private:
     // Se va a pedir un cambio: al llegar, se irá al libro cambiado si no se ha elegido otra cosa entretanto.
     void willChange() { askedAt_ = selectionStamp_; }
     void undo();
+    void redo();
     void report(const QString &problem);
     void showEditor(const QList<BookView> &books);
     void confirmSelected();
@@ -180,6 +181,7 @@ private:
     QAction *preferencesAction_;
     QAction *quitAction_;
     QAction *undoAction_;
+    QAction *redoAction_;
     QAction *editAction_;
     QAction *confirmAction_;
     QAction *resetAction_;
@@ -217,6 +219,7 @@ private:
     qint64 duplicatesFor_ = 0;
     bool editWanted_ = false;
     std::optional<Change> undoable_;
+    std::optional<Change> redoable_;
     qint64 wantedWork_ = 0; // el que hay que elegir cuando lleguen los resultados
     QPointer<AuthorsDialog> authors_;
     qreal systemFont_ = 0;

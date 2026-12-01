@@ -333,6 +333,9 @@ public:
     std::optional<Change> lastChange();
     // Con `id`, solo si la última sigue siendo esa.
     std::optional<Change> undo(qint64 id = 0);
+    // Rehacer lo deshecho, hasta que se haga otra cosa. Nada, si ya no hay nada que cambiar.
+    std::optional<Change> lastUndone();
+    std::optional<Change> redo(qint64 id = 0);
 
     QList<SavedSearch> savedSearches();
     // Los números de una búsqueda guardada, al día: lo que ya no está puede haber dejado el suyo a otro. Si
@@ -400,7 +403,9 @@ private:
     void refreshAuthorSorts();
     void updateAuthorSort(qint64 workId);
     void reindexAuthorWorks(qint64 authorId);
-    void addHistory(ChangeType type, int count, const QString &name, qint64 work, const QJsonObject &data);
+    // `request`: lo que se pidió, para poder rehacerlo.
+    void addHistory(ChangeType type, int count, const QString &name, qint64 work, const QJsonObject &data, const QJsonObject &request);
+    std::optional<Change> topOf(const QString &table);
     void clearHistory();
     QString workTitle(qint64 workId);
     void fillProbableDuplicates();
@@ -411,6 +416,8 @@ private:
     QString path_;
     QString connectionName_;
     std::unordered_map<std::string, std::unique_ptr<QSqlQuery>> statements_;
+    qint64 redoing_ = 0; // lo que se está rehaciendo
+    QList<qint64> redoWorks_; // los números que tienen que volver a tener los libros que cree
     qint64 probablesVersion_ = -1; // de qué versión del catálogo es la tabla temporal de repetidos
 };
 

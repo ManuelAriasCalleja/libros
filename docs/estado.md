@@ -51,8 +51,8 @@ problemas, preferencias, español e inglés.
 - **Revisar**: datos incompletos, sin portada, sin autor, sin idioma, idénticos, repetidos,
   corregidos y agrupados. «Sin portada» no cuenta los cómics ni lo que está en Calibre.
 - **Búsquedas guardadas** (B-8).
-- **Deshacer** todo lo anterior, hasta cien operaciones, también al volver a abrir el programa.
-  Quitar una colección olvida lo que se podía deshacer.
+- **Deshacer** todo lo anterior, hasta cien operaciones, y **rehacer** lo deshecho hasta que se haga otra
+  cosa; también al volver a abrir el programa. Quitar una colección olvida las dos cosas.
 
 Cómo está hecho:
 

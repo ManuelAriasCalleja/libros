@@ -25,6 +25,8 @@ especificaciones, con estas precisiones:
   poder separarla con las correcciones que tuviera.
 - **`distinto`**: pares de obras que el usuario ha dicho que no son la misma.
 - **`distinto_grupo`** (migración 3): lo mismo, de muchas obras a la vez; dos del mismo grupo son distintas.
+- **`historial`** y **`deshecho`** (migración 4): lo que se puede deshacer y lo que se puede rehacer. De lo
+  deshecho se guarda **lo que se pidió**, no cómo quedó: rehacer es volver a pedirlo, sobre lo que haya entonces.
 - **Una obra sin ediciones** se ha agrupado en otra: no se ve, no se busca y no se corrige
   (`Store::isLive`), pero no se borra mientras alguna edición venga de ella.
 - **`indice_texto`** no está: la búsqueda por contenido se descartó.

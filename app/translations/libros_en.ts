@@ -337,6 +337,10 @@
         <source>%1 (ilustrador)</source>
         <translation>%1 (illustrator)</translation>
     </message>
+    <message>
+        <source>Eso ya no se puede rehacer: desde entonces han cambiado los libros.</source>
+        <translation>That can no longer be redone: the books have changed since then.</translation>
+    </message>
 </context>
 <context>
     <name>libros::AuthorsDialog</name>
@@ -1389,6 +1393,14 @@ Corrections made after that date will no longer be shown. The current catalog is
         <source>Cambiarla</source>
         <translation>Replace it</translation>
     </message>
+    <message>
+        <source>Re&amp;hacer: %1</source>
+        <translation>&amp;Redo: %1</translation>
+    </message>
+    <message>
+        <source>Re&amp;hacer</source>
+        <translation>&amp;Redo</translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>
@@ -1498,6 +1510,10 @@ Corrections made after that date will no longer be shown. The current catalog is
     <message>
         <source>Otro programa está poniendo al día «%1».</source>
         <translation>Another program is updating “%1”.</translation>
+    </message>
+    <message>
+        <source>Rehacer</source>
+        <translation>Redo</translation>
     </message>
 </context>
 </TS>

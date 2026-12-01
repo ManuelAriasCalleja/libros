@@ -583,7 +583,12 @@ bool Store::discardUntouched(qint64 fileId)
         return false;
     run(QStringLiteral("DELETE FROM fichero WHERE id = ?"), { fileId });
     run(QStringLiteral("DELETE FROM edicion WHERE obra = ?"), { work });
-    run(QStringLiteral("DELETE FROM obra WHERE id = ?"), { work });
+    // Si hay algo que deshacer o rehacer, el número no puede pasar a otro libro: se queda la obra, vacía y
+    // sin verse.
+    if (lastChange() || lastUndone())
+        indexWork(work.toLongLong());
+    else
+        run(QStringLiteral("DELETE FROM obra WHERE id = ?"), { work });
     return true;
 }
 

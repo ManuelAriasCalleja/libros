@@ -466,6 +466,10 @@ void MainWindow::buildMenus()
     undoAction_->setAutoRepeat(false); // mantener la tecla no es deshacerlo todo
     undoAction_->setShortcut(QKeySequence::Undo); // mientras se escribe en una casilla, es de la casilla
     undoAction_->setEnabled(false);
+    redoAction_ = editMenu_->addAction(QString(), this, &MainWindow::redo);
+    redoAction_->setAutoRepeat(false);
+    redoAction_->setShortcuts(QKeySequence::Redo); // los del sistema, que son los que entienden las casillas
+    redoAction_->setEnabled(false);
     editMenu_->addSeparator();
     editAction_ = editMenu_->addAction(QString(), this, &MainWindow::editSelected);
     editAction_->setShortcut(QKeySequence(Qt::Key_F2));
@@ -561,7 +565,7 @@ void MainWindow::connectLibrary()
     });
     connect(&library_, &Library::backupsReady, this, &MainWindow::showBackups);
     connect(&library_, &Library::exported, this, [this](int books, const QString &path) {
-        bar_->showChange(tr("Se han exportado %Ln libro(s) a «%1».", nullptr, books).arg(QFileInfo(path).fileName()), false);
+        bar_->showChange(tr("Se han exportado %Ln libro(s) a «%1».", nullptr, books).arg(QFileInfo(path).fileName()), ScanBar::Link::None);
     });
     connect(&library_, &Library::problem, this, &MainWindow::report);
     connect(&library_, &Library::collectionsChanged, this, [this] {
@@ -606,7 +610,7 @@ void MainWindow::connectLibrary()
     });
 
     connect(&library_, &Library::changed, this, &MainWindow::onChanged);
-    connect(&library_, &Library::nothingChanged, this, [this] { bar_->showChange(QString(), false); });
+    connect(&library_, &Library::nothingChanged, this, [this] { bar_->showChange(QString(), ScanBar::Link::None); });
     connect(&library_, &Library::searchPrepared, this, [this](const QJsonObject &saved, const QString &missing) {
         if (missing.isEmpty()) {
             {
@@ -626,8 +630,14 @@ void MainWindow::connectLibrary()
         undoable_ = has ? std::optional(change) : std::nullopt;
         undoAction_->setEnabled(has);
         undoAction_->setText(has ? tr("&Deshacer: %1").arg(withoutMnemonic(describe(change, false))) : tr("&Deshacer"));
-        if (!has)
-            bar_->showChange(QString(), false);
+    });
+    connect(&library_, &Library::undoneReady, this, [this](bool has, const Change &change) {
+        redoable_ = has ? std::optional(change) : std::nullopt;
+        redoAction_->setEnabled(has);
+        redoAction_->setText(has ? tr("Re&hacer: %1").arg(withoutMnemonic(describe(change, false))) : tr("Re&hacer"));
+        // Ni deshacer ni rehacer: lo que dijera la barra ya no es verdad.
+        if (!undoable_ && !redoable_)
+            bar_->showChange(QString(), ScanBar::Link::None);
     });
     connect(&library_, &Library::booksReady, this, [this](const QList<BookView> &books) {
         if (editWanted_ && !books.isEmpty()) {
@@ -661,6 +671,7 @@ void MainWindow::connectLibrary()
     connect(&library_, &Library::savedSearchesReady, this,
         [this](const QList<SavedSearch> &searches) { filters_->setSavedSearches(searches); });
     connect(bar_, &ScanBar::undoRequested, this, &MainWindow::undo);
+    connect(bar_, &ScanBar::redoRequested, this, &MainWindow::redo);
     connect(bar_, &ScanBar::duplicatesRequested, this, [this] { duplicatesAction_->trigger(); });
 
     connect(&library_, &Library::scanStarted, bar_, &ScanBar::start);
@@ -748,6 +759,7 @@ void MainWindow::retranslate()
     quitAction_->setText(tr("&Salir"));
     editMenu_->setTitle(tr("&Editar"));
     undoAction_->setText(undoable_ ? tr("&Deshacer: %1").arg(withoutMnemonic(describe(*undoable_, false))) : tr("&Deshacer"));
+    redoAction_->setText(redoable_ ? tr("Re&hacer: %1").arg(withoutMnemonic(describe(*redoable_, false))) : tr("Re&hacer"));
     editAction_->setText(tr("&Corregir los datos…"));
     confirmAction_->setText(tr("Dar por &buenos los datos"));
     resetAction_->setText(tr("&Volver a los datos del fichero"));
@@ -1130,6 +1142,14 @@ void MainWindow::undo()
     library_.undo(undoable_->id);
 }
 
+void MainWindow::redo()
+{
+    if (!redoable_)
+        return;
+    willChange();
+    library_.redo(redoable_->id);
+}
+
 // De uno en uno, aunque lleguen varios mientras se lee el primero.
 void MainWindow::report(const QString &problem)
 {
@@ -1154,7 +1174,7 @@ void MainWindow::showDuplicates(const QList<DuplicateGroup> &groups)
     auto *dialog = new DuplicatesDialog(library_, groups, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &DuplicatesDialog::groupRequested, this, [this](const QList<QList<qint64>> &ids) {
-        bar_->showChange(tr("Agrupando los libros…"), false);
+        bar_->showChange(tr("Agrupando los libros…"), ScanBar::Link::None);
         willChange();
         library_.group(ids);
     });
@@ -1205,7 +1225,7 @@ void MainWindow::showWork(qint64 workId)
 
 void MainWindow::onChanged(const Change &change, bool undone)
 {
-    bar_->showChange(describe(change, undone), !undone);
+    bar_->showChange(describe(change, undone), undone ? ScanBar::Link::Redo : ScanBar::Link::Undo);
     // Al agrupar, el libro que se estaba viendo puede ser ahora parte de otro.
     if (change.work && selectionStamp_ == askedAt_)
         wantedWork_ = change.work;

@@ -251,6 +251,31 @@ private slots:
         QVERIFY(changed.isEmpty());
     }
 
+    // Lo que ya no se puede rehacer se dice, y deja de ofrecerse.
+    void redoThatIsNoLongerPossible()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - El faro.txt"), "uno");
+        f.addAndScan(QStringLiteral("a"));
+        const qint64 id = f.search({}).first();
+        const SignalRecorder changed(f.library.get(), &Library::changed);
+        const SignalRecorder problem(f.library.get(), &Library::problem);
+        const SignalRecorder undone(f.library.get(), &Library::undoneReady);
+        BookEdit edit;
+        edit.title = QStringLiteral("Uno");
+        f.library->edit({ id }, edit);
+        f.library->undo();
+        QTRY_COMPARE(changed.size(), 2);
+        QTRY_VERIFY(!undone.isEmpty() && std::get<0>(undone.last()));
+        // Como si al rehacerlo hiciera falta un número que ya tiene otro libro.
+        Store::open(f.path(QStringLiteral("datos/c.sqlite")))
+            ->scalar(QStringLiteral("UPDATE deshecho SET datos = json_set(datos, '$.n_obras', json_array(%1))").arg(id));
+        f.library->redo();
+        QVERIFY(problem.wait());
+        QTRY_VERIFY(!std::get<0>(undone.last()));
+        QCOMPARE(changed.size(), 2);
+    }
+
     // Deshacer lo que se ve: si mientras tanto la última es otra, nada.
     void undoingAnOldChangeDoesNothing()
     {

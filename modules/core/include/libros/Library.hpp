@@ -62,6 +62,7 @@ public:
     void mergeAuthors(qint64 into, const QList<qint64> &others, const QString &newName = {});
     void renameAuthor(qint64 id, const QString &name);
     void undo(qint64 changeId = 0);
+    void redo(qint64 undoneId = 0);
     void loadHistory();
     void loadDuplicates();
     void loadAuthors();
@@ -108,6 +109,8 @@ signals:
     void nothingChanged();
     // Lo que se puede deshacer ahora; nada, si `has` es falso.
     void historyReady(bool has, const libros::Change &change);
+    // Y lo que se puede rehacer.
+    void undoneReady(bool has, const libros::Change &change);
     void duplicatesReady(const QList<libros::DuplicateGroup> &groups);
     void authorsReady(const QList<libros::AuthorInfo> &authors, const QList<QList<qint64>> &similar);
     void savedSearchesReady(const QList<libros::SavedSearch> &searches);

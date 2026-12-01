@@ -267,6 +267,18 @@ const QList<Migration> &builtInMigrations()
                 ) STRICT, WITHOUT ROWID)"),
                 QStringLiteral("CREATE INDEX distinto_grupo_grupo ON distinto_grupo (grupo)"),
             } },
+
+        { 4, QStringLiteral("rehacer lo deshecho"),
+            {
+                // Lo último deshecho es lo primero que se rehace. `datos` dice qué se pidió, y no cómo quedó:
+                // se vuelve a hacer sobre lo que haya.
+                QStringLiteral(R"(CREATE TABLE deshecho (
+                    id    INTEGER PRIMARY KEY,
+                    fecha TEXT NOT NULL,
+                    tipo  TEXT NOT NULL,
+                    datos TEXT NOT NULL CHECK (json_valid(datos))
+                ) STRICT)"),
+            } },
     };
     return migrations;
 }

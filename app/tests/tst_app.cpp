@@ -1645,6 +1645,127 @@ private slots:
         }
     }
 
+    // Deshacer y rehacer, por el menú y por el enlace de la barra.
+    void redo()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        QAction *redo = nullptr;
+        for (QAction *a : f.window->findChildren<QAction *>()) {
+            if (QString(a->text()).remove(QLatin1Char('&')).startsWith(QStringLiteral("Rehacer")))
+                redo = a;
+        }
+        QVERIFY(redo);
+        QVERIFY(!redo->isEnabled() && !redo->autoRepeat());
+        const qint64 id = f.window->model()->workId(0);
+        BookEdit e;
+        e.publisher = QStringLiteral("Una & otra");
+        f.library->edit({ id }, e);
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        QVERIFY(!redo->isEnabled());
+        f.undo();
+        QTRY_VERIFY(redo->isEnabled());
+        QCOMPARE(bookOf(f, id).publisher, QString());
+        QVERIFY(redo->text().contains(QStringLiteral("Albatros")));
+        // Deshecho lo único que había, la barra sigue diciéndolo, con el enlace para rehacerlo.
+        QLabel *link = f.window->scanBar()->undoLabel();
+        QTRY_VERIFY(link->text().startsWith(QStringLiteral("Deshecho")) && link->text().contains(QStringLiteral("href=\"rehacer\"")));
+        // Varias pulsaciones antes de que llegue la respuesta son una.
+        for (int i = 0; i < 3; ++i)
+            redo->trigger();
+        QTRY_COMPARE(bookOf(f, id).publisher, *e.publisher);
+        QTRY_VERIFY(!f.undoText().isEmpty() && !redo->isEnabled());
+        QTRY_VERIFY(link->text().contains(QStringLiteral("href=\"deshacer\"")));
+        // Con el enlace.
+        emit link->linkActivated(QStringLiteral("deshacer"));
+        QTRY_VERIFY(redo->isEnabled());
+        QCOMPARE(bookOf(f, id).publisher, QString());
+        emit link->linkActivated(QStringLiteral("rehacer"));
+        QTRY_COMPARE(bookOf(f, id).publisher, *e.publisher);
+        // Hecha otra cosa, ya no se puede.
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        f.undo();
+        QTRY_VERIFY(redo->isEnabled());
+        e.publisher = QStringLiteral("Otra");
+        f.library->edit({ id }, e);
+        QTRY_VERIFY(!redo->isEnabled());
+        QCOMPARE(redo->text().remove(QLatin1Char('&')), QStringLiteral("Rehacer"));
+    }
+
+    // Con varias cosas por rehacer, pulsar muchas veces de golpe rehace una: la que se veía.
+    void redoIsOneAtATime()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const qint64 id = f.window->model()->workId(0);
+        for (int i = 1; i <= 3; ++i) {
+            BookEdit e;
+            e.publisher = QStringLiteral("Editorial %1").arg(i);
+            f.library->edit({ id }, e);
+        }
+        QTRY_COMPARE(bookOf(f, id).publisher, QStringLiteral("Editorial 3"));
+        for (int i = 2; i >= 0; --i) {
+            QTRY_VERIFY(!f.undoText().isEmpty());
+            QTest::qWait(150);
+            f.undo();
+            QTRY_COMPARE(bookOf(f, id).publisher, i ? QStringLiteral("Editorial %1").arg(i) : QString());
+        }
+        QLabel *link = f.window->scanBar()->undoLabel();
+        QTRY_VERIFY(f.undoText().isEmpty() && link->text().contains(QStringLiteral("rehacer")));
+        QTest::qWait(150);
+        for (int i = 0; i < 4; ++i)
+            emit link->linkActivated(QStringLiteral("rehacer"));
+        QTRY_COMPARE(bookOf(f, id).publisher, QStringLiteral("Editorial 1"));
+        QTest::qWait(300);
+        QCOMPARE(bookOf(f, id).publisher, QStringLiteral("Editorial 1"));
+    }
+
+    // Una búsqueda guardada, deshecha y rehecha, va y viene del panel.
+    void redoOfASavedSearch()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.window->askText = [](const QString &, const QString &) { return QStringLiteral("Faros"); };
+        f.window->searchBox()->setText(QStringLiteral("faro"));
+        f.action(QStringLiteral("Guardar esta búsqueda…"))->trigger();
+        QTRY_COMPARE(f.window->filters()->savedSearches().size(), 1);
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        f.undo();
+        QTRY_VERIFY(f.window->filters()->savedSearches().isEmpty());
+        QLabel *link = f.window->scanBar()->undoLabel();
+        QTRY_VERIFY(link->text().contains(QStringLiteral("rehacer")));
+        QTRY_VERIFY(f.undoText().isEmpty());
+        emit link->linkActivated(QStringLiteral("rehacer"));
+        QTRY_COMPARE(f.window->filters()->savedSearches().size(), 1);
+    }
+
+    // Al quitar la última colección no queda ni lo de deshacer ni lo de rehacer.
+    void removingForgetsTheBar()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("otros/Gil, Ana - Privado.txt"), "x");
+        f.startWithBooks(3);
+        f.folder = f.path(QStringLiteral("otros"));
+        f.action(QStringLiteral("Añadir carpeta…"))->trigger();
+        QTRY_COMPARE(f.window->model()->rowCount(), 4);
+        QTRY_VERIFY(!f.library->isScanning());
+        BookEdit e;
+        e.publisher = QStringLiteral("x");
+        f.library->edit({ f.window->model()->workId(0) }, e);
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        f.undo();
+        QTRY_VERIFY(f.window->scanBar()->undoLabel()->text().contains(QStringLiteral("rehacer")));
+        QTreeWidget *tree = f.window->filters()->tree();
+        tree->setCurrentItem(tree->topLevelItem(1));
+        f.action(QStringLiteral("Quitar la colección…"))->trigger();
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        QTRY_VERIFY(f.window->scanBar()->undoLabel()->text().isEmpty());
+    }
+
     // Agrupar muchos de golpe es casi siempre un despiste.
     void groupingManyIsAsked()
     {

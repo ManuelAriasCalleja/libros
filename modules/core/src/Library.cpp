@@ -244,6 +244,8 @@ void Library::emitHistory(Store &store)
 {
     const std::optional<Change> last = store.lastChange();
     emit historyReady(last.has_value(), last.value_or(Change()));
+    const std::optional<Change> undone = store.lastUndone();
+    emit undoneReady(undone.has_value(), undone.value_or(Change()));
 }
 
 // Las correcciones van en el hilo de lo que puede tardar: agrupar miles de libros son segundos.
@@ -323,6 +325,32 @@ void Library::undo(qint64 changeId)
             emit changed(*change, true);
             if (change->type == ChangeType::SaveSearch || change->type == ChangeType::DeleteSearch)
                 emit savedSearchesReady(store.savedSearches());
+        }
+        emitHistory(store);
+    });
+}
+
+void Library::redo(qint64 undoneId)
+{
+    postWrite(slow_, [this, undoneId](Store &store) {
+        // Pulsado dos veces antes de que se hiciera la primera: la segunda no es nada.
+        const std::optional<Change> top = store.lastUndone();
+        if (!top || (undoneId && top->id != undoneId)) {
+            emitHistory(store);
+            return;
+        }
+        try {
+            if (const std::optional<Change> change = store.redo(undoneId)) {
+                emit changed(*change, false);
+                if (change->type == ChangeType::SaveSearch || change->type == ChangeType::DeleteSearch)
+                    emit savedSearchesReady(store.savedSearches());
+            } else {
+                emit nothingChanged();
+            }
+        } catch (const Error &e) {
+            if (e.kind() != Error::Kind::Busy)
+                emitHistory(store); // ya no se puede rehacer nada
+            throw;
         }
         emitHistory(store);
     });
