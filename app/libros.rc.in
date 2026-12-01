@@ -1,0 +1,29 @@
+// El icono y los datos del ejecutable de Windows. Solo ASCII: cada compilador de recursos supone
+// una codificacion distinta.
+#include <winver.h>
+
+1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/icons/libros.ico"
+
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "Libros"
+            VALUE "ProductName", "Libros"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "libros"
+            VALUE "OriginalFilename", "libros.exe"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Manuel Arias Calleja. GPL-3.0-only."
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

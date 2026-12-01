@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QTranslator>
@@ -59,6 +60,12 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName(QStringLiteral("libros"));
     QApplication::setApplicationDisplayName(QStringLiteral("Libros"));
     QApplication::setApplicationVersion(QStringLiteral(LIBROS_VERSION));
+    // Con este nombre encuentra el escritorio de Linux el lanzador, y con él el icono.
+    QApplication::setDesktopFileName(QStringLiteral("libros"));
+    QIcon icon;
+    for (const int size : { 16, 24, 32, 48, 64, 128, 256 })
+        icon.addFile(QStringLiteral(":/icons/libros-%1.png").arg(size));
+    QApplication::setWindowIcon(icon);
 
     QCommandLineParser parser;
     parser.addHelpOption();

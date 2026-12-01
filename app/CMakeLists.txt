@@ -49,7 +49,20 @@ if(Qt6DBus_FOUND AND UNIX AND NOT APPLE)
     target_compile_definitions(libros_gui PRIVATE LIBROS_HAVE_DBUS)
 endif()
 
+# En la biblioteca y no en el ejecutable, para que también los tengan las pruebas.
+set(LIBROS_ICON_SIZES 16 24 32 48 64 128 256)
+set(icons)
+foreach(size IN LISTS LIBROS_ICON_SIZES)
+    list(APPEND icons icons/libros-${size}.png)
+endforeach()
+qt_add_resources(libros_gui icons PREFIX / FILES ${icons})
+
 qt_add_executable(libros src/main.cpp)
+if(WIN32)
+    # El icono y los datos del .exe que enseña el explorador.
+    configure_file(libros.rc.in ${CMAKE_CURRENT_BINARY_DIR}/libros.rc @ONLY)
+    target_sources(libros PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/libros.rc)
+endif()
 target_link_libraries(libros PRIVATE libros_gui)
 target_compile_definitions(libros PRIVATE LIBROS_VERSION="${PROJECT_VERSION}")
 # Sin consola detrás de la ventana en Windows.
@@ -73,6 +86,14 @@ qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libro
     RESOURCE_PREFIX /i18n)
 
 install(TARGETS libros RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(UNIX AND NOT APPLE)
+    install(FILES ${PROJECT_SOURCE_DIR}/packaging/linux/libros.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    foreach(size IN LISTS LIBROS_ICON_SIZES)
+        install(FILES icons/libros-${size}.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME libros.png)
+    endforeach()
+    install(FILES icons/libros.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+endif()
 
 if(LIBROS_BUILD_TESTS)
     add_subdirectory(tests)

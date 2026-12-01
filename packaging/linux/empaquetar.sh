@@ -20,7 +20,12 @@ translations=$("$qmake" -query QT_INSTALL_TRANSLATIONS)
 rm -rf "$root"
 mkdir -p "$root/bin" "$root/lib" "$root/plugins" "$root/translations" "$root/share"
 cp "$build/app/libros" "$build/cli/libros-cli" "$root/bin/"
-cp "$here/../LICENCIAS.txt" "$root/"
+cp "$here/../LICENCIAS.txt" "$here/../LGPL-3.txt" "$root/"
+cp "$here/../../LICENSE" "$root/GPL-3.txt"
+
+# Para ponerlo en el menú del escritorio.
+cp "$here/poner-en-el-menu.sh" "$here/libros.desktop" "$root/share/"
+for icon in "$here"/../../app/icons/libros-*.png "$here/../../app/icons/libros.svg"; do cp "$icon" "$root/share/"; done
 
 # Los complementos que se usan; los que no estén en esta versión de Qt, no hacen falta.
 for plugin in platforms/libqxcb.so platforms/libqoffscreen.so platforms/libqwayland-generic.so \
@@ -70,5 +75,6 @@ find "$root/plugins" -name '*.so' -exec patchelf --set-rpath '$ORIGIN/../../lib'
 strip --strip-unneeded "$root"/bin/* "$root"/lib/* 2>/dev/null || true
 printf '[Paths]\nPrefix = ..\nPlugins = plugins\nTranslations = translations\n' > "$root/bin/qt.conf"
 ln -s bin/libros "$root/libros"
+ln -s share/poner-en-el-menu.sh "$root/poner-en-el-menu.sh"
 tar -C "$out" -czf "$out/$name.tar.gz" "$name"
 echo "$out/$name.tar.gz"

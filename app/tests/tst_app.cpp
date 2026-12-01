@@ -676,6 +676,15 @@ private slots:
         QVERIFY(entry(QStringLiteral("Todos los libros"))->isChecked());
     }
 
+    // Los recursos están en una biblioteca estática: si no se enlazan, no hay icono.
+    void iconsAreBuiltIn()
+    {
+        for (const int size : { 16, 24, 32, 48, 64, 128, 256 }) {
+            const QPixmap icon(QStringLiteral(":/icons/libros-%1.png").arg(size));
+            QCOMPARE(icon.size(), QSize(size, size));
+        }
+    }
+
     void preferencesDialog()
     {
         PreferencesDialog untouched(QString(), 0);

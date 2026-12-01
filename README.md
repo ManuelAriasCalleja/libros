@@ -22,7 +22,8 @@ cmake --preset release && cmake --build build-release && ctest --preset release
 
 La compilación remota (`gh workflow run compilar.yml`) deja como artefactos un instalador de Windows
 y un paquete de Linux (Debian 12, Ubuntu 24.04, Fedora o posteriores), que se descomprime donde se
-quiera: el programa es `libros`.
+quiera: el programa es `libros`. Con `poner-en-el-menu.sh` sale en el menú del escritorio, y con
+`poner-en-el-menu.sh --quitar` deja de salir.
 
 ## Usar
 
@@ -53,3 +54,9 @@ libros-cli copias                                   # y «copias hacer», «copi
 El catálogo se guarda en `~/.local/share/libros/catalogo.sqlite` (en Windows,
 `%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro. Las copias de seguridad, que se hacen solas,
 están a su lado, en `copias`: son ficheros gzip.
+
+## Licencia
+
+Software libre, con la licencia [GNU GPL versión 3](LICENSE) (solo esa versión). Copyright © 2026
+Manuel Arias Calleja. Las bibliotecas que llevan los paquetes, en
+[`packaging/LICENCIAS.txt`](packaging/LICENCIAS.txt).

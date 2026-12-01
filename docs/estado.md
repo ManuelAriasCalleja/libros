@@ -97,10 +97,14 @@ Hecho:
   (`packaging/linux`, un `.tar.gz` hecho en Debian 12). Los hace y los prueba la compilación remota
   en sistemas sin Qt, y los deja como artefactos. El de Linux no lleva `libEGL`, `libGL`,
   `fontconfig` ni lo demás que es de cualquier escritorio; `libOpenGL` sí, que no todos la traen.
+- **Icono** (`app/icons/libros.svg`; los PNG y el `.ico` los saca `packaging/iconos.sh` y van en el
+  repositorio) y **lanzador** de Linux. En el paquete, `poner-en-el-menu.sh` lo pone en el menú del
+  usuario con la ruta de la carpeta, y con `--quitar` lo quita.
+- **Licencia**: GPL versión 3, solo esa. Los paquetes llevan su texto y el de la LGPL, por Qt.
 
 Falta:
 
-- El icono y el `.desktop`. El paquete de Linux es un `.tar.gz` y no un AppImage.
+- El paquete de Linux es un `.tar.gz` y no un AppImage.
 - En el paquete de Linux, la ventana solo se ha probado sin pantalla.
 - Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
   las correcciones no se tocan.
@@ -127,7 +131,7 @@ aclara, se sigue suponiendo «Título - Autor».
 
 ## Por decidir
 
-Estado de lectura, valoración y notas; escribir metadatos en el epub; licencia.
+Estado de lectura, valoración y notas; escribir metadatos en el epub.
 
 ## Límites conocidos
 

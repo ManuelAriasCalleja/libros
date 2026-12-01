@@ -25,6 +25,13 @@ if ($found -notmatch 'El faro') { throw 'La búsqueda no encuentra el libro' }
 & $cli --catalogo $catalog copias hacer | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'La copia de seguridad no funciona' }
 
+foreach ($license in 'GPL-3.txt', 'LGPL-3.txt', 'LICENCIAS.txt') {
+    if (-not (Test-Path (Join-Path $app $license))) { throw "Falta $license" }
+}
+# El icono y los datos del programa.
+$info = (Get-Item (Join-Path $app 'libros.exe')).VersionInfo
+if ($info.ProductName -ne 'Libros' -or $info.LegalCopyright -notmatch 'GPL-3.0') { throw "Los datos de libros.exe no están: $($info | Out-String)" }
+
 # La ventana: que siga abierta al cabo de un rato, y que no la haya cerrado un error.
 $gui = Start-Process -PassThru (Join-Path $app 'libros.exe') -ArgumentList '--catalogo', "`"$catalog`"", '--cache', "`"$root\cache`"", '--ajustes', "`"$root\ajustes.ini`""
 Start-Sleep -Seconds 10

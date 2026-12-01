@@ -1,9 +1,13 @@
+Libros es software libre, de Manuel Arias Calleja (C) 2026, con la licencia GNU GPL versión 3 (solo
+esa versión). El texto está en «GPL-3.txt». Se distribuye sin ninguna garantía. Se puede usar, copiar,
+modificar y distribuir, siempre con la misma licencia y con el código fuente.
+
 Libros incluye estas bibliotecas, sin modificar. El paquete de Linux incluye además otras, cada una
 con su licencia en la carpeta «licencias».
 
 Qt 6 (Core, Gui, Widgets, Sql y sus complementos), de The Qt Company Ltd. y otros, con la licencia
 LGPL versión 3. Se usa como biblioteca dinámica: se puede sustituir por otra versión compatible. El
-texto de la licencia está en https://www.gnu.org/licenses/lgpl-3.0.html y el código fuente en
+texto de la licencia está en «LGPL-3.txt» y el código fuente en
 https://download.qt.io/official_releases/qt/
 
 SQLite, de dominio público. https://www.sqlite.org/copyright.html

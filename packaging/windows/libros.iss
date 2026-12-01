@@ -8,6 +8,9 @@
 AppId={{7E0C5D52-5B0C-4B2C-9B5B-6C1F7C1B0A35}
 AppName=Libros
 AppVersion={#Version}
+AppPublisher=Manuel Arias Calleja
+AppCopyright=Copyright (C) 2026 Manuel Arias Calleja
+SetupIconFile=..\..\app\icons\libros.ico
 VersionInfoVersion={#Version}
 DefaultDirName={autopf}\Libros
 DefaultGroupName=Libros
