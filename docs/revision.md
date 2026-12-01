@@ -81,11 +81,11 @@ distingue si el tope está.
 | 14 | Toda orden mal escrita se rechaza antes de abrir nada; códigos de salida; `/dev/full`; interrupción |
 | 15 | 100 000 libros inventados: búsqueda, 20 ms; escanear, 5 300 ficheros por segundo; reescaneo, 1,4 s; repetidos, 0,4 s; 133 MB con la ventana abierta |
 | 16 | Compila con MinGW y pasan las 13 pruebas con Wine, también las de la ventana; se saltan 15 casos, casi todos de permisos, que Wine no imita. Un catálogo pasa de Linux a Windows y vuelve |
-| 17 | Paquete e instalador de Linux probados en Debian 12 y Fedora 43. El de Windows no se ha podido hacer aquí |
+| 17 | Paquete e instalador de Linux probados en Debian 12 y Fedora 43. El de Windows, hecho y probado en la compilación remota |
 | 18 | Requisito por requisito: todo lo de las fases 1, 2, 3 y 5 está. B-5, B-6 y NF-2, descartados con la fase 4 |
 | 19 | Los 341 textos, traducidos y con las mismas marcas que el original. «catalog» en todo el inglés |
 | 20 | Cruzado con una copia de un catálogo de verdad: solo coinciden frases corrientes y los autores de las especificaciones. Un nombre de ejemplo empezaba como el de un autor de verdad: se ha cambiado |
-| 21 | Las pruebas pasan en debug, asan, release, Debian 12 (Qt 6.4) y MinGW con Wine |
+| 21 | Las pruebas pasan en debug, asan, release, Debian 12 (Qt 6.4) y MinGW con Wine; y en la compilación remota, también con MSVC y MinGW en Windows de verdad. Esta descubrió dos defectos más de la ventana: al volver a las portadas, o al estirarla, se perdía el sitio, y «Acerca de» partía las frases |
 
 ### Lo decidido
 
@@ -100,9 +100,8 @@ distingue si el tope está.
 
 ### Lo que queda sin comprobar
 
-- El instalador de Windows y la compilación con MSVC: solo se pueden hacer en la compilación remota, que no se
-  ha lanzado. El código para Windows nuevo (enlaces a carpetas, identidad de las carpetas, el Explorador) se ha
-  probado con Wine, no con Windows.
+- En Windows, lo que necesita manos: el Explorador al mostrar un libro, las carpetas de red, OneDrive y una
+  instalación encima de otra.
 - Con 20 000 etiquetas, cada letra que se escribe en el filtro de etiquetas tarda 130 ms (NF-7 pide 100).
 - Corregir o agrupar 100 000 libros de una vez tarda unos 20 s; si se cierra el programa, acaba de guardarlo
   antes de terminar.
