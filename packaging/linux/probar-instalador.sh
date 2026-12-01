@@ -92,6 +92,7 @@ installer=$work/medio.run
 refuses "no se ha descargado entero"
 installer=$good
 [ -e "$dest/sigue" ] || die "una descarga a medias ha tocado lo instalado"
+rm "$dest/sigue"
 no_leftovers
 # Con «sudo», se instalaría para otro.
 SUDO_USER=eva refuses "sin «sudo»"
