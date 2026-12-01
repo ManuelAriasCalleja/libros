@@ -101,6 +101,7 @@ Hecho:
   repositorio) y **lanzador** de Linux. En el paquete, `poner-en-el-menu.sh` lo pone en el menú del
   usuario con la ruta de la carpeta, y con `--quitar` lo quita.
 - **Licencia**: GPL versión 3, solo esa. Los paquetes llevan su texto y el de la LGPL, por Qt.
+- **«Acerca de»** como el de md-editor. La foto crece con la letra.
 
 Falta:
 

@@ -15,6 +15,7 @@
 #include <QFileDialog>
 #include <QStandardPaths>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -25,6 +26,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSplitter>
@@ -44,7 +46,9 @@ MainWindow::MainWindow(
     , settings_(settings)
     , opener_(opener)
 {
-    systemFont_ = QApplication::font().pointSizeF();
+    // Una sola vez: al recuperar una copia se crea otra ventana, y la letra ya es la elegida.
+    static const double systemFont = QApplication::font().pointSizeF();
+    systemFont_ = systemFont;
     askFolder = [this] {
         return QFileDialog::getExistingDirectory(this, tr("¿En qué carpeta están los libros?"));
     };
@@ -769,9 +773,36 @@ void MainWindow::showIssues(const QList<Issue> &issues)
 
 void MainWindow::showAbout()
 {
-    showError(tr("Libros %1\n\nBusca en todas tus colecciones de libros a la vez. No mueve, cambia ni borra ningún "
-                 "libro.")
-                  .arg(QCoreApplication::applicationVersion()));
+    const QString version = tr("Versión %1").arg(QCoreApplication::applicationVersion());
+    const QString author = tr("Desarrollado por Manuel Arias Calleja");
+    const QString summary = tr("Catálogo de libros electrónicos en Qt6 + C++20.");
+
+    auto *box = new QMessageBox(this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowTitle(tr("Acerca de"));
+    // La foto crece con la letra, sin quitarle el sitio al texto, y en las pantallas densas no se estira.
+    const double scale = systemFont_ > 0 ? QApplication::font().pointSizeF() / systemFont_ : 1.0;
+    const double density = devicePixelRatioF();
+    const double photoWidth = std::min(160 * scale, screen()->availableGeometry().width() / 4.0);
+    QPixmap photo = QPixmap(QStringLiteral(":/icons/manuel-arias-calleja.jpg"))
+                        .scaledToWidth(qRound(photoWidth * density), Qt::SmoothTransformation);
+    photo.setDevicePixelRatio(density);
+    box->setIconPixmap(photo);
+    box->setTextFormat(Qt::RichText);
+    box->setText(QStringLiteral("<h3>Libros</h3><p>%1</p><p>%2</p><p>%3</p>").arg(version, author, summary));
+    box->addButton(tr("Aceptar"), QMessageBox::AcceptRole);
+    // QMessageBox decide el ancho del texto a la medida de la letra normal: con una grande partiría
+    // las frases. Lo que respeta es el mínimo de su rejilla.
+    if (auto *grid = qobject_cast<QGridLayout *>(box->layout())) {
+        const QFontMetrics metrics(box->font());
+        int text = 0;
+        for (const QString &line : { version, author, summary })
+            text = std::max(text, metrics.horizontalAdvance(line));
+        const int width = qRound(photo.deviceIndependentSize().width()) + text + metrics.height() * 4;
+        grid->addItem(new QSpacerItem(width, 0, QSizePolicy::Minimum, QSizePolicy::Fixed), grid->rowCount(), 0, 1,
+            grid->columnCount());
+    }
+    box->open();
 }
 
 // --- Corregir -------------------------------------------------------------------------------

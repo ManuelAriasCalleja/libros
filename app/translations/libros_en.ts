@@ -1090,12 +1090,20 @@ The books are not deleted: they stay in their folder. Only what the program knew
         <translation>Remove</translation>
     </message>
     <message>
-        <source>Libros %1
-
-Busca en todas tus colecciones de libros a la vez. No mueve, cambia ni borra ningún libro.</source>
-        <translation>Libros %1
-
-Searches all your book collections at once. It never moves, changes or deletes any book.</translation>
+        <source>Versión %1</source>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <source>Desarrollado por Manuel Arias Calleja</source>
+        <translation>Developed by Manuel Arias Calleja</translation>
+    </message>
+    <message>
+        <source>Catálogo de libros electrónicos en Qt6 + C++20.</source>
+        <translation>E-book catalog in Qt6 + C++20.</translation>
+    </message>
+    <message>
+        <source>Acerca de</source>
+        <translation>About</translation>
     </message>
     <message>
         <source>1 libro</source>

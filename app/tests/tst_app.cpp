@@ -24,6 +24,7 @@
 #include <QLocale>
 #include <QMenuBar>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QScrollArea>
 #include <QSignalSpy>
@@ -676,13 +677,62 @@ private slots:
         QVERIFY(entry(QStringLiteral("Todos los libros"))->isChecked());
     }
 
-    // Los recursos están en una biblioteca estática: si no se enlazan, no hay icono.
+    // Al recuperar una copia se crea otra ventana: la letra del sistema no es la que dejó la anterior.
+    void theSystemFontIsRemembered()
+    {
+        Fixture f;
+        f.start();
+        f.settings->setFontSize(0);
+        f.start();
+        const double system = QApplication::font().pointSizeF();
+        f.settings->setFontSize(qRound(system) + 7);
+        f.start();
+        QCOMPARE(QApplication::font().pointSizeF(), qRound(system) + 7.0);
+        f.settings->setFontSize(0);
+        f.start();
+        QCOMPARE(QApplication::font().pointSizeF(), system);
+    }
+
+    // Los recursos están en una biblioteca estática: si no se enlazan, no hay icono ni foto.
     void iconsAreBuiltIn()
     {
         for (const int size : { 16, 24, 32, 48, 64, 128, 256 }) {
             const QPixmap icon(QStringLiteral(":/icons/libros-%1.png").arg(size));
             QCOMPARE(icon.size(), QSize(size, size));
         }
+        QVERIFY(!QPixmap(QStringLiteral(":/icons/manuel-arias-calleja.jpg")).isNull());
+    }
+
+    void about()
+    {
+        QCoreApplication::setApplicationVersion(QStringLiteral("9.8.7"));
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        // Con la letra grande crecen la foto y la ventana, y las frases no se parten.
+        int width = 0;
+        int photo = 0;
+        for (const int font : { 9, 14 }) {
+            f.settings->setFontSize(font);
+            f.start();
+            QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+            f.action(QStringLiteral("Acerca de Libros"))->trigger();
+            auto *box = f.dialog<QMessageBox>();
+            QVERIFY(box);
+            QVERIFY(box->text().contains(QStringLiteral("9.8.7")));
+            QVERIFY(box->text().contains(QStringLiteral("Manuel Arias Calleja")));
+            const auto *label = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_label"));
+            QVERIFY(label);
+            const QString line = QStringLiteral("Catálogo de libros electrónicos en Qt6 + C++20.");
+            QVERIFY(box->text().contains(line));
+            QTRY_VERIFY(label->width() >= label->fontMetrics().horizontalAdvance(line));
+            QVERIFY(box->width() > width);
+            QVERIFY(box->iconPixmap().width() > photo);
+            width = box->width();
+            photo = box->iconPixmap().width();
+            box->close();
+        }
+        f.settings->setFontSize(0);
     }
 
     void preferencesDialog()

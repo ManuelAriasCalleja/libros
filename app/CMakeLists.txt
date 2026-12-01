@@ -51,7 +51,7 @@ endif()
 
 # En la biblioteca y no en el ejecutable, para que también los tengan las pruebas.
 set(LIBROS_ICON_SIZES 16 24 32 48 64 128 256)
-set(icons)
+set(icons icons/manuel-arias-calleja.jpg)
 foreach(size IN LISTS LIBROS_ICON_SIZES)
     list(APPEND icons icons/libros-${size}.png)
 endforeach()
