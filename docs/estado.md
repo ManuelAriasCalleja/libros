@@ -99,7 +99,11 @@ Hecho:
   `fontconfig` ni lo demás que es de cualquier escritorio; `libOpenGL` sí, que no todos la traen.
 - **Icono** (`app/icons/libros.svg`; los PNG y el `.ico` los saca `packaging/iconos.sh` y van en el
   repositorio) y **lanzador** de Linux. En el paquete, `poner-en-el-menu.sh` lo pone en el menú del
-  usuario con la ruta de la carpeta, y con `--quitar` lo quita.
+  usuario con la ruta de la carpeta; con `--escritorio`, también en el escritorio.
+- **Instalador de Linux** (`cabecera.run` más el `.tar.gz`; dentro, `instalar.sh`): para el usuario,
+  en `~/.local/opt/libros`, **nunca en `~/.local/share/libros`, que es la del catálogo**. Se prepara al
+  lado y se cambia de golpe. No sustituye ni borra una carpeta que no lleve su marca, ni un icono que
+  no sea suyo. `probar-instalador.sh` lo vigila, y corre como un usuario sin privilegios.
 - **Licencia**: GPL versión 3, solo esa. Los paquetes llevan su texto y el de la LGPL, por Qt.
 - **«Acerca de»** como el de md-editor. La foto crece con la letra.
 - **Dos zooms**: la letra de todo el programa y el tamaño de las portadas de la lista (50-200 %), que
@@ -110,7 +114,8 @@ Hecho:
 Falta:
 
 - El paquete de Linux es un `.tar.gz` y no un AppImage.
-- En el paquete de Linux, la ventana solo se ha probado sin pantalla.
+- En el paquete de Linux, la ventana solo se ha probado sin pantalla; y el icono del escritorio, sin
+  ningún escritorio.
 - Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
   las correcciones no se tocan.
 

@@ -21,9 +21,25 @@ cmake --preset release && cmake --build build-release && ctest --preset release
 ## Instalar sin compilar
 
 La compilación remota (`gh workflow run compilar.yml`) deja como artefactos un instalador de Windows
-y un paquete de Linux (Debian 12, Ubuntu 24.04, Fedora o posteriores), que se descomprime donde se
-quiera: el programa es `libros`. Con `poner-en-el-menu.sh` sale en el menú del escritorio, y con
-`poner-en-el-menu.sh --quitar` deja de salir.
+y, para Linux (Debian 12, Ubuntu 24.04, Fedora o posteriores), un instalador y un paquete.
+
+El instalador de Linux pone el programa en `~/.local/opt/libros`, sin permisos de administrador, y su
+icono en el escritorio y en el menú. El catálogo está en otra carpeta y no se toca.
+
+```bash
+sh Libros-0.1.0-instalar.run            # instala, o actualiza
+sh Libros-0.1.0-instalar.run --quitar   # desinstala; vale también ~/.local/opt/libros/desinstalar.sh
+```
+
+El paquete se descomprime donde se quiera: el programa es `libros`. Con `poner-en-el-menu.sh` sale en
+el menú, con `--escritorio` también en el escritorio, y con `--quitar` deja de salir.
+
+Para hacerlos sin la compilación remota, con Docker:
+
+```bash
+mkdir -p salida && docker run --rm -v "$PWD":/src:ro -v "$PWD/salida":/out debian:12 \
+    bash /src/packaging/linux/en-contenedor.sh 0.1.0
+```
 
 ## Usar
 

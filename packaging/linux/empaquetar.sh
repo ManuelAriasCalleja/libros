@@ -1,6 +1,7 @@
 #!/bin/bash
 # Paquete autocontenido para Linux (NF-15): una carpeta con el programa y todo lo que necesita, en
-# un .tar.gz. Se descomprime donde se quiera y se ejecuta «libros».
+# un .tar.gz. Se descomprime donde se quiera y se ejecuta «libros». Y, con lo mismo, un instalador en
+# un solo fichero.
 #
 #   empaquetar.sh <carpeta de compilación> <carpeta de salida> <versión>
 #
@@ -23,9 +24,9 @@ cp "$build/app/libros" "$build/cli/libros-cli" "$root/bin/"
 cp "$here/../LICENCIAS.txt" "$here/../LGPL-3.txt" "$root/"
 cp "$here/../../LICENSE" "$root/GPL-3.txt"
 
-# Para ponerlo en el menú del escritorio.
-cp "$here/poner-en-el-menu.sh" "$here/libros.desktop" "$root/share/"
-for icon in "$here"/../../app/icons/libros-*.png "$here/../../app/icons/libros.svg"; do cp "$icon" "$root/share/"; done
+# Para instalarlo y ponerlo en el menú y en el escritorio.
+cp "$here/instalar.sh" "$here/desinstalar.sh" "$here/poner-en-el-menu.sh" "$here/libros.desktop" \
+    "$here/../../app/icons/libros-256.png" "$root/share/"
 
 # Los complementos que se usan; los que no estén en esta versión de Qt, no hacen falta.
 for plugin in platforms/libqxcb.so platforms/libqoffscreen.so platforms/libqwayland-generic.so \
@@ -76,5 +77,14 @@ strip --strip-unneeded "$root"/bin/* "$root"/lib/* 2>/dev/null || true
 printf '[Paths]\nPrefix = ..\nPlugins = plugins\nTranslations = translations\n' > "$root/bin/qt.conf"
 ln -s bin/libros "$root/libros"
 ln -s share/poner-en-el-menu.sh "$root/poner-en-el-menu.sh"
+ln -s share/instalar.sh "$root/instalar.sh"
 tar -C "$out" -czf "$out/$name.tar.gz" "$name"
 echo "$out/$name.tar.gz"
+
+# El instalador: una cabecera que se ejecuta y, detrás, ese mismo paquete.
+installer=$out/Libros-$version-instalar.run
+sed -e "s/@VERSION@/$version/g" -e "s/@MAQUINA@/$(uname -m)/g" -e "s/@NOMBRE@/$name/g" \
+    -e "s/@LINEA@/$(($(wc -l < "$here/cabecera.run") + 1))/" "$here/cabecera.run" > "$installer"
+cat "$out/$name.tar.gz" >> "$installer"
+chmod +x "$installer"
+echo "$installer"

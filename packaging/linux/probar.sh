@@ -25,7 +25,7 @@ export XDG_DATA_HOME="$work/mi menú"
 "$app/poner-en-el-menu.sh"
 launcher=$XDG_DATA_HOME/applications/libros.desktop
 grep -qxF "Exec=\"$app/bin/libros\"" "$launcher" || { echo "El lanzador no apunta al programa"; cat "$launcher"; exit 1; }
-[ -s "$XDG_DATA_HOME/icons/hicolor/48x48/apps/libros.png" ] || { echo "Falta el icono"; exit 1; }
+[ -s "$(sed -n 's/^Icon=//p' "$launcher")" ] || { echo "Falta el icono"; exit 1; }
 "$app/poner-en-el-menu.sh" --quitar
 if find "$XDG_DATA_HOME" -name 'libros*' | grep .; then echo "Quitar deja cosas"; exit 1; fi
 for license in GPL-3.txt LGPL-3.txt LICENCIAS.txt; do [ -s "$app/$license" ] || { echo "Falta $license"; exit 1; }; done

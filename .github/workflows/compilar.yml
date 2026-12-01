@@ -134,8 +134,8 @@ jobs:
           path: salida/*.exe
           if-no-files-found: error
 
-  # El paquete de Linux: se hace en Debian 12 y se prueba en sistemas sin Qt, con lo que trae
-  # cualquier escritorio.
+  # El paquete y el instalador de Linux: se hacen en Debian 12 y se prueban en sistemas sin Qt, con
+  # lo que trae cualquier escritorio.
   paquete-linux:
     runs-on: ubuntu-24.04
     steps:
@@ -150,17 +150,25 @@ jobs:
       - name: Probar en Debian 12
         run: |
           docker run --rm -v "$PWD":/src:ro debian:12 bash -c '
+            set -e
             apt-get update -qq && apt-get install -y -qq --no-install-recommends libegl1 libgl1 libfontconfig1 libx11-xcb1 libwayland-client0 fonts-dejavu-core > /dev/null
-            bash /src/packaging/linux/probar.sh /src/salida/*.tar.gz'
+            bash /src/packaging/linux/probar.sh /src/salida/*.tar.gz
+            # Como un usuario cualquiera: es como se instala, y a root todo le está permitido.
+            setpriv --reuid=65534 --regid=65534 --clear-groups bash /src/packaging/linux/probar-instalador.sh /src/salida/*.run'
 
       - name: Probar en Fedora
         run: |
           docker run --rm -v "$PWD":/src:ro fedora:43 bash -c '
-            dnf install -y -q libglvnd-egl libglvnd-glx fontconfig libX11-xcb libwayland-client dejavu-sans-fonts > /dev/null
-            bash /src/packaging/linux/probar.sh /src/salida/*.tar.gz'
+            set -e
+            dnf install -y -q libglvnd-egl libglvnd-glx fontconfig libX11-xcb libwayland-client dejavu-sans-fonts util-linux > /dev/null
+            bash /src/packaging/linux/probar.sh /src/salida/*.tar.gz
+            # Como un usuario cualquiera: es como se instala, y a root todo le está permitido.
+            setpriv --reuid=65534 --regid=65534 --clear-groups bash /src/packaging/linux/probar-instalador.sh /src/salida/*.run'
 
       - uses: actions/upload-artifact@v4
         with:
           name: paquete-linux
-          path: salida/*.tar.gz
+          path: |
+            salida/*.tar.gz
+            salida/*.run
           if-no-files-found: error
