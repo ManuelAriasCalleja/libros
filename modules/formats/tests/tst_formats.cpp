@@ -1,5 +1,6 @@
 // Los lectores de mobi, fb2, PDF y cómics, con ficheros hechos al vuelo, buenos y estropeados.
 
+#include "../../core/tests/TimeLimit.hpp"
 #include "EpubBuilder.hpp"
 #include "OemText.hpp"
 #include "OpfParser.hpp"
@@ -11,12 +12,8 @@
 
 #include <QBuffer>
 #include <QElapsedTimer>
-#include <QRegularExpression>
 #include <QTest>
-#include <QXmlStreamReader>
 #include <QtEndian>
-
-#include <algorithm>
 
 #include <zlib.h>
 
@@ -24,26 +21,6 @@ using namespace libros;
 using namespace libros::test;
 
 namespace {
-
-// Cuánto más despacio va este ordenador que uno corriente: con MSVC en depuración, veinte veces. Los límites
-// de tiempo son para ver que algo no se dispara, no para medir el ordenador.
-qint64 allowed(qint64 ms)
-{
-    static const double factor = [] {
-        QElapsedTimer timer;
-        timer.start();
-        const QString text = QStringLiteral("<a>") + QStringLiteral("<b>Título largo &amp; más</b>").repeated(40000) + QStringLiteral("</a>");
-        QXmlStreamReader xml(text);
-        QString all;
-        while (!xml.atEnd()) {
-            xml.readNext();
-            all += xml.text();
-        }
-        all.remove(QRegularExpression(QStringLiteral("[aeiou]")));
-        return std::clamp(double(timer.elapsed()) / 40, 1.0, 25.0);
-    }();
-    return qint64(double(ms) * factor);
-}
 
 void be16(QByteArray &out, quint32 v)
 {

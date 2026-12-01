@@ -1,5 +1,6 @@
 // La ventana, sin pantalla: lo que ve y hace quien la usa.
 
+#include "../../modules/core/tests/TimeLimit.hpp"
 #include "AuthorsDialog.hpp"
 #include "BackupsDialog.hpp"
 #include "CoverDelegate.hpp"
@@ -605,7 +606,7 @@ private slots:
         IssuesDialog dialog(issues);
         dialog.show();
         QTest::qWait(1);
-        QVERIFY2(timer.elapsed() < 300, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QString::number(timer.elapsed())));
     }
 
     void sameFolderTwiceIsExplained()

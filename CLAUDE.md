@@ -68,6 +68,8 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 13. En las pruebas, las señales que llegan de otro hilo se esperan con `SignalRecorder`, no con
     `QSignalSpy`: este no cuenta las que llegan antes de `wait`, y la prueba falla a veces. Y se
     espera al estado definitivo, no al primero que se parezca.
+    Los límites de tiempo, con `allowed(ms)` (`TimeLimit.hpp`), o comparando dos tamaños si lo que se mira es
+    que no sea cuadrático: la compilación remota va hasta veinte veces más despacio.
 
 14. **Toda operación del usuario sobre los datos se apunta en el historial**, con cómo deshacerla y con lo que
     se pidió, para rehacerla (`Store::redo`), y se añade a `tst_edit::everythingCanBeUndone`. Si no cambia

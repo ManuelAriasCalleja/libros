@@ -1,5 +1,6 @@
 // El servicio en hilos que usa la ventana, y los filtros de la búsqueda.
 
+#include "../../core/tests/TimeLimit.hpp"
 #include "EpubBuilder.hpp"
 #include "SignalRecorder.hpp"
 #include "libros/Library.hpp"
@@ -561,7 +562,7 @@ private slots:
         QElapsedTimer timer;
         timer.start();
         f.library.reset();
-        QVERIFY2(timer.elapsed() < 3000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(3000), qPrintable(QString::number(timer.elapsed())));
         auto store = Store::open(f.path(QStringLiteral("datos/c.sqlite")));
         QVERIFY(store->integrityProblems().isEmpty());
     }
@@ -581,7 +582,7 @@ private slots:
         f.library->scanAll();
         f.library->loadBook(1);
         f.library->prepareOpen(1, OpenMode::Read);
-        QVERIFY2(timer.elapsed() < 50, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(50), qPrintable(QString::number(timer.elapsed())));
     }
 };
 

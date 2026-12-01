@@ -1,5 +1,6 @@
 // Las copias de seguridad: que se hacen, que sirven y que no se pierde nada por el camino.
 
+#include "TimeLimit.hpp"
 #include "libros/Backups.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Migrations.hpp"
@@ -26,6 +27,7 @@
 #endif
 
 using namespace libros;
+using namespace libros::test;
 
 namespace {
 
@@ -459,7 +461,7 @@ private slots:
         QElapsedTimer timer;
         timer.start();
         QVERIFY(fails([&] { Store::open(path); }));
-        QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(1000), qPrintable(QString::number(timer.elapsed())));
         QCOMPARE(contents(path), before);
         QCOMPARE(QFileInfo(path).dir().entryList(QDir::Files | QDir::Hidden), files);
         QVERIFY(fails([&] { Backups(path).restore(backup); }));
@@ -565,7 +567,7 @@ private slots:
         QElapsedTimer timer;
         timer.start();
         f.reopen();
-        QVERIFY(timer.elapsed() < 5000);
+        QVERIFY(timer.elapsed() < allowed(5000));
     }
 
     // Recién abandonado tampoco: no se espera dos minutos a nadie.
@@ -579,7 +581,7 @@ private slots:
         QElapsedTimer timer;
         timer.start();
         f.reopen();
-        QVERIFY2(timer.elapsed() < 10000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(10000), qPrintable(QString::number(timer.elapsed())));
     }
 
 #ifdef Q_OS_UNIX

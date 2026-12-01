@@ -1,5 +1,6 @@
 // El almacén: abrir, migrar, colecciones, libros, correcciones y búsqueda.
 
+#include "TimeLimit.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Search.hpp"
 #include "libros/Store.hpp"
@@ -17,6 +18,7 @@
 #include <vector>
 
 using namespace libros;
+using namespace libros::test;
 
 namespace {
 
@@ -379,7 +381,7 @@ private slots:
                 QElapsedTimer timer;
                 timer.start();
                 search(*f.store, q);
-                QVERIFY2(timer.elapsed() < 300, qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
+                QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
             }
         }
     }

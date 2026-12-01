@@ -1,5 +1,6 @@
 // Correcciones, agrupación, autores y deshacer.
 
+#include "TimeLimit.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Resolve.hpp"
 #include "libros/Search.hpp"
@@ -17,6 +18,7 @@
 #include <vector>
 
 using namespace libros;
+using namespace libros::test;
 
 namespace {
 
@@ -898,7 +900,7 @@ private slots:
         QCOMPARE(f.store->rejectGroups({ ids }), 1);
         QCOMPARE(f.store->duplicateGroups().size(), 0);
         QCOMPARE(f.store->rejectGroups({ ids }), 0); // ya estaba dicho
-        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(2000), qPrintable(QString::number(timer.elapsed())));
         f.store->undo();
         QCOMPARE(f.dump(), before);
         QCOMPARE(f.store->duplicateGroups().size(), 1);
@@ -906,7 +908,7 @@ private slots:
         timer.start();
         QCOMPARE(f.store->splitWork(ids.first()), 1500);
         QCOMPARE(f.store->duplicateGroups().size(), 0);
-        QVERIFY2(timer.elapsed() < 8000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(8000), qPrintable(QString::number(timer.elapsed())));
     }
 
     // Al quitar una colección, los libros que estaban agrupados con los suyos vuelven a ser los que eran.

@@ -1,5 +1,6 @@
 // El escáner sobre carpetas de verdad, con epubs hechos al vuelo.
 
+#include "../../core/tests/TimeLimit.hpp"
 #include "EpubBuilder.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Scanner.hpp"
@@ -1169,7 +1170,7 @@ private slots:
         timer.start();
         QCOMPARE(f.scan().added, 2000);
         QCOMPARE(f.scan(b.id).added, 2000);
-        QVERIFY2(timer.elapsed() < 20000, qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(20000), qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
     }
 
     void fullHashOnlyWhenNeeded()
