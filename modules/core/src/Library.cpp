@@ -5,6 +5,7 @@
 #include "libros/Memory.hpp"
 
 #include <QCoreApplication>
+#include <QScopeGuard>
 
 #include <mutex>
 #include <system_error>
@@ -13,6 +14,7 @@ namespace libros {
 
 namespace {
 constexpr int releaseDelay = 2000; // milisegundos
+constexpr int writeAttempts = 4;    // de diez segundos cada uno, si otro está escribiendo
 } // namespace
 
 // Vive en uno de los hilos y abre ahí su conexión, la primera vez que hace falta.
@@ -49,8 +51,9 @@ Library::Library(const QString &catalogPath, std::shared_ptr<const ReaderRegistr
     quick_ = new Worker(catalogPath, opening);
     slow_ = new Worker(catalogPath, opening);
     scanner_ = new Worker(catalogPath, opening);
-    Worker *const workers[] { quick_, slow_, scanner_ };
-    for (int i = 0; i < 3; ++i) {
+    opener_ = new Worker(catalogPath, opening);
+    Worker *const workers[] { quick_, slow_, scanner_, opener_ };
+    for (int i = 0; i < 4; ++i) {
         workers[i]->moveToThread(&threads_[i]);
         // Se destruye en su hilo, que es donde hay que cerrar su conexión.
         connect(&threads_[i], &QThread::finished, workers[i], &QObject::deleteLater);
@@ -82,9 +85,13 @@ Library::~Library()
     *cancel_ = true;
     // De uno en uno: SQLite recoge el diario al cerrar la última conexión, y si dos se cierran a la
     // vez, ninguna es la última.
-    for (QThread &t : threads_) {
-        t.quit();
-        t.wait();
+    Worker *const workers[] { quick_, slow_, scanner_, opener_ };
+    for (int i = 0; i < 4; ++i) {
+        // Detrás de lo que tenga pendiente: las lecturas ya no valen y se saltan, pero lo que el usuario
+        // ha corregido se guarda antes de cerrar.
+        QThread *thread = &threads_[i];
+        QMetaObject::invokeMethod(workers[i], [thread] { thread->quit(); }, Qt::QueuedConnection);
+        thread->wait();
     }
 }
 
@@ -102,6 +109,32 @@ void Library::post(Worker *worker, Task task)
             } catch (const std::exception &) {
                 emit problem(QCoreApplication::translate("Library", "No se ha podido completar la operación."));
             }
+            releaseMemorySoon();
+        },
+        Qt::QueuedConnection);
+}
+
+// Como `post`, pero de lo que se guarda: se hace aunque se esté cerrando, y si otro programa está
+// escribiendo se vuelve a intentar, que lo que ha escrito el usuario no se pierde por eso.
+void Library::postWrite(Worker *worker, Task task)
+{
+    ++waitingWrites_;
+    QMetaObject::invokeMethod(
+        worker,
+        [this, worker, task = std::move(task)] {
+            for (int attempt = 1;; ++attempt) {
+                try {
+                    task(worker->store());
+                } catch (const Error &e) {
+                    if (e.kind() == Error::Kind::Busy && attempt < writeAttempts)
+                        continue;
+                    emit problem(e.message());
+                } catch (const std::exception &) {
+                    emit problem(QCoreApplication::translate("Library", "No se ha podido completar la operación."));
+                }
+                break;
+            }
+            --waitingWrites_;
             releaseMemorySoon();
         },
         Qt::QueuedConnection);
@@ -169,7 +202,17 @@ void Library::loadIssues()
 
 void Library::prepareOpen(qint64 fileId, OpenMode mode)
 {
-    post(slow_, [this, fileId, mode](Store &store) {
+    // Si ya se ha pedido y no ha contestado, pulsar otra vez no es abrirlo dos veces.
+    const std::pair<qint64, int> request { fileId, int(mode) };
+    if (opening_.contains(request))
+        return;
+    opening_.insert(request);
+    // En su propio hilo: una carpeta de red que no contesta no debe parar lo demás.
+    post(opener_, [this, fileId, mode, request](Store &store) {
+        const auto done = qScopeGuard([&] {
+            QMetaObject::invokeMethod(
+                this, [this, request] { opening_.remove(request); }, Qt::QueuedConnection);
+        });
         const std::optional<FileLocation> location = store.fileLocation(fileId);
         if (!location)
             throw Error(QCoreApplication::translate("Library", "Este libro ya no está en el catálogo."));
@@ -206,7 +249,7 @@ void Library::emitHistory(Store &store)
 // Las correcciones van en el hilo de lo que puede tardar: agrupar miles de libros son segundos.
 void Library::change(std::function<int(Store &)> operation)
 {
-    post(slow_, [this, operation = std::move(operation)](Store &store) {
+    postWrite(slow_, [this, operation = std::move(operation)](Store &store) {
         if (operation(store) > 0) {
             if (const std::optional<Change> last = store.lastChange())
                 emit changed(*last, false);
@@ -217,10 +260,14 @@ void Library::change(std::function<int(Store &)> operation)
 
 void Library::loadBooks(const QList<qint64> &workIds)
 {
-    post(quick_, [this, workIds](Store &store) {
+    // En el hilo de las correcciones, detrás de las que estén pendientes: si no, se abrirían con los
+    // datos de antes, y guardarlos sería pisarlas.
+    post(slow_, [this, workIds](Store &store) {
         QList<BookView> books;
         for (const qint64 id : workIds) {
-            if (const auto book = store.book(id))
+            if (closing_)
+                return;
+            if (const auto book = store.book(id, BookDetail::Edit))
                 books.append(*book);
         }
         emit booksReady(books);
@@ -257,27 +304,24 @@ void Library::reject(const QList<QList<qint64>> &groups)
     change([groups](Store &store) { return store.rejectGroups(groups); });
 }
 
-void Library::mergeAuthors(qint64 into, const QList<qint64> &others)
+void Library::mergeAuthors(qint64 into, const QList<qint64> &others, const QString &newName)
 {
-    change([into, others](Store &store) {
-        store.mergeAuthors(into, others);
-        return 1;
-    });
+    change([into, others, newName](Store &store) { return store.mergeAuthors(into, others, newName) ? 1 : 0; });
 }
 
 void Library::renameAuthor(qint64 id, const QString &name)
 {
-    change([id, name](Store &store) {
-        store.renameAuthor(id, name);
-        return 1;
-    });
+    change([id, name](Store &store) { return store.renameAuthor(id, name) ? 1 : 0; });
 }
 
-void Library::undo()
+void Library::undo(qint64 changeId)
 {
-    post(slow_, [this](Store &store) {
-        if (const std::optional<Change> change = store.undo())
+    postWrite(slow_, [this, changeId](Store &store) {
+        if (const std::optional<Change> change = store.undo(changeId)) {
             emit changed(*change, true);
+            if (change->type == ChangeType::SaveSearch || change->type == ChangeType::DeleteSearch)
+                emit savedSearchesReady(store.savedSearches());
+        }
         emitHistory(store);
     });
 }
@@ -307,23 +351,25 @@ void Library::loadSavedSearches()
 
 void Library::saveSearch(const QString &name, const QString &data)
 {
-    post(slow_, [this, name, data](Store &store) {
-        store.saveSearch(name, data);
+    change([this, name, data](Store &store) {
+        const bool changed = store.saveSearch(name, data);
         emit savedSearchesReady(store.savedSearches());
+        return changed ? 1 : 0;
     });
 }
 
 void Library::deleteSearch(qint64 id)
 {
-    post(slow_, [this, id](Store &store) {
-        store.deleteSearch(id);
+    change([this, id](Store &store) {
+        const bool changed = store.deleteSearch(id);
         emit savedSearchesReady(store.savedSearches());
+        return changed ? 1 : 0;
     });
 }
 
 void Library::addFolder(const QString &path)
 {
-    post(slow_, [this, path](Store &store) {
+    postWrite(slow_, [this, path](Store &store) {
         const Collection added = store.addCollection({}, path);
         emit collectionsChanged();
         QMetaObject::invokeMethod(this, [this, id = added.id] { scan(id); }, Qt::QueuedConnection);
@@ -332,10 +378,14 @@ void Library::addFolder(const QString &path)
 
 void Library::moveCollection(qint64 id, const QString &path)
 {
-    post(slow_, [this, id, path](Store &store) {
+    // Como al quitarla: no se le puede cambiar la carpeta a un escaneo en marcha.
+    const bool interrupted = isScanning();
+    cancelScan();
+    postWrite(scanner_, [this, id, path, interrupted](Store &store) {
         store.setCollectionRoot(id, path);
         emit collectionsChanged();
-        QMetaObject::invokeMethod(this, [this, id] { scan(id); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            this, [this, id, interrupted] { interrupted ? scanAll() : scan(id); }, Qt::QueuedConnection);
     });
 }
 
@@ -345,7 +395,7 @@ void Library::removeCollection(qint64 id)
     // se están guardando sus libros. Lo que quedara por escanear se vuelve a pedir.
     const bool interrupted = isScanning();
     cancelScan();
-    post(scanner_, [this, id, interrupted](Store &store) {
+    postWrite(scanner_, [this, id, interrupted](Store &store) {
         store.removeCollection(id);
         emit collectionsChanged();
         emitHistory(store); // quitar una colección olvida lo que se podía deshacer
@@ -365,6 +415,10 @@ void Library::scanAll()
 
 void Library::scan(qint64 collectionId)
 {
+    // Si ya está pedido y no ha empezado, es el mismo.
+    if (queuedScans_.contains(collectionId))
+        return;
+    queuedScans_.insert(collectionId);
     ++scansPending_;
     scanInBackground(collectionId);
 }
@@ -373,6 +427,7 @@ void Library::cancelScan()
 {
     *cancel_ = true;
     cancel_ = std::make_shared<std::atomic<bool>>(false);
+    queuedScans_.clear(); // los que esperaban se van a saltar: se pueden volver a pedir
 }
 
 void Library::scanInBackground(qint64 collectionId)
@@ -380,13 +435,18 @@ void Library::scanInBackground(qint64 collectionId)
     QMetaObject::invokeMethod(
         scanner_,
         [this, collectionId, cancel = cancel_] {
+            if (!*cancel)
+                QMetaObject::invokeMethod(
+                    this, [this, collectionId] { queuedScans_.remove(collectionId); }, Qt::QueuedConnection);
             if (!closing_ && !*cancel) {
                 try {
                     Store &store = scanner_->store();
                     // Puede haberse quitado mientras esperaba su turno.
                     if (const std::optional<Collection> collection = store.collection(collectionId)) {
                         emit scanStarted(collection->name);
-                        Scanner scanner(store, *readers_);
+                        Scanner::Options options;
+                        options.othersWaiting = [this] { return waitingWrites_ > 0; };
+                        Scanner scanner(store, *readers_, options);
                         const ScanSummary summary
                             = scanner.scan(collectionId, cancel.get(), [&](const ScanProgress &progress) {
                                   emit scanProgress(collection->name, progress);

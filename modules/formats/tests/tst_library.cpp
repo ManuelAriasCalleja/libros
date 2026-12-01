@@ -140,6 +140,179 @@ private slots:
 #endif
     }
 
+    // Lo que el usuario ha corregido se guarda aunque se cierre el programa en ese momento, con el hilo
+    // ocupado en otra cosa.
+    void whatWasAskedIsSavedWhenClosing()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - El faro.txt"), "uno");
+        f.write(QStringLiteral("a/Nadal, Eva - La goleta.txt"), "dos");
+        f.addAndScan(QStringLiteral("a"));
+        const QList<qint64> ids = f.search({});
+        QCOMPARE(ids.size(), 2);
+        for (int i = 0; i < 300; ++i)
+            f.library->loadDuplicates();
+        BookEdit edit;
+        edit.title = QStringLiteral("Corregido");
+        f.library->edit({ ids[0] }, edit);
+        for (int i = 0; i < 300; ++i)
+            f.library->loadFacets();
+        f.library->group({ ids });
+        f.library.reset();
+        const auto store = Store::open(f.path(QStringLiteral("datos/c.sqlite")));
+        QCOMPARE(store->scalar(QStringLiteral("SELECT count(*) FROM obra WHERE visible = 1")).toInt(), 1);
+        QCOMPARE(store->scalar(QStringLiteral("SELECT titulo FROM obra WHERE visible = 1")).toString(), QStringLiteral("Corregido"));
+    }
+
+    // Con un escaneo en marcha, quitar la colección y cerrar.
+    void removingAndClosing()
+    {
+        Fixture f;
+        for (int i = 0; i < 60; ++i)
+            f.write(QStringLiteral("a/%1.lento").arg(i), QByteArray::number(i) + "x");
+        const SignalRecorder started(f.library.get(), &Library::scanStarted);
+        f.library->addFolder(f.path(QStringLiteral("a")));
+        QVERIFY(started.wait());
+        f.library->removeCollection(1);
+        f.library.reset();
+        QVERIFY(Store::open(f.path(QStringLiteral("datos/c.sqlite")))->collections().isEmpty());
+    }
+
+    // Abrir para corregir va detrás de lo que esté pendiente de guardar.
+    void booksAreLoadedAfterWhatWasSaved()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - El faro.txt"), "uno");
+        f.addAndScan(QStringLiteral("a"));
+        const qint64 id = f.search({}).first();
+        for (int i = 0; i < 300; ++i)
+            f.library->loadDuplicates();
+        BookEdit edit;
+        edit.tags = QStringList { QStringLiteral("Mar") };
+        f.library->edit({ id }, edit);
+        const SignalRecorder ready(f.library.get(), &Library::booksReady);
+        f.library->loadBooks({ id });
+        QVERIFY(ready.wait());
+        const QList<BookView> books = std::get<0>(ready.first());
+        QCOMPARE(books.size(), 1);
+        QCOMPARE(books.first().tags, QStringList { QStringLiteral("Mar") });
+        QVERIFY(books.first().corrected.contains(QStringLiteral("etiquetas")));
+    }
+
+    // Con otro programa escribiendo más rato de lo normal, la corrección no se pierde.
+    void aCorrectionWaitsForItsTurn()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - El faro.txt"), "uno");
+        f.addAndScan(QStringLiteral("a"));
+        const qint64 id = f.search({}).first();
+        std::atomic<bool> held { false };
+        std::thread other([&] {
+            const auto store = Store::open(f.path(QStringLiteral("datos/c.sqlite")));
+            Store::Transaction transaction(*store);
+            held = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(11500));
+        });
+        while (!held)
+            QTest::qWait(5);
+        const SignalRecorder changed(f.library.get(), &Library::changed);
+        const SignalRecorder problem(f.library.get(), &Library::problem);
+        BookEdit edit;
+        edit.title = QStringLiteral("Corregido");
+        f.library->edit({ id }, edit);
+        const bool done = changed.wait(30000);
+        other.join();
+        QVERIFY(done && problem.isEmpty());
+    }
+
+    // Lo que no cambia nada no se anuncia, y menos como si fuera otra cosa.
+    void nothingChangedIsNotAnnounced()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - El faro.txt"), "uno");
+        f.addAndScan(QStringLiteral("a"));
+        const qint64 id = f.search({}).first();
+        BookEdit edit;
+        edit.title = QStringLiteral("Corregido");
+        {
+            const SignalRecorder changed(f.library.get(), &Library::changed);
+            f.library->edit({ id }, edit);
+            QVERIFY(changed.wait());
+        }
+        const auto store = Store::open(f.path(QStringLiteral("datos/c.sqlite")));
+        const qint64 author = store->authors().first().id;
+        const SignalRecorder changed(f.library.get(), &Library::changed);
+        const SignalRecorder history(f.library.get(), &Library::historyReady);
+        f.library->renameAuthor(author, QStringLiteral("Nadal, Eva"));
+        QVERIFY(history.wait());
+        f.library->edit({ id }, edit);
+        QTest::qWait(200);
+        QVERIFY(changed.isEmpty());
+    }
+
+    // Deshacer lo que se ve: si mientras tanto la última es otra, nada.
+    void undoingAnOldChangeDoesNothing()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - El faro.txt"), "uno");
+        f.addAndScan(QStringLiteral("a"));
+        const qint64 id = f.search({}).first();
+        const SignalRecorder changed(f.library.get(), &Library::changed);
+        BookEdit edit;
+        edit.title = QStringLiteral("Uno");
+        f.library->edit({ id }, edit);
+        edit.title = QStringLiteral("Dos");
+        f.library->edit({ id }, edit);
+        QTRY_COMPARE(changed.size(), 2);
+        const qint64 first = std::get<0>(changed.first()).id;
+        f.library->undo(first);
+        f.library->undo(first);
+        QTest::qWait(200);
+        QCOMPARE(changed.size(), 2);
+        const auto store = Store::open(f.path(QStringLiteral("datos/c.sqlite")));
+        QCOMPARE(store->book(id)->title, QStringLiteral("Dos"));
+    }
+
+    // Pedir muchas veces lo mismo no lo encola muchas veces.
+    void repeatedRequestsAreOne()
+    {
+        Fixture f;
+        for (int i = 0; i < 20; ++i)
+            f.write(QStringLiteral("a/%1.lento").arg(i), QByteArray::number(i) + "x");
+        f.addAndScan(QStringLiteral("a"));
+        const SignalRecorder started(f.library.get(), &Library::scanStarted);
+        const SignalRecorder idle(f.library.get(), &Library::scanIdle);
+        for (int i = 0; i < 40; ++i)
+            f.library->scan(1);
+        QVERIFY(idle.wait());
+        QVERIFY2(started.size() <= 2, qPrintable(QString::number(started.size())));
+        const SignalRecorder ready(f.library.get(), &Library::fileReady);
+        for (int i = 0; i < 10; ++i)
+            f.library->prepareOpen(1, OpenMode::Read);
+        QVERIFY(ready.wait());
+        QTest::qWait(200);
+        QCOMPARE(ready.size(), 1);
+        // Pero otra vez, después, sí.
+        f.library->prepareOpen(1, OpenMode::Read);
+        QTRY_COMPARE(ready.size(), 2);
+    }
+
+    // Cambiar de sitio la carpeta con un escaneo en marcha.
+    void movingTheFolderWhileScanning()
+    {
+        Fixture f;
+        for (int i = 0; i < 60; ++i)
+            f.write(QStringLiteral("a/%1.lento").arg(i), QByteArray::number(i) + "x");
+        const SignalRecorder started(f.library.get(), &Library::scanStarted);
+        f.library->addFolder(f.path(QStringLiteral("a")));
+        QVERIFY(started.wait());
+        QVERIFY(QDir(f.dir.path()).rename(QStringLiteral("a"), QStringLiteral("mudada")));
+        const SignalRecorder problem(f.library.get(), &Library::problem);
+        f.library->moveCollection(1, f.path(QStringLiteral("mudada")));
+        QTRY_COMPARE_WITH_TIMEOUT(f.search({}).size(), 60, 20000);
+        QVERIFY(problem.isEmpty());
+    }
+
     void opensAndTellsIfThereIsAnything()
     {
         Fixture f;

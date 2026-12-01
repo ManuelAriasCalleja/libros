@@ -25,6 +25,9 @@ QString titleSortKey(const QString &title, const QString &language);
 // «Sombra del faro, La» → «La Sombra del faro».
 QString moveTrailingArticle(const QString &title);
 
+// Deshace las entidades HTML («&aacute;», «&#8212;», «&amp;»), una vez.
+QString decodeEntities(const QString &text);
+
 // Texto sin etiquetas HTML ni entidades, para las descripciones.
 QString stripHtml(const QString &html);
 

@@ -1088,6 +1088,12 @@ QString MainWindow::describe(const Change &change, bool undone) const
     case ChangeType::RenameAuthor:
         text = tr("Cambiado el nombre de «%1».").arg(change.name);
         break;
+    case ChangeType::SaveSearch:
+        text = tr("Guardada la búsqueda «%1».").arg(change.name);
+        break;
+    case ChangeType::DeleteSearch:
+        text = tr("Olvidada la búsqueda «%1».").arg(change.name);
+        break;
     }
     return undone ? tr("Deshecho: %1").arg(text) : text;
 }

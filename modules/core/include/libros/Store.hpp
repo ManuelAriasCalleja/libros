@@ -138,8 +138,9 @@ struct BookView {
     QList<FileView> files;
 };
 
-// Sin la portada, los repetidos ni lo corregido, que es lo que cuesta: para recorrer muchos.
-enum class BookDetail { Full, DataOnly };
+// Para recorrer muchos, sin lo que cuesta: `DataOnly`, sin portada, repetidos ni lo corregido;
+// `Edit`, con lo corregido.
+enum class BookDetail { Full, Edit, DataOnly };
 
 struct SearchRow {
     qint64 workId = 0;
@@ -324,16 +325,18 @@ public:
 
     // Autores (M-5).
     QList<AuthorInfo> authors();
-    void mergeAuthors(qint64 into, const QList<qint64> &others);
-    void renameAuthor(qint64 id, const QString &name);
+    // Dicen si ha cambiado algo. Al unirlos se les puede poner otro nombre, y es una sola operación.
+    bool mergeAuthors(qint64 into, const QList<qint64> &others, const QString &newName = {});
+    bool renameAuthor(qint64 id, const QString &name);
 
     // Deshacer (I-7), de lo último a lo primero.
     std::optional<Change> lastChange();
-    std::optional<Change> undo();
+    // Con `id`, solo si la última sigue siendo esa.
+    std::optional<Change> undo(qint64 id = 0);
 
     QList<SavedSearch> savedSearches();
-    void saveSearch(const QString &name, const QString &data);
-    void deleteSearch(qint64 id);
+    bool saveSearch(const QString &name, const QString &data);
+    bool deleteSearch(qint64 id);
 
     QStringList integrityProblems();
     void backupTo(const QString &destination);
@@ -378,6 +381,20 @@ private:
     QJsonObject snapshot(qint64 workId, const QStringList &fields);
     void restore(const QJsonObject &snapshot);
     void updateIncomplete(qint64 workId, bool incomplete);
+    QJsonArray signatures(const QList<qint64> &works);
+    QJsonArray authorSignatures(const QList<qint64> &authors);
+    void refreshFromSources(qint64 workId, const QStringList &fields);
+    static const QStringList &workFields();
+    QJsonArray respellName(const QString &table, qint64 id, const QString &name, const QString &sort);
+    void respellBack(const QJsonArray &before);
+    QJsonObject changeAuthorName(qint64 id, const QString &name);
+    // Las obras de las que vienen sus ediciones, ella incluida: lo que se dijo de ellas vale para ella.
+    QList<qint64> identitiesOf(qint64 workId);
+    bool areDistinct(qint64 a, qint64 b);
+    qint64 markDistinct(const QList<qint64> &works, QJsonArray &pairs);
+    void afterLosingEditions(qint64 workId);
+    void updateDateSort(qint64 workId);
+    void refreshAuthorSorts();
     void updateAuthorSort(qint64 workId);
     void reindexAuthorWorks(qint64 authorId);
     void addHistory(ChangeType type, int count, const QString &name, qint64 work, const QJsonObject &data);

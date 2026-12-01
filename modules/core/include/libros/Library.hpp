@@ -2,9 +2,9 @@
 // el trabajo se hace en hilos propios y quien llama no espera nunca (NF-7). Los métodos se
 // llaman desde el hilo del objeto, y las señales llegan a él.
 //
-// Hay tres hilos, cada uno con su conexión al catálogo: uno para lo que responde al usuario
-// (buscar, filas, ficha), otro para lo que puede tardar (facetas, abrir ficheros, añadir
-// colecciones) y otro para escanear.
+// Hay cuatro hilos, cada uno con su conexión al catálogo: uno para lo que responde al usuario
+// (buscar, filas, ficha), otro para lo que puede tardar (facetas, correcciones, añadir
+// colecciones), otro para escanear y otro para ver si un fichero está antes de abrirlo.
 #pragma once
 
 #include "libros/Backups.hpp"
@@ -15,6 +15,7 @@
 #include "libros/Store.hpp"
 
 #include <QObject>
+#include <QSet>
 #include <QThread>
 #include <QTimer>
 
@@ -57,9 +58,9 @@ public:
     void group(const QList<QList<qint64>> &groups);
     void split(qint64 workId);
     void reject(const QList<QList<qint64>> &groups);
-    void mergeAuthors(qint64 into, const QList<qint64> &others);
+    void mergeAuthors(qint64 into, const QList<qint64> &others, const QString &newName = {});
     void renameAuthor(qint64 id, const QString &name);
-    void undo();
+    void undo(qint64 changeId = 0);
     void loadHistory();
     void loadDuplicates();
     void loadAuthors();
@@ -123,6 +124,7 @@ private:
     class Worker;
     using Task = std::function<void(Store &)>;
     void post(Worker *worker, Task task);
+    void postWrite(Worker *worker, Task task);
     // Al rato del último trabajo, para no hacerlo entre una letra y otra de las que se escriben.
     void releaseMemorySoon();
     void change(std::function<int(Store &)> operation);
@@ -142,10 +144,14 @@ private:
     bool backupFailed_ = false; // solo lo usa el hilo del escaneo
     QTimer releaseTimer_;
     std::atomic<bool> releaseQueued_ { false };
-    QThread threads_[3];
+    QThread threads_[4];
     Worker *quick_ = nullptr;
     Worker *slow_ = nullptr;
     Worker *scanner_ = nullptr;
+    Worker *opener_ = nullptr;
+    std::atomic<int> waitingWrites_ { 0 }; // lo que el usuario ha pedido guardar y no se ha guardado
+    QSet<qint64> queuedScans_;
+    QSet<std::pair<qint64, int>> opening_;
 };
 
 } // namespace libros

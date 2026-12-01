@@ -1337,6 +1337,14 @@ Las correcciones hechas después de esa fecha dejarán de verse. El catálogo de
 
 Corrections made after that date will no longer be shown. The current catalog is not deleted: it is set aside in the same folder. The books are not touched.</translation>
     </message>
+    <message>
+        <source>Guardada la búsqueda «%1».</source>
+        <translation>Search “%1” saved.</translation>
+    </message>
+    <message>
+        <source>Olvidada la búsqueda «%1».</source>
+        <translation>Search “%1” forgotten.</translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>

@@ -48,7 +48,7 @@ struct TypeName {
     const char *name;
 };
 
-constexpr std::array<TypeName, 8> typeNames { {
+constexpr std::array<TypeName, 10> typeNames { {
     { ChangeType::Edit, "corregir" },
     { ChangeType::Confirm, "confirmar" },
     { ChangeType::Reset, "restaurar" },
@@ -57,6 +57,8 @@ constexpr std::array<TypeName, 8> typeNames { {
     { ChangeType::Reject, "distintos" },
     { ChangeType::MergeAuthors, "fusionar_autores" },
     { ChangeType::RenameAuthor, "renombrar_autor" },
+    { ChangeType::SaveSearch, "guardar_busqueda" },
+    { ChangeType::DeleteSearch, "olvidar_busqueda" },
 } };
 
 QString typeCode(ChangeType type)
@@ -89,6 +91,15 @@ QVariant variantOrNull(const QJsonValue &value)
 }
 
 QString now() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
+
+// Las etiquetas se escriben deprisa: «mar» no corrige «Mar», pero «Novela histórica» sí corrige «novela
+// historica».
+bool isBetterSpelled(const QString &name, const QString &old)
+{
+    const auto marks = [](const QString &s) { return s.normalized(QString::NormalizationForm_D).size() - s.size(); };
+    const QString lower = name.toLower();
+    return marks(name) > marks(old) || (marks(name) == marks(old) && name != lower && name != old);
+}
 
 } // namespace
 
@@ -188,6 +199,44 @@ QString Store::sourceSignature(qint64 workId)
         .toString();
 }
 
+QJsonArray Store::signatures(const QList<qint64> &works)
+{
+    QJsonArray list;
+    for (const qint64 work : works)
+        list.append(QJsonArray { work, sourceSignature(work) });
+    return list;
+}
+
+// Lo que el usuario no ha corregido, como lo digan ahora las fuentes.
+void Store::refreshFromSources(qint64 workId, const QStringList &fields)
+{
+    const std::optional<ResolvedBook> resolved = resolveStored(workId);
+    if (!resolved)
+        return;
+    for (const QString &name : fields) {
+        if (!isFieldCorrected(workId, name))
+            writeField(workId, name, resolvedField(*resolved, name));
+    }
+    updateIncomplete(workId,
+        (resolved->missingTitle && !isFieldCorrected(workId, titulo))
+            || (resolved->missingAuthor && !isFieldCorrected(workId, autores)));
+    updateDateSort(workId);
+    indexWork(workId);
+}
+
+void Store::updateDateSort(qint64 workId)
+{
+    run(QStringLiteral("UPDATE obra SET fecha_orden = coalesce((SELECT max(e.fecha) FROM edicion e "
+                       "WHERE e.obra = obra.id), '') WHERE id = ?"),
+        { workId });
+}
+
+const QStringList &Store::workFields()
+{
+    static const QStringList fields { titulo, autores, serie, descripcion, etiquetas };
+    return fields;
+}
+
 // --- Campo a campo ---------------------------------------------------------------------------
 
 QJsonValue Store::readField(qint64 workId, const QString &field)
@@ -225,9 +274,11 @@ void Store::writeField(qint64 workId, const QString &field, const QJsonValue &va
         run(QStringLiteral("UPDATE edicion SET %1 = ? WHERE id = ?").arg(field),
             { value.toString(QStringLiteral("")), primaryEdition(workId) });
         if (field == fecha)
-            run(QStringLiteral("UPDATE obra SET fecha_orden = coalesce((SELECT max(e.fecha) FROM edicion e "
-                               "WHERE e.obra = obra.id), '') WHERE id = ?"),
-                { workId });
+            updateDateSort(workId);
+        // Del idioma depende el artículo que se salta al ordenar.
+        if (field == idioma)
+            run(QStringLiteral("UPDATE obra SET titulo_orden = ? WHERE id = ?"),
+                { titleSortKey(workTitle(workId), value.toString()), workId });
     } else if (field == titulo) {
         const QString language = readField(workId, idioma).toString();
         run(QStringLiteral("UPDATE obra SET titulo = ?, titulo_orden = ? WHERE id = ?"),
@@ -401,12 +452,13 @@ std::optional<Change> Store::lastChange()
     return change;
 }
 
-std::optional<Change> Store::undo()
+std::optional<Change> Store::undo(qint64 id)
 {
     Transaction transaction(*this);
     const std::optional<Change> change = lastChange();
-    if (!change)
-        return change;
+    // Se deshace lo que el usuario ha visto: si mientras tanto la última es otra, no es eso lo que quería.
+    if (!change || (id && change->id != id))
+        return std::nullopt;
     const QJsonObject data
         = QJsonDocument::fromJson(
             scalar(QStringLiteral("SELECT datos FROM historial WHERE id = ?"), { change->id }).toString().toUtf8())
@@ -432,6 +484,37 @@ std::optional<Change> Store::undo()
             { principal, work });
         touched << work;
     };
+    // Los libros de un autor que se han dado de alta, o cuyo fichero se ha vuelto a leer, desde que se
+    // hizo lo que se deshace: sus autores son los que digan ahora las fuentes.
+    const auto refreshAuthors = [&](const QList<qint64> &authors) {
+        QHash<qint64, QString> known;
+        const QJsonArray saved = data[QStringLiteral("f")].toArray();
+        for (const QJsonValue &entry : saved)
+            known.insert(toId(entry[0]), entry[1].toString());
+        if (!data.contains(QStringLiteral("f")))
+            return; // de una versión anterior, que no lo apuntaba
+        QSet<qint64> works(known.keyBegin(), known.keyEnd());
+        for (const qint64 author : authors)
+            run(QStringLiteral("SELECT obra FROM obra_autor WHERE autor = ?"), { author },
+                [&](QSqlQuery &q) { works << q.value(0).toLongLong(); });
+        for (const qint64 work : std::as_const(works)) {
+            if (isLive(work) && !(known.contains(work) && known.value(work) == sourceSignature(work)))
+                refreshFromSources(work, { autores });
+        }
+    };
+    const auto renameBack = [&](const QJsonObject &from) {
+        const qint64 author = toId(from[QStringLiteral("a")]);
+        run(QStringLiteral("UPDATE autor SET nombre = ?, nombre_orden = ? WHERE id = ?"),
+            { from[QStringLiteral("nombre")].toString(), from[QStringLiteral("orden")].toString(), author });
+        // El alias que se añadió se quita, o vuelve al autor del que era.
+        if (from.contains(QStringLiteral("alias_de")))
+            run(QStringLiteral("UPDATE autor_alias SET autor = ? WHERE clave = ? AND autor = ?"),
+                { toId(from[QStringLiteral("alias_de")]), from[QStringLiteral("alias")].toString(), author });
+        else if (from.contains(QStringLiteral("alias")))
+            run(QStringLiteral("DELETE FROM autor_alias WHERE clave = ? AND autor = ?"),
+                { from[QStringLiteral("alias")].toString(), author });
+        reindexAuthorWorks(author);
+    };
 
     switch (change->type) {
     case ChangeType::Edit:
@@ -440,6 +523,10 @@ std::optional<Change> Store::undo()
         const QJsonArray works = data[QStringLiteral("obras")].toArray();
         for (const QJsonValue &work : works)
             restore(work.toObject());
+        // Los nombres que se escribieron de otra forma, al revés de como se cambiaron.
+        const QJsonArray names = data[QStringLiteral("nombres")].toArray();
+        for (qsizetype i = names.size() - 1; i >= 0; --i)
+            respellBack(names[i].toArray());
         break;
     }
     case ChangeType::Group: {
@@ -447,6 +534,14 @@ std::optional<Change> Store::undo()
         const QJsonArray groups = data[QStringLiteral("grupos")].toArray();
         for (qsizetype i = groups.size() - 1; i >= 0; --i)
             moveBack(groups[i]);
+        // Si un fichero se ha vuelto a leer mientras estaban juntos, lo suyo no está puesto al día.
+        for (const QJsonValue &group : groups) {
+            const QJsonArray before = group[QStringLiteral("f")].toArray();
+            for (const QJsonValue &entry : before) {
+                if (isLive(toId(entry[0])) && sourceSignature(toId(entry[0])) != entry[1].toString())
+                    refreshFromSources(toId(entry[0]), workFields());
+            }
+        }
         break;
     }
     case ChangeType::Split: {
@@ -454,6 +549,8 @@ std::optional<Change> Store::undo()
         const QJsonArray pairs = data[QStringLiteral("d")].toArray();
         for (const QJsonValue &pair : pairs)
             run(QStringLiteral("DELETE FROM distinto WHERE menor = ? AND mayor = ?"), { toId(pair[0]), toId(pair[1]) });
+        if (data.contains(QStringLiteral("dg")))
+            run(QStringLiteral("DELETE FROM distinto_grupo WHERE grupo = ?"), { toId(data[QStringLiteral("dg")]) });
         const QJsonArray states = data[QStringLiteral("s")].toArray();
         for (const QJsonValue &state : states)
             restore(state.toObject());
@@ -470,17 +567,23 @@ std::optional<Change> Store::undo()
         const QJsonArray pairs = data[QStringLiteral("d")].toArray();
         for (const QJsonValue &pair : pairs)
             run(QStringLiteral("DELETE FROM distinto WHERE menor = ? AND mayor = ?"), { toId(pair[0]), toId(pair[1]) });
+        const QJsonArray groups = data[QStringLiteral("dg")].toArray();
+        for (const QJsonValue &group : groups)
+            run(QStringLiteral("DELETE FROM distinto_grupo WHERE grupo = ?"), { toId(group) });
         break;
     }
     case ChangeType::MergeAuthors: {
         const qint64 into = toId(data[QStringLiteral("a")]);
+        if (data.contains(QStringLiteral("ren")))
+            renameBack(data[QStringLiteral("ren")].toObject());
+        QList<qint64> involved { into };
         const QJsonArray others = data[QStringLiteral("otros")].toArray();
         for (const QJsonValue &other : others) {
-            const qint64 id = toId(other[QStringLiteral("id")]);
+            const qint64 author = toId(other[QStringLiteral("id")]);
             const QJsonArray aliases = other[QStringLiteral("alias")].toArray();
             for (const QJsonValue &alias : aliases)
                 run(QStringLiteral("UPDATE autor_alias SET autor = ? WHERE clave = ? AND autor = ?"),
-                    { id, alias.toString(), into });
+                    { author, alias.toString(), into });
             const QJsonArray links = other[QStringLiteral("obras")].toArray();
             for (const QJsonValue &link : links) {
                 const qint64 work = toId(link[0]);
@@ -497,23 +600,32 @@ std::optional<Change> Store::undo()
                         { work, role, into });
                 } else if (!scalar(QStringLiteral("SELECT 1 FROM obra WHERE id = ?"), { work }).isValid()) {
                     continue;
+                } else if (link.toArray().size() > 4) {
+                    run(QStringLiteral("UPDATE obra_autor SET orden = ? WHERE obra = ? AND papel = ? AND autor = ?"),
+                        { link[4].toInt(), work, role, into });
                 }
                 run(QStringLiteral("INSERT OR IGNORE INTO obra_autor (obra, papel, autor, orden) VALUES (?, ?, ?, ?)"),
-                    { work, role, id, link[2].toInt() });
+                    { work, role, author, link[2].toInt() });
             }
-            reindexAuthorWorks(id);
+            reindexAuthorWorks(author);
+            involved << author;
         }
         reindexAuthorWorks(into);
+        refreshAuthors(involved);
         break;
     }
-    case ChangeType::RenameAuthor: {
-        const qint64 id = toId(data[QStringLiteral("a")]);
-        run(QStringLiteral("UPDATE autor SET nombre = ?, nombre_orden = ? WHERE id = ?"),
-            { data[QStringLiteral("nombre")].toString(), data[QStringLiteral("orden")].toString(), id });
-        if (data.contains(QStringLiteral("alias")))
-            run(QStringLiteral("DELETE FROM autor_alias WHERE clave = ? AND autor = ?"),
-                { data[QStringLiteral("alias")].toString(), id });
-        reindexAuthorWorks(id);
+    case ChangeType::RenameAuthor:
+        renameBack(data);
+        refreshAuthors({ toId(data[QStringLiteral("a")]) });
+        break;
+    case ChangeType::SaveSearch:
+    case ChangeType::DeleteSearch: {
+        const qint64 search = toId(data[QStringLiteral("id")]);
+        run(QStringLiteral("DELETE FROM busqueda_guardada WHERE id = ?"), { search });
+        if (data.contains(QStringLiteral("nombre")))
+            run(QStringLiteral("INSERT INTO busqueda_guardada (id, nombre, nombre_clave, datos) VALUES (?, ?, ?, ?)"),
+                { search, data[QStringLiteral("nombre")].toString(), pathKey(data[QStringLiteral("nombre")].toString()),
+                    data[QStringLiteral("datos")].toString() });
         break;
     }
     }
@@ -552,18 +664,43 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
 
     Transaction transaction(*this);
     QJsonArray before;
+    QJsonArray names; // los que se han escrito de otra forma
+    QSet<qint64> done;
     for (const qint64 workId : workIds) {
-        if (!isLive(workId))
+        // Dos veces el mismo serían dos estados que deshacer, y el segundo está a medias.
+        if (done.contains(workId) || !isLive(workId))
             continue;
+        done << workId;
         QList<std::pair<QString, QJsonValue>> changes;
+        // «julio ferran» y «Julio Ferrán» son el mismo autor, la misma serie o la misma etiqueta: si el
+        // libro ya la tenía, lo que se corrige es cómo se escribe.
+        QStringList respelled;
+        // La que no tiene ningún libro quedó de algo deshecho: se escribe como se dice ahora.
+        const auto reuse = [&](const char *table, const char *used, qint64 id, const QString &name) {
+            if (scalar(QString::fromLatin1(used), { id }).isValid()
+                || !isBetterSpelled(name, scalar(QStringLiteral("SELECT nombre FROM %1 WHERE id = ?").arg(QLatin1String(table)), { id }).toString()))
+                return;
+            const QJsonArray old = respellName(QString::fromLatin1(table), id, name, {});
+            if (!old.isEmpty())
+                names.append(old);
+        };
+        const auto respell = [&](const QString &field, const char *table, qint64 id, const QString &name, const QString &sort) {
+            const QJsonArray old = respellName(QString::fromLatin1(table), id, name, sort);
+            if (old.isEmpty())
+                return;
+            names.append(old);
+            if (!respelled.contains(field))
+                respelled << field;
+        };
         const auto change = [&](const QString &field, const QJsonValue &value) {
             if (readField(workId, field) != value)
                 changes.append({ field, value });
         };
-        if (clean.title)
-            change(titulo, *clean.title);
+        // El idioma, antes que el título: de él depende el artículo que se salta al ordenar.
         if (clean.language)
             change(idioma, clean.language->trimmed());
+        if (clean.title)
+            change(titulo, *clean.title);
         if (clean.publisher)
             change(editorial, clean.publisher->simplified());
         if (clean.date)
@@ -576,6 +713,12 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
             QJsonArray rows;
             QSet<qint64> seen;
             int order = 0;
+            QSet<qint64> had;
+            {
+                const QJsonArray current = readField(workId, autores).toArray();
+                for (const QJsonValue &row : current)
+                    had << toId(row[0]);
+            }
             for (const QString &name : *clean.authors) {
                 const AuthorName author = parseAuthor(name);
                 if (author.isEmpty())
@@ -584,6 +727,10 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
                 if (!seen.contains(id))
                     rows.append(QJsonArray { id, QStringLiteral("autor"), order++ });
                 seen << id;
+                // Solo si es el mismo nombre: con un alias, es otra forma de llamarlo.
+                if (had.contains(id)
+                    && parseAuthor(scalar(QStringLiteral("SELECT nombre FROM autor WHERE id = ?"), { id }).toString()).key == author.key)
+                    respell(autores, "autor", id, author.display, author.sort);
             }
             const QJsonArray current = readField(workId, autores).toArray();
             QJsonArray currentAuthors;
@@ -605,7 +752,12 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
             QJsonObject value = readField(workId, serie).toObject();
             if (clean.series) {
                 const QString name = clean.series->simplified();
+                const QJsonValue old = value[QStringLiteral("s")];
                 value[QStringLiteral("s")] = name.isEmpty() ? QJsonValue() : QJsonValue(seriesId(name));
+                if (!name.isEmpty() && value[QStringLiteral("s")] == old)
+                    respell(serie, "serie", toId(old), name, {});
+                else if (!name.isEmpty())
+                    reuse("serie", "SELECT 1 FROM obra WHERE serie = ? LIMIT 1", toId(value[QStringLiteral("s")]), name);
             }
             if (clean.seriesIndex)
                 value[QStringLiteral("p")] = *clean.seriesIndex ? QJsonValue(**clean.seriesIndex) : QJsonValue();
@@ -626,6 +778,12 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
                 const qint64 id = tagId(tag);
                 if (!wanted.contains(id))
                     wanted << id;
+                // Al añadir a varios, no: ahí no se ve cómo estaba escrita.
+                if (clean.tags && origin.contains(id)
+                    && isBetterSpelled(tag, scalar(QStringLiteral("SELECT nombre FROM etiqueta WHERE id = ?"), { id }).toString()))
+                    respell(etiquetas, "etiqueta", id, tag, {});
+                else if (!origin.contains(id))
+                    reuse("etiqueta", "SELECT 1 FROM obra_etiqueta WHERE etiqueta = ? LIMIT 1", id, tag);
             };
             if (clean.tags) {
                 for (const QString &name : *clean.tags)
@@ -645,6 +803,10 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
             for (const qint64 id : std::as_const(wanted))
                 rows.append(QJsonArray { id, origin.value(id, QStringLiteral("usuario")) });
             change(etiquetas, rows);
+        }
+        for (const QString &field : std::as_const(respelled)) {
+            if (std::none_of(changes.cbegin(), changes.cend(), [&](const auto &c) { return c.first == field; }))
+                changes.append({ field, readField(workId, field) });
         }
         if (changes.isEmpty())
             continue;
@@ -669,7 +831,7 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
         const int count = int(before.size());
         addHistory(ChangeType::Edit, count, count == 1 ? workTitle(toId(before[0][QStringLiteral("id")])) : QString(),
             count == 1 ? toId(before[0][QStringLiteral("id")]) : 0,
-            { { QStringLiteral("obras"), before } });
+            { { QStringLiteral("obras"), before }, { QStringLiteral("nombres"), names } });
     }
     transaction.commit();
     return int(before.size());
@@ -771,11 +933,51 @@ void Store::reindexAuthorWorks(qint64 authorId)
     }
 }
 
-void Store::mergeAuthors(qint64 into, const QList<qint64> &others)
+// Cambia cómo se escribe un nombre. Devuelve lo que hace falta para volver atrás; nada si ya estaba así.
+QJsonArray Store::respellName(const QString &table, qint64 id, const QString &name, const QString &sort)
+{
+    const QString old = scalar(QStringLiteral("SELECT nombre FROM %1 WHERE id = ?").arg(table), { id }).toString();
+    if (old == name)
+        return {};
+    QJsonArray before { table, id, old };
+    if (table == QLatin1String("autor")) {
+        before.append(scalar(QStringLiteral("SELECT nombre_orden FROM autor WHERE id = ?"), { id }).toString());
+        run(QStringLiteral("UPDATE autor SET nombre = ?, nombre_orden = ? WHERE id = ?"), { name, sort, id });
+        reindexAuthorWorks(id);
+    } else {
+        run(QStringLiteral("UPDATE %1 SET nombre = ? WHERE id = ?").arg(table), { name, id });
+    }
+    return before;
+}
+
+void Store::respellBack(const QJsonArray &before)
+{
+    const QString table = before[0].toString();
+    if (table == QLatin1String("autor")) {
+        run(QStringLiteral("UPDATE autor SET nombre = ?, nombre_orden = ? WHERE id = ?"),
+            { before[2].toString(), before[3].toString(), toId(before[1]) });
+        reindexAuthorWorks(toId(before[1]));
+    } else if (table == QLatin1String("serie") || table == QLatin1String("etiqueta")) {
+        run(QStringLiteral("UPDATE %1 SET nombre = ? WHERE id = ?").arg(table), { before[2].toString(), toId(before[1]) });
+    }
+}
+
+// Los libros de unos autores, y lo que dicen ahora sus fuentes: ver `refreshAuthors` en `undo`.
+QJsonArray Store::authorSignatures(const QList<qint64> &authors)
+{
+    QSet<qint64> works;
+    for (const qint64 author : authors)
+        run(QStringLiteral("SELECT obra FROM obra_autor WHERE autor = ?"), { author },
+            [&](QSqlQuery &q) { works << q.value(0).toLongLong(); });
+    return signatures(QList<qint64>(works.cbegin(), works.cend()));
+}
+
+bool Store::mergeAuthors(qint64 into, const QList<qint64> &others, const QString &newName)
 {
     Transaction transaction(*this);
     if (!scalar(QStringLiteral("SELECT 1 FROM autor WHERE id = ?"), { into }).isValid())
         throw Error(QCoreApplication::translate("Store", "Ese autor ya no está en el catálogo."));
+    const QJsonArray sources = authorSignatures(QList<qint64> { into } + others);
     QJsonArray merged;
     QSet<qint64> done { into };
     for (const qint64 other : others) {
@@ -794,11 +996,13 @@ void Store::mergeAuthors(qint64 into, const QList<qint64> &others)
         if (aliases.isEmpty())
             continue; // ya se había unido a otro
         QJsonArray links;
-        run(QStringLiteral("SELECT a.obra, a.papel, a.orden, EXISTS (SELECT 1 FROM obra_autor b WHERE b.obra = a.obra "
-                           "AND b.papel = a.papel AND b.autor = ?) FROM obra_autor a WHERE a.autor = ?"),
+        run(QStringLiteral("SELECT a.obra, a.papel, a.orden, b.orden FROM obra_autor a LEFT JOIN obra_autor b "
+                           "ON b.obra = a.obra AND b.papel = a.papel AND b.autor = ? WHERE a.autor = ?"),
             { into, other }, [&](QSqlQuery &q) {
-                links.append(QJsonArray { q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toInt(),
-                    q.value(3).toBool() });
+                QJsonArray link { q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toInt(), !q.value(3).isNull() };
+                if (!q.value(3).isNull())
+                    link.append(q.value(3).toInt());
+                links.append(link);
             });
         for (const QJsonValue &link : std::as_const(links)) {
             run(QStringLiteral("DELETE FROM obra_autor WHERE obra = ? AND papel = ? AND autor = ?"),
@@ -806,6 +1010,9 @@ void Store::mergeAuthors(qint64 into, const QList<qint64> &others)
             if (!link[3].toBool())
                 run(QStringLiteral("INSERT INTO obra_autor (obra, papel, autor, orden) VALUES (?, ?, ?, ?)"),
                     { toId(link[0]), link[1].toString(), into, link[2].toInt() });
+            else // si firmaban los dos, queda en el sitio del primero
+                run(QStringLiteral("UPDATE obra_autor SET orden = min(orden, ?) WHERE obra = ? AND papel = ? AND autor = ?"),
+                    { link[2].toInt(), toId(link[0]), link[1].toString(), into });
         }
         run(QStringLiteral("UPDATE autor_alias SET autor = ? WHERE autor = ?"), { into, other });
         // El autor se queda, sin libros ni alias, y así no se ve. Si se borrara, SQLite podría dar
@@ -814,23 +1021,35 @@ void Store::mergeAuthors(qint64 into, const QList<qint64> &others)
         state.insert(QStringLiteral("obras"), links);
         merged.prepend(state); // se deshacen al revés
     }
-    if (!merged.isEmpty()) {
-        reindexAuthorWorks(into);
-        addHistory(ChangeType::MergeAuthors, int(merged.size()) + 1,
-            scalar(QStringLiteral("SELECT nombre FROM autor WHERE id = ?"), { into }).toString(), 0,
-            { { QStringLiteral("a"), into }, { QStringLiteral("otros"), merged } });
+    const QJsonObject renamed = newName.isEmpty() ? QJsonObject() : changeAuthorName(into, newName);
+    if (merged.isEmpty() && renamed.isEmpty())
+        return false;
+    reindexAuthorWorks(into);
+    const QString name = scalar(QStringLiteral("SELECT nombre FROM autor WHERE id = ?"), { into }).toString();
+    if (merged.isEmpty()) {
+        QJsonObject data = renamed;
+        data.insert(QStringLiteral("f"), sources);
+        addHistory(ChangeType::RenameAuthor, 1, name, 0, data);
+    } else {
+        QJsonObject data { { QStringLiteral("a"), into }, { QStringLiteral("otros"), merged }, { QStringLiteral("f"), sources } };
+        if (!renamed.isEmpty())
+            data.insert(QStringLiteral("ren"), renamed);
+        addHistory(ChangeType::MergeAuthors, int(merged.size()) + 1, name, 0, data);
     }
     transaction.commit();
+    return true;
 }
 
-void Store::renameAuthor(qint64 id, const QString &name)
+// Devuelve lo que hace falta para volver atrás; nada si ya se llamaba así.
+QJsonObject Store::changeAuthorName(qint64 id, const QString &name)
 {
     const AuthorName parsed = parseAuthor(name);
     if (parsed.isEmpty())
         throw Error(QCoreApplication::translate("Store", "El nombre no puede quedar vacío."));
-    Transaction transaction(*this);
     const QVariant owner = scalar(QStringLiteral("SELECT autor FROM autor_alias WHERE clave = ?"), { parsed.key });
-    if (owner.isValid() && owner.toLongLong() != id)
+    const bool foreign = owner.isValid() && owner.toLongLong() != id;
+    // De uno que no tiene ningún libro no se puede decir que es otro: ni sale en la lista.
+    if (foreign && scalar(QStringLiteral("SELECT 1 FROM obra_autor WHERE autor = ? LIMIT 1"), { owner }).isValid())
         throw Error(QCoreApplication::translate(
             "Store", "Ya hay otro autor con ese nombre. Si son la misma persona, elige los dos y únelos."));
     QJsonObject before;
@@ -842,17 +1061,34 @@ void Store::renameAuthor(qint64 id, const QString &name)
         throw Error(QCoreApplication::translate("Store", "Ese autor ya no está en el catálogo."));
     if (before[QStringLiteral("nombre")].toString() == parsed.display
         && before[QStringLiteral("orden")].toString() == parsed.sort)
-        return;
+        return {};
     run(QStringLiteral("UPDATE autor SET nombre = ?, nombre_orden = ? WHERE id = ?"),
         { parsed.display, parsed.sort, id });
     // El nombre de antes sigue siendo un alias: un reescaneo lo reconoce.
-    if (!owner.isValid()) {
+    if (foreign) {
+        run(QStringLiteral("UPDATE autor_alias SET autor = ? WHERE clave = ?"), { id, parsed.key });
+        before.insert(QStringLiteral("alias"), parsed.key);
+        before.insert(QStringLiteral("alias_de"), owner.toLongLong());
+    } else if (!owner.isValid()) {
         run(QStringLiteral("INSERT INTO autor_alias (clave, autor) VALUES (?, ?)"), { parsed.key, id });
         before.insert(QStringLiteral("alias"), parsed.key);
     }
+    return before;
+}
+
+bool Store::renameAuthor(qint64 id, const QString &name)
+{
+    Transaction transaction(*this);
+    const QJsonArray sources = authorSignatures({ id });
+    QJsonObject before = changeAuthorName(id, name);
+    if (before.isEmpty())
+        return false;
+    before.insert(QStringLiteral("f"), sources);
     reindexAuthorWorks(id);
-    addHistory(ChangeType::RenameAuthor, 1, parsed.display, 0, before);
+    addHistory(ChangeType::RenameAuthor, 1, scalar(QStringLiteral("SELECT nombre FROM autor WHERE id = ?"), { id }).toString(), 0,
+        before);
     transaction.commit();
+    return true;
 }
 
 // --- Búsquedas guardadas ---------------------------------------------------------------------
@@ -866,20 +1102,49 @@ QList<SavedSearch> Store::savedSearches()
     return list;
 }
 
-void Store::saveSearch(const QString &name, const QString &data)
+bool Store::saveSearch(const QString &name, const QString &data)
 {
     const QString clean = name.simplified();
     if (clean.isEmpty())
         throw Error(QCoreApplication::translate("Store", "El nombre no puede quedar vacío."));
+    Transaction transaction(*this);
     // Guardar con un nombre que ya existe es cambiarla.
-    run(QStringLiteral("INSERT INTO busqueda_guardada (nombre, nombre_clave, datos) VALUES (?, ?, ?) "
-                       "ON CONFLICT (nombre_clave) DO UPDATE SET nombre = excluded.nombre, datos = excluded.datos"),
-        { clean, pathKey(clean), data });
+    QJsonObject before;
+    run(QStringLiteral("SELECT id, nombre, datos FROM busqueda_guardada WHERE nombre_clave = ?"), { pathKey(clean) },
+        [&](QSqlQuery &q) {
+            before = { { QStringLiteral("id"), q.value(0).toLongLong() }, { QStringLiteral("nombre"), q.value(1).toString() },
+                { QStringLiteral("datos"), q.value(2).toString() } };
+        });
+    if (!before.isEmpty() && before.value(QStringLiteral("nombre")).toString() == clean
+        && before.value(QStringLiteral("datos")).toString() == data)
+        return false;
+    if (before.isEmpty()) {
+        const qint64 id = run(QStringLiteral("INSERT INTO busqueda_guardada (nombre, nombre_clave, datos) VALUES (?, ?, ?)"),
+            { clean, pathKey(clean), data });
+        before.insert(QStringLiteral("id"), id);
+    } else {
+        run(QStringLiteral("UPDATE busqueda_guardada SET nombre = ?, datos = ? WHERE id = ?"),
+            { clean, data, toId(before.value(QStringLiteral("id"))) });
+    }
+    addHistory(ChangeType::SaveSearch, 1, clean, 0, before);
+    transaction.commit();
+    return true;
 }
 
-void Store::deleteSearch(qint64 id)
+bool Store::deleteSearch(qint64 id)
 {
+    Transaction transaction(*this);
+    QJsonObject before;
+    run(QStringLiteral("SELECT nombre, datos FROM busqueda_guardada WHERE id = ?"), { id }, [&](QSqlQuery &q) {
+        before = { { QStringLiteral("id"), id }, { QStringLiteral("nombre"), q.value(0).toString() },
+            { QStringLiteral("datos"), q.value(1).toString() } };
+    });
+    if (before.isEmpty())
+        return false;
     run(QStringLiteral("DELETE FROM busqueda_guardada WHERE id = ?"), { id });
+    addHistory(ChangeType::DeleteSearch, 1, before.value(QStringLiteral("nombre")).toString(), 0, before);
+    transaction.commit();
+    return true;
 }
 
 } // namespace libros
