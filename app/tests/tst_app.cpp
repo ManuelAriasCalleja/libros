@@ -1964,8 +1964,7 @@ private slots:
         Fixture f;
         f.book(QStringLiteral("x.epub"), QStringLiteral("<b>Ojo</b> & más"), QStringLiteral("AT&T"));
         f.startWithBooks(1);
-        const QString tip = f.window->model()->index(0, 0).data(Qt::ToolTipRole).toString();
-        QVERIFY(tip.contains(QStringLiteral("&lt;b&gt;Ojo")));
+        QTRY_VERIFY(f.window->model()->index(0, 0).data(Qt::ToolTipRole).toString().contains(QStringLiteral("&lt;b&gt;Ojo")));
         f.select({ 0 });
         QTRY_COMPARE(f.window->panel()->titleText(), QStringLiteral("<b>Ojo</b> & más"));
         f.window->filters()->filterBySeries({ 1, QStringLiteral("AT&T") });

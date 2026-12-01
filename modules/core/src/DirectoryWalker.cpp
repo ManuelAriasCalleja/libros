@@ -96,7 +96,28 @@ struct Pending {
 FolderIdentity folderIdentity([[maybe_unused]] const QString &path)
 {
     FolderIdentity id;
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+    const std::wstring native = toNativePath(path).native();
+    const auto read = [&] {
+        FolderIdentity found;
+        const HANDLE folder = CreateFileW(native.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (folder == INVALID_HANDLE_VALUE)
+            return found;
+        BY_HANDLE_FILE_INFORMATION info;
+        if (GetFileInformationByHandle(folder, &info)) {
+            const quint64 file = (quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+            if (file != 0)
+                found = { info.dwVolumeSerialNumber, file };
+        }
+        CloseHandle(folder);
+        return found;
+    };
+    // Hay servidores de red que se inventan el número cada vez: entonces no se sabe nada.
+    id = read();
+    if (!(read() == id))
+        id = {};
+#else
     struct stat s {};
     if (::stat(QFile::encodeName(path).constData(), &s) == 0)
         id = { quint64(s.st_dev), quint64(s.st_ino) };

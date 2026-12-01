@@ -582,13 +582,16 @@ private slots:
         bool lost = false;
         const ScanSummary s = Scanner(*f.store, f.readers).scan(f.a.id, nullptr, [&](const ScanProgress &p) {
             if (p.stage == ScanProgress::Stage::Walking && p.done == 500 && !lost) {
-                lost = true;
-                f.rename(QStringLiteral("a"), QStringLiteral("disco"));
+                lost = QDir(f.dir.path()).rename(QStringLiteral("a"), QStringLiteral("disco"));
                 QDir(f.dir.path()).mkpath(QStringLiteral("a"));
-                if (other)
+                if (other && lost)
                     f.write(QStringLiteral("a/otra cosa.txt"), "x");
             }
         });
+#ifdef Q_OS_WIN
+        if (!lost)
+            QSKIP("Aquí no se puede mover una carpeta que se está leyendo.");
+#endif
         QVERIFY(lost);
         QVERIFY(!s.available);
         QCOMPARE(s.missing, 0);
