@@ -3,8 +3,11 @@
 #include "libros/Migrations.hpp"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QtEndian>
+
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -61,17 +64,25 @@ CatalogState inspectCatalog(const QString &path)
 bool acquireLock(QLockFile &lock, int milliseconds)
 {
     lock.setStaleLockTime(0); // lo que protege puede ser largo
-    if (lock.tryLock(0))
-        return true;
-    if (lock.error() != QLockFile::LockFailedError)
-        return false;
-    qint64 pid = 0;
-    QString host, program;
-    // Recién creado, durante un instante está vacío; si lleva así un rato, es de un cierre a destiempo.
-    if (!lock.getLockInfo(&pid, &host, &program)
-        && QFileInfo(lock.fileName()).lastModified().secsTo(QDateTime::currentDateTime()) > 10)
-        lock.removeStaleLockFile();
-    return lock.tryLock(milliseconds);
+    QElapsedTimer waited;
+    waited.start();
+    for (;;) {
+        // A trozos: el programa que lo tiene puede morir mientras se espera.
+        if (lock.tryLock(int(std::clamp<qint64>(milliseconds - waited.elapsed(), 0, 250))))
+            return true;
+        if (lock.error() != QLockFile::LockFailedError)
+            return false;
+        qint64 pid = 0;
+        QString host, program;
+        // Recién creado, durante un instante está vacío; si lleva así un rato, es de un cierre a
+        // destiempo. Si alguien lo tuviera, el sistema no dejaría quitarlo.
+        if (!lock.getLockInfo(&pid, &host, &program)
+            && QFileInfo(lock.fileName()).lastModified().msecsTo(QDateTime::currentDateTime()) > 2000
+            && lock.removeStaleLockFile() && lock.tryLock(0))
+            return true;
+        if (waited.elapsed() >= milliseconds)
+            return false;
+    }
 }
 
 bool syncFile(QFile &file)

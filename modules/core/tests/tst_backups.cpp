@@ -568,6 +568,20 @@ private slots:
         QVERIFY(timer.elapsed() < 5000);
     }
 
+    // Recién abandonado tampoco: no se espera dos minutos a nadie.
+    void anEmptyLockLeftJustNow()
+    {
+        Fixture f;
+        f.close();
+        QFile lock(f.path + QStringLiteral(".bloqueo"));
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        lock.close();
+        QElapsedTimer timer;
+        timer.start();
+        f.reopen();
+        QVERIFY2(timer.elapsed() < 10000, qPrintable(QString::number(timer.elapsed())));
+    }
+
 #ifdef Q_OS_UNIX
     // Con el catálogo detrás de un enlace, sigue estando donde lo puso el usuario.
     void aLinkedCatalogStaysLinked()
