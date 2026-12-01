@@ -205,7 +205,9 @@ MainWindow::MainWindow(
     const QList<int> sizes = splitter_->sizes();
     if (settings_.splitter().isEmpty() || sizes.contains(0)) { // plegados, no se sabría cómo volver a verlos
         const int unit = QFontMetrics(QApplication::font()).averageCharWidth();
-        splitter_->setSizes({ std::max(230, unit * 34), 700, std::max(290, unit * 40) });
+        // Sin dejar a la lista en nada con la letra muy grande.
+        const int most = width() * 3 / 10;
+        splitter_->setSizes({ std::min(std::max(230, unit * 34), most), 700, std::min(std::max(290, unit * 40), most) });
     }
 }
 
