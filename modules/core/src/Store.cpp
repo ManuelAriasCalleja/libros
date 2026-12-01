@@ -136,6 +136,12 @@ qint64 Store::run(const QString &sql, const QVariantList &values, const RowHandl
             query.finish();
             throw;
         }
+        // `next` también dice que no hay más cuando no ha podido leerlo.
+        if (query.lastError().isValid()) {
+            const Error error = sqlError(query.lastError(), sql);
+            query.finish();
+            throw error;
+        }
     } else {
         result = query.lastInsertId().toLongLong();
     }
