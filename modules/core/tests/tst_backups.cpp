@@ -6,12 +6,24 @@
 #include "libros/Store.hpp"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QLockFile>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <zlib.h>
+
+#ifdef Q_OS_LINUX
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 using namespace libros;
 
@@ -282,6 +294,320 @@ private slots:
         const std::atomic<bool> cancel { true };
         QVERIFY(f.backups.make(*f.store, at(0), &cancel).isEmpty());
         QVERIFY(QDir(f.backups.folder()).entryList(QDir::Files).isEmpty());
+    }
+
+    // Probar una copia y luego otra es lo natural: lo que se aparta la primera vez no se pierde, y se
+    // puede volver a ello.
+    void restoringTwiceLosesNothing()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        const QString backup = f.backups.make(*f.store, at(0));
+        f.add(QStringLiteral("Dos"));
+        f.close();
+        const QString first = f.backups.restore(backup);
+        const QString second = f.backups.restore(backup);
+        QVERIFY(first != second && QFile::exists(first) && QFile::exists(second));
+        // Salen en la lista, señalados, y no cuentan como copias que rotar.
+        int aside = 0;
+        for (const Backup &b : f.backups.list())
+            aside += b.aside ? 1 : 0;
+        QCOMPARE(aside, 2);
+        f.backups.restore(first);
+        f.reopen();
+        QCOMPARE(f.collections(), (QStringList { QStringLiteral("Dos"), QStringLiteral("Uno") }));
+        for (int d = 1; d < 20; ++d)
+            f.backups.make(*f.store, at(d));
+        QVERIFY(QFile::exists(first) && QFile::exists(second));
+    }
+
+    // Con el reloj atrasado, todas las copias parecen del futuro: la que se acaba de hacer no se borra, ni
+    // las de antes.
+    void clockBehind()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        for (int d = 0; d < 40; ++d)
+            f.backups.make(*f.store, at(d));
+        const qsizetype before = f.backups.list().size();
+        const QDateTime old(QDate(2015, 1, 1), QTime(0, 0), QTimeZone::utc());
+        QVERIFY(f.backups.isDue(old));
+        const QString made = f.backups.make(*f.store, old);
+        QVERIFY(!made.isEmpty() && QFile::exists(made));
+        QCOMPARE(f.backups.list().size(), before + 1);
+        QVERIFY(!f.backups.isDue(old.addSecs(3600))); // ya está hecha la de hoy
+        for (int d = 1; d < 30; ++d)
+            QVERIFY(QFile::exists(f.backups.make(*f.store, old.addDays(d))));
+        QVERIFY(f.backups.list().size() <= before + 7);
+        // Al arreglar el reloj, las de 2015 son las más viejas.
+        const QString now = f.backups.make(*f.store, at(41));
+        QVERIFY(QFile::exists(now));
+        QVERIFY(f.backups.list().size() <= 7);
+    }
+
+    // Un reloj que estuvo adelantado no deja sin copias hasta que llegue esa fecha.
+    void clockWasAhead()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        for (int d = 0; d < 40; ++d)
+            f.backups.make(*f.store, at(3650 + d));
+        for (int d = 0; d < 40; ++d) {
+            QVERIFY(f.backups.isDue(at(d, 1)) || d > 0);
+            QVERIFY(QFile::exists(f.backups.make(*f.store, at(d))));
+            QVERIFY(!f.backups.isDue(at(d, 1)));
+        }
+    }
+
+#ifdef Q_OS_LINUX
+    // Si la copia no cabe, lo que se ha llegado a escribir no se queda ocupando el sitio que falta.
+    void aCopyThatDoesNotFitLeavesNothing()
+    {
+        Fixture f;
+        for (int i = 0; i < 200; ++i)
+            f.add(QStringLiteral("Una colección con un nombre bastante largo para que ocupe, número %1").arg(i));
+        const rlim_t limit = 64 * 1024;
+        rlimit before {};
+        getrlimit(RLIMIT_FSIZE, &before);
+        const rlimit small { limit, before.rlim_max };
+        const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+        setrlimit(RLIMIT_FSIZE, &small);
+        const bool failed = fails([&] { f.backups.make(*f.store, at(0)); });
+        f.close();
+        QList<Migration> newer = builtInMigrations();
+        newer.append({ newer.last().version + 1, QStringLiteral("futuro"), { QStringLiteral("CREATE TABLE futuro (a TEXT) STRICT") } });
+        const bool migrationFailed = fails([&] { Store::open(f.path, newer); });
+        setrlimit(RLIMIT_FSIZE, &before);
+        std::signal(SIGXFSZ, handler);
+        QVERIFY(failed && migrationFailed);
+        QCOMPARE(QDir(f.backups.folder()).entryList(QDir::Files | QDir::Hidden), QStringList());
+        const QStringList left = QFileInfo(f.path).dir().entryList({ QStringLiteral("*.copia-v*") });
+        QCOMPARE(left, QStringList());
+    }
+#endif
+
+    // El diario no se puede quitar (en Windows, lo tiene abierto el antivirus): no se cambia nada.
+    void ifTheJournalCannotBeMovedNothingChanges()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        const QString backup = f.backups.make(*f.store, at(0));
+        f.close();
+        QFile file(f.path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QByteArray(5000, 'z'));
+        file.close();
+        QVERIFY(QDir().mkpath(f.path + QStringLiteral("-wal/x")));
+        QVERIFY(fails([&] { f.backups.restore(backup); }));
+        QCOMPARE(contents(f.path), QByteArray(5000, 'z'));
+        QVERIFY(QDir(f.path + QStringLiteral("-wal/x")).exists());
+        QCOMPARE(QFileInfo(f.path).dir().entryList({ QStringLiteral("*antes-de*"), QStringLiteral("*parcial*") }), QStringList());
+    }
+
+    // Un catálogo sano de una versión más moderna no se cambia por una copia vieja.
+    void aNewerCatalogIsNotReplaced()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        const QString backup = f.backups.make(*f.store, at(0));
+        f.close();
+        QList<Migration> newer = builtInMigrations();
+        newer.append({ newer.last().version + 1, QStringLiteral("futuro"), { QStringLiteral("CREATE TABLE futuro (a TEXT) STRICT") } });
+        Store::open(f.path, newer).reset();
+        const QByteArray before = contents(f.path);
+        QVERIFY(fails([&] { f.backups.restore(backup); }));
+        QCOMPARE(contents(f.path), before);
+    }
+
+    // Ni al abrir ni al recuperar se toca un fichero que no es un catálogo: puede ser un libro, o la
+    // base de datos de Calibre.
+    void foreignFilesAreNotTouched_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("una base de datos") << QStringLiteral("metadata.db") << QStringLiteral("delete");
+        QTest::newRow("una base de datos con diario") << QStringLiteral("metadata.db") << QStringLiteral("wal");
+        QTest::newRow("un libro") << QStringLiteral("El faro.epub") << QString();
+        QTest::newRow("un libro vacío") << QStringLiteral("Nada.epub") << QStringLiteral("vacío");
+    }
+
+    void foreignFilesAreNotTouched()
+    {
+        QFETCH(QString, name);
+        QFETCH(QString, mode);
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        const QString backup = f.backups.make(*f.store, at(0));
+        QDir().mkpath(f.dir.filePath(QStringLiteral("ajena")));
+        const QString path = f.dir.filePath(QStringLiteral("ajena/") + name);
+        if (mode.isEmpty() || mode == QStringLiteral("vacío")) {
+            QFile book(path);
+            QVERIFY(book.open(QIODevice::WriteOnly));
+            if (mode.isEmpty())
+                book.write("PK\x03\x04 un libro que no es una base de datos");
+        } else {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("ajena"));
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QSqlQuery(db).exec(QStringLiteral("PRAGMA journal_mode = ") + mode);
+            QSqlQuery(db).exec(QStringLiteral("CREATE TABLE books (id INTEGER)"));
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("ajena"));
+        const QByteArray before = contents(path);
+        const QStringList files = QFileInfo(path).dir().entryList(QDir::Files | QDir::Hidden);
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(fails([&] { Store::open(path); }));
+        QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(contents(path), before);
+        QCOMPARE(QFileInfo(path).dir().entryList(QDir::Files | QDir::Hidden), files);
+        QVERIFY(fails([&] { Backups(path).restore(backup); }));
+        QCOMPARE(contents(path), before);
+        QCOMPARE(QFileInfo(path).dir().entryList(QDir::Files | QDir::Hidden), files);
+    }
+
+    // Al acabarse la luz el fichero puede quedar vacío: si hay copias, no es un catálogo nuevo.
+    void anEmptiedCatalogIsNotANewOne()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        const QString backup = f.backups.make(*f.store, at(0));
+        f.close();
+        QFile(f.path).resize(0);
+        try {
+            f.reopen();
+            QFAIL("se ha tomado por un catálogo nuevo");
+        } catch (const Error &e) {
+            QCOMPARE(e.kind(), Error::Kind::Damaged);
+        }
+        f.backups.restore(backup);
+        f.reopen();
+        QCOMPARE(f.collections(), QStringList { QStringLiteral("Uno") });
+        // Sin copias, es que se cerró nada más empezar.
+        const QString fresh = f.dir.filePath(QStringLiteral("otro/catalogo.sqlite"));
+        QDir().mkpath(f.dir.filePath(QStringLiteral("otro")));
+        QFile empty(fresh);
+        QVERIFY(empty.open(QIODevice::WriteOnly));
+        empty.close();
+        QVERIFY(Store::open(fresh)->collections().isEmpty());
+    }
+
+    void theKindOfErrorIsKnown()
+    {
+        Fixture f;
+        f.close();
+        const QByteArray good = contents(f.path);
+        QFile file(f.path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QByteArray(5000, 'z'));
+        file.close();
+        const auto kind = [&] {
+            try {
+                Store::open(f.path);
+            } catch (const Error &e) {
+                return e.kind();
+            }
+            return Error::Kind::Other;
+        };
+        QCOMPARE(kind(), Error::Kind::Damaged);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(good);
+        file.close();
+        QList<Migration> newer = builtInMigrations();
+        newer.append({ newer.last().version + 1, QStringLiteral("futuro"), { QStringLiteral("CREATE TABLE futuro (a TEXT) STRICT") } });
+        Store::open(f.path, newer).reset();
+        QCOMPARE(kind(), Error::Kind::Newer);
+    }
+
+    // Mientras se recupera una copia, nadie abre el catálogo.
+    void openingWaitsForARestore()
+    {
+        Fixture f;
+        f.close();
+        std::atomic<bool> held { false };
+        std::thread other([&] {
+            QLockFile lock(f.path + QStringLiteral(".bloqueo"));
+            lock.setStaleLockTime(0);
+            if (lock.lock()) {
+                held = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(600));
+            }
+        });
+        while (!held)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        QElapsedTimer timer;
+        timer.start();
+        f.reopen();
+        const qint64 waited = timer.elapsed();
+        other.join();
+        QVERIFY2(waited > 300, qPrintable(QString::number(waited)));
+    }
+
+    // Un candado vacío, de un cierre a destiempo, no deja sin copias ni sin recuperar para siempre.
+    void anEmptyLockIsNotForever()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        const auto empty = [](const QString &path) {
+            QFile file(path);
+            if (file.open(QIODevice::WriteOnly))
+                file.setFileTime(QDateTime::currentDateTime().addDays(-1), QFileDevice::FileModificationTime);
+        };
+        QDir().mkpath(f.backups.folder());
+        empty(f.backups.folder() + QStringLiteral("/.bloqueo"));
+        const QString backup = f.backups.make(*f.store, at(0));
+        QVERIFY(!backup.isEmpty());
+        f.close();
+        empty(f.path + QStringLiteral(".bloqueo"));
+        f.backups.restore(backup);
+        empty(f.path + QStringLiteral(".bloqueo"));
+        QElapsedTimer timer;
+        timer.start();
+        f.reopen();
+        QVERIFY(timer.elapsed() < 5000);
+    }
+
+#ifdef Q_OS_UNIX
+    // Con el catálogo detrás de un enlace, sigue estando donde lo puso el usuario.
+    void aLinkedCatalogStaysLinked()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Uno"));
+        f.close();
+        const QString link = f.dir.filePath(QStringLiteral("enlace/catalogo.sqlite"));
+        QDir().mkpath(f.dir.filePath(QStringLiteral("enlace")));
+        QVERIFY(QFile::link(f.path, link));
+        f.store = Store::open(link);
+        Backups backups(link);
+        const QString backup = backups.make(*f.store, at(0));
+        f.add(QStringLiteral("Dos"));
+        // La carpeta que contiene el catálogo no puede ser una colección, se llegue por donde se llegue.
+        QVERIFY(fails([&] { f.store->addCollection(QStringLiteral("Mala"), QFileInfo(f.path).absolutePath()); }));
+        f.close();
+        backups.restore(backup);
+        QVERIFY(QFileInfo(link).isSymbolicLink());
+        f.store = Store::open(f.path);
+        QCOMPARE(f.collections(), QStringList { QStringLiteral("Uno") });
+    }
+#endif
+
+    // Los nombres con signos de comodín no hacen que se limpie lo que no es suyo.
+    void theNameIsNotAPattern()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("c[ab]*.sqlite"));
+#ifdef Q_OS_WIN
+        QSKIP("Windows no admite ese nombre.");
+#endif
+        const auto store = Store::open(path);
+        Backups backups(path);
+        QDir().mkpath(backups.folder());
+        QFile other(backups.folder() + QStringLiteral("/ca-otra-cosa.parcial"));
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.close();
+        QVERIFY(!backups.make(*store, at(0)).isEmpty());
+        QVERIFY(other.exists());
     }
 
     void leftoversAreCleaned()

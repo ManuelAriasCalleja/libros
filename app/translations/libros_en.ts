@@ -229,6 +229,13 @@
     </message>
 </context>
 <context>
+    <name>Session</name>
+    <message>
+        <source>Se ha recuperado la copia de seguridad.</source>
+        <translation>The backup has been restored.</translation>
+    </message>
+</context>
+<context>
     <name>Store</name>
     <message>
         <source>Ha fallado el catálogo de libros.</source>
@@ -317,6 +324,10 @@
     <message>
         <source>Ya hay otro autor con ese nombre. Si son la misma persona, elige los dos y únelos.</source>
         <translation>There is already another author with that name. If they are the same person, select both and merge them.</translation>
+    </message>
+    <message>
+        <source>El fichero no es un catálogo de Libros, o está estropeado.</source>
+        <translation>The file is not a Libros catalog, or it is damaged.</translation>
     </message>
 </context>
 <context>
@@ -418,6 +429,10 @@
     <message>
         <source>&amp;Cerrar</source>
         <translation>&amp;Close</translation>
+    </message>
+    <message>
+        <source>%1 — el que había al recuperar una copia</source>
+        <translation>%1 — the one in use when a backup was restored</translation>
     </message>
 </context>
 <context>
@@ -1314,6 +1329,14 @@ Corrections made after that date will no longer be shown. The current catalog is
         <source>&amp;Recuperar</source>
         <translation>&amp;Restore</translation>
     </message>
+    <message>
+        <source>¿Volver al catálogo que había el %1?
+
+Las correcciones hechas después de esa fecha dejarán de verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.</source>
+        <translation>Go back to the catalog of %1?
+
+Corrections made after that date will no longer be shown. The current catalog is not deleted: it is set aside in the same folder. The books are not touched.</translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>
@@ -1419,13 +1442,6 @@ Corrections made after that date will no longer be shown. The current catalog is
     <message>
         <source>Ver</source>
         <translation>View</translation>
-    </message>
-</context>
-<context>
-    <name>Session</name>
-    <message>
-        <source>Se ha recuperado la copia de seguridad.</source>
-        <translation>The backup has been restored.</translation>
     </message>
 </context>
 </TS>

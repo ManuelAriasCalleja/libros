@@ -10,13 +10,18 @@ namespace libros {
 
 class Error : public std::runtime_error {
 public:
-    explicit Error(const QString &message, const QString &details = {});
+    // Qué se puede hacer: esperar, recuperar una copia del catálogo, actualizar el programa.
+    enum class Kind { Other, Busy, Damaged, Newer };
+
+    explicit Error(const QString &message, const QString &details = {}, Kind kind = Kind::Other);
     const QString &message() const { return message_; }
     const QString &details() const { return details_; }
+    Kind kind() const { return kind_; }
 
 private:
     QString message_;
     QString details_;
+    Kind kind_;
 };
 
 } // namespace libros

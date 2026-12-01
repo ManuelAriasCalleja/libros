@@ -4,6 +4,8 @@
 add_library(libros_core STATIC
     src/AuthorNames.cpp
     src/Backups.cpp
+    src/CatalogFile.cpp
+    src/CatalogFile.hpp
     src/DirectoryWalker.cpp
     src/Errors.cpp
     src/Export.cpp

@@ -39,7 +39,8 @@ BackupsDialog::BackupsDialog(const QList<Backup> &backups, QWidget *parent)
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     const QLocale locale;
     for (int i = 0; i < backups.size(); ++i) {
-        table_->setItem(i, 0, new QTableWidgetItem(backupDate(backups[i])));
+        const QString date = backupDate(backups[i]);
+        table_->setItem(i, 0, new QTableWidgetItem(backups[i].aside ? tr("%1 — el que había al recuperar una copia").arg(date) : date));
         auto *size = new QTableWidgetItem(locale.formattedDataSize(backups[i].bytes, 1, QLocale::DataSizeTraditionalFormat));
         size->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
         table_->setItem(i, 1, size);

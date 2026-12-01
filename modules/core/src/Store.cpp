@@ -1,5 +1,7 @@
 #include "libros/Store.hpp"
 
+#include "CatalogFile.hpp"
+#include "libros/Backups.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Text.hpp"
 
@@ -24,12 +26,23 @@ namespace {
 
 Error sqlError(const QSqlError &error, const QString &sql = {})
 {
-    // 5 es SQLITE_BUSY: otro hilo, u otro programa, está escribiendo y no acaba.
-    if (error.nativeErrorCode() == QLatin1String("5"))
+    // El código puede llevar un detalle en los octetos de arriba: 261 también es «ocupado».
+    const int code = error.nativeErrorCode().toInt() & 0xff;
+    // SQLITE_BUSY y SQLITE_LOCKED: otro hilo, u otro programa, está escribiendo y no acaba.
+    if (code == 5 || code == 6)
         return Error(QCoreApplication::translate(
                          "Store", "El programa está ocupado con los libros. Inténtalo dentro de un momento."),
-            error.text());
-    return Error(QCoreApplication::translate("Store", "Ha fallado el catálogo de libros."), error.text() + QLatin1Char('\n') + sql);
+            error.text(), Error::Kind::Busy);
+    // SQLITE_CORRUPT y SQLITE_NOTADB.
+    const Error::Kind kind = code == 11 || code == 26 ? Error::Kind::Damaged : Error::Kind::Other;
+    return Error(QCoreApplication::translate("Store", "Ha fallado el catálogo de libros."),
+        error.text() + QLatin1Char('\n') + sql, kind);
+}
+
+Error damagedCatalog(const QString &path)
+{
+    return Error(QCoreApplication::translate("Store", "El fichero no es un catálogo de Libros, o está estropeado."), path,
+        Error::Kind::Damaged);
 }
 
 QString now() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
@@ -86,8 +99,32 @@ QString Store::defaultPath()
 std::unique_ptr<Store> Store::open(const QString &path, const QList<Migration> &migrations)
 {
     const QFileInfo info(path);
-    if (!QDir().mkpath(info.absolutePath()))
+    const QString real = realCatalogPath(path);
+    // Antes de nada, y sin abrirlo: al abrirla, SQLite escribe en la base de datos, aunque sea de otro.
+    switch (inspectCatalog(real)) {
+    case CatalogState::Foreign:
+        throw Error(QCoreApplication::translate("Store", "El fichero no es un catálogo de Libros."), real);
+    case CatalogState::Empty:
+        // Uno vacío es el de un programa que se cerró nada más empezar; pero si hay copias, es que se
+        // ha vaciado, y si no se llama como un catálogo, es otra cosa.
+        if (Backups(path).hasAny() || info.suffix().compare(QLatin1String("sqlite"), Qt::CaseInsensitive) != 0)
+            throw damagedCatalog(real);
+        break;
+    case CatalogState::Unknown:
+        throw damagedCatalog(real);
+    case CatalogState::Missing:
+    case CatalogState::Catalog:
+        break;
+    }
+    if (!QDir().mkpath(QFileInfo(real).absolutePath()))
         throw Error(QCoreApplication::translate("Store", "No se puede crear la carpeta del catálogo."), info.absolutePath());
+
+    // Mientras se abre, nadie lo cambia por una copia; y las migraciones, de una en una también entre
+    // programas: la ventana y la línea de órdenes pueden abrirse a la vez justo después de actualizar.
+    QLockFile lock(catalogLockPath(real));
+    if (!acquireLock(lock, 120'000) && lock.error() == QLockFile::LockFailedError)
+        throw Error(QCoreApplication::translate("Store", "Otro programa está actualizando el catálogo. Inténtalo dentro de un momento."),
+            lock.fileName(), Error::Kind::Busy);
 
     std::unique_ptr<Store> store(new Store(info.absoluteFilePath()));
     {
@@ -177,8 +214,8 @@ void Store::configure()
         try {
             mode = scalar(QStringLiteral("PRAGMA journal_mode = WAL")).toString();
             break;
-        } catch (const Error &) {
-            if (attempt >= 100)
+        } catch (const Error &e) {
+            if (attempt >= 100 || e.kind() != Error::Kind::Busy)
                 throw;
             QThread::msleep(20);
         }
@@ -211,22 +248,14 @@ int Store::checkCatalog(int target)
     if (id != catalogApplicationId && (id != 0 || objects > 0))
         throw Error(QCoreApplication::translate("Store", "El fichero no es un catálogo de Libros."), path_);
     if (current > target)
-        throw Error(QCoreApplication::translate("Store", "El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo."));
+        throw Error(QCoreApplication::translate("Store", "El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo."),
+            path_, Error::Kind::Newer);
     return current;
 }
 
 void Store::migrate(const QList<Migration> &migrations)
 {
     const int target = migrations.isEmpty() ? 0 : migrations.last().version;
-    if (checkCatalog(target) == target)
-        return;
-
-    // De uno en uno, también entre programas: la ventana y la línea de órdenes pueden abrirse a la
-    // vez justo después de actualizar, y las dos querrían hacer la copia y migrar.
-    QLockFile lock(path_ + QStringLiteral(".bloqueo"));
-    lock.setStaleLockTime(0); // una migración puede ser larga; solo caduca si su programa ha muerto
-    if (!lock.tryLock(120'000))
-        throw Error(QCoreApplication::translate("Store", "Otro programa está actualizando el catálogo. Inténtalo dentro de un momento."));
     const int current = checkCatalog(target);
     if (current == target)
         return;
@@ -253,10 +282,18 @@ void Store::backupTo(const QString &destination)
     // Primero con otro nombre: la copia solo aparece cuando está completa, y si algo falla la
     // anterior sigue ahí.
     const QString partial = destination + QStringLiteral(".parcial");
+    // Si no cabe, lo escrito no se queda ocupando el sitio que falta.
+    const auto clean = qScopeGuard([&] {
+        QFile::remove(partial);
+        QFile::remove(partial + QStringLiteral("-journal"));
+    });
     QFile::remove(partial);
     run(QStringLiteral("VACUUM INTO ?"), { text(partial) });
+    QFile written(partial);
+    const bool safe = written.open(QIODevice::ReadWrite) && syncFile(written);
+    written.close();
     QFile::remove(destination);
-    if (!QFile::rename(partial, destination))
+    if (!safe || !QFile::rename(partial, destination))
         throw Error(QCoreApplication::translate("Store", "No se ha podido guardar la copia de seguridad del catálogo."), destination);
 }
 
@@ -303,7 +340,10 @@ void Store::Transaction::commit()
 void Store::checkRoot(const QString &root, qint64 exceptId)
 {
     const QString key = rootKey(root);
-    if (pathKey(QFileInfo(path_).absoluteFilePath()).startsWith(key))
+    // Por donde lo llama el usuario, y donde está de verdad, si por el camino hay enlaces.
+    const QFileInfo real(realCatalogPath(path_));
+    const QString resolved = real.dir().canonicalPath() + QLatin1Char('/') + real.fileName();
+    if (pathKey(QFileInfo(path_).absoluteFilePath()).startsWith(key) || pathKey(resolved).startsWith(key))
         throw Error(QCoreApplication::translate("Store", "Esa carpeta contiene los datos del programa y no puede ser una colección."), root);
     const QList<Collection> all = collections();
     for (const Collection &other : all) {

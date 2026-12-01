@@ -490,12 +490,15 @@ void MainWindow::connectLibrary()
         library_.loadDuplicates();
         library_.scanAll();
     });
-    connect(&library_, &Library::openFailed, this, [this](const QString &message) {
-        // Si hay una copia de seguridad, es el momento de usarla.
+    connect(&library_, &Library::openFailed, this, [this](const QString &message, bool damaged) {
+        // Si está estropeado y hay una copia de seguridad, es el momento de usarla. Si es otra cosa (lo
+        // tiene otro programa, no hay sitio, es de una versión más moderna), sería cambiar uno bueno por
+        // uno viejo.
         const QList<Backup> backups = Backups(library_.catalogPath()).list();
-        if (backups.isEmpty() || !requestRestore)
+        const auto copy = std::find_if(backups.cbegin(), backups.cend(), [](const Backup &b) { return !b.aside; });
+        if (!damaged || copy == backups.cend() || !requestRestore)
             showError(message);
-        else if (confirmRestore(message, backups.first()))
+        else if (confirmRestore(message, *copy))
             return;
         close();
     });
@@ -854,8 +857,11 @@ void MainWindow::showBackups(const QList<Backup> &backups)
 
 bool MainWindow::confirmRestore(const QString &reason, const Backup &backup)
 {
-    QString text = tr("¿Recuperar la copia de seguridad del %1?\n\nLas correcciones hechas después de esa fecha dejarán de "
-                      "verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.")
+    QString text = (backup.aside
+            ? tr("¿Volver al catálogo que había el %1?\n\nLas correcciones hechas después de esa fecha dejarán de "
+                 "verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.")
+            : tr("¿Recuperar la copia de seguridad del %1?\n\nLas correcciones hechas después de esa fecha dejarán de "
+                 "verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan."))
                        .arg(backupDate(backup));
     if (!reason.isEmpty())
         text.prepend(reason + QStringLiteral("\n\n"));

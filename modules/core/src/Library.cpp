@@ -121,9 +121,9 @@ void Library::open()
             try {
                 emit opened(!slow_->store().collections().isEmpty());
             } catch (const Error &e) {
-                emit openFailed(e.message());
+                emit openFailed(e.message(), e.kind() == Error::Kind::Damaged);
             } catch (const std::exception &) {
-                emit openFailed(QCoreApplication::translate("Library", "No se puede abrir el catálogo de libros."));
+                emit openFailed(QCoreApplication::translate("Library", "No se puede abrir el catálogo de libros."), false);
             }
         },
         Qt::QueuedConnection);

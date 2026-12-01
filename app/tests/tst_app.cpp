@@ -11,6 +11,7 @@
 #include "PreferencesDialog.hpp"
 #include "Session.hpp"
 
+#include "libros/Migrations.hpp"
 #include "libros/formats/Formats.hpp"
 
 #include <QAction>
@@ -1381,9 +1382,33 @@ private slots:
         QCOMPARE(rows, 3);
         QCOMPARE(f.questions.size(), 1);
         QCOMPARE(f.errors, QStringList { QStringLiteral("Se ha recuperado la copia de seguridad.") });
-        QFile aside(catalog + QStringLiteral(".antes-de-recuperar"));
+        const QStringList kept = QFileInfo(catalog).dir().entryList({ QStringLiteral("*.antes-de-recuperar-*") });
+        QCOMPARE(kept.size(), 1);
+        QFile aside(QFileInfo(catalog).dir().filePath(kept.first()));
         QVERIFY(aside.open(QIODevice::ReadOnly));
         QCOMPARE(aside.readAll(), QByteArray(20000, 'z'));
+    }
+
+    // Si no se puede abrir por otra cosa, no se ofrece cambiar uno bueno por uno viejo.
+    void aNewerCatalogDoesNotOfferTheBackup()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QString catalog = f.path(QStringLiteral("datos/c.sqlite"));
+        const Backups backups(catalog);
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        f.window.reset();
+        f.library.reset();
+        QList<Migration> newer = builtInMigrations();
+        newer.append({ newer.last().version + 1, QStringLiteral("futuro"), { QStringLiteral("CREATE TABLE futuro (a TEXT) STRICT") } });
+        Store::open(catalog, newer).reset();
+        bool asked = false;
+        f.start();
+        f.window->requestRestore = [&](const QString &) { asked = true; };
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
+        QVERIFY(f.errors.first().contains(QStringLiteral("más moderna")));
+        QVERIFY(f.questions.isEmpty() && !asked);
     }
 
     // Si el catálogo no se puede abrir y hay una copia, se ofrece.

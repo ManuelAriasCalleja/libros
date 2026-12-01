@@ -85,7 +85,8 @@ public:
 
 signals:
     void opened(bool hasCollections);
-    void openFailed(const QString &message);
+    // `damaged`: el catálogo está estropeado, y tiene sentido recuperar una copia.
+    void openFailed(const QString &message, bool damaged);
     void problem(const QString &message);
 
     void searchDone(quint64 ticket, const QList<qint64> &workIds);
