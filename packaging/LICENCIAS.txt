@@ -1,6 +1,7 @@
 Libros es software libre, de Manuel Arias Calleja (C) 2026, con la licencia GNU GPL versión 3 (solo
 esa versión). El texto está en «GPL-3.txt». Se distribuye sin ninguna garantía. Se puede usar, copiar,
-modificar y distribuir, siempre con la misma licencia y con el código fuente.
+modificar y distribuir, siempre con la misma licencia y con el código fuente, que está en
+https://github.com/ManuelAriasCalleja/libros
 
 Libros incluye estas bibliotecas, sin ningún cambio por parte de Libros. El paquete de Linux las toma de
 Debian 12, con los cambios que hace Debian; incluye además otras, cada una con su licencia en la carpeta

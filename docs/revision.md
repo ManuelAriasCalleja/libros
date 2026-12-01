@@ -42,7 +42,7 @@ Empezada el 2026-12-01, sobre `ddf2bc8`. Este documento es el plan y, a medida q
 ## Resultados
 
 Acabada el mismo día. Se han encontrado unos ciento cincuenta fallos: 24 de gravedad 1, 41 de gravedad 2, y
-el resto de 3 y 4. Están arreglados todos menos lo que se dice en «Para decidir» y en «Lo que queda». Casi
+el resto de 3 y 4. Están arreglados todos menos lo que se dice en «Lo decidido» y en «Lo que queda». Casi
 todos los arreglos llevan su prueba, y las principales se han visto fallar al romper el arreglo a propósito. No
 la llevan los que aquí no se pueden reproducir (las rutas de red y el Explorador de Windows, `libros.iss`, los
 `fsync`), ni la orientación EXIF, ni el tope de memoria de los fb2; y la de los JPEG de miles de barridos no
@@ -87,17 +87,16 @@ distingue si el tope está.
 | 20 | Cruzado con una copia de un catálogo de verdad: solo coinciden frases corrientes y los autores de las especificaciones. Un nombre de ejemplo empezaba como el de un autor de verdad: se ha cambiado |
 | 21 | Las pruebas pasan en debug, asan, release, Debian 12 (Qt 6.4) y MinGW con Wine |
 
-### Para decidir (Manuel)
+### Lo decidido
 
-1. **Un nombre que se reutiliza.** Se borra `a.epub`, se escanea, y después se pone otro libro con ese mismo
-   nombre: hereda las correcciones del que había. Con la regla «la identidad es la huella» no debería; pero así
-   también se conserva lo corregido cuando se sustituye un libro por una versión mejor.
-2. **Otro disco en el mismo sitio.** Si al escanear faltan todos los libros pero hay otros, ¿es otro disco (no
-   disponibles) o se han borrado (desaparecidos)? Ahora, lo segundo.
-3. **Rehacer.** Se puede deshacer, pero no rehacer lo deshecho.
-4. **El código fuente.** Con la GPL, quien recibe el paquete tiene que poder conseguirlo: falta decir dónde.
-5. **Movido y sustituido a la vez entre dos colecciones**, si se escanea antes la de origen: su corrección se
-   queda en el sitio. Arreglarlo exige mirar las dos colecciones antes de decidir nada.
+1. **Un nombre que se reutiliza** tras borrar el libro: hereda las correcciones del que había, como hasta ahora.
+   Así se conserva lo corregido cuando se sustituye un libro por una versión mejor.
+2. **Si faltan todos los libros de una carpeta y hay otros**, se dan por borrados, como hasta ahora.
+3. **Rehacer**: hecho (migración 4).
+4. **El código fuente** está en el repositorio de GitHub, y lo dicen `LICENCIAS.txt` y el README. El repositorio
+   tiene que ser público antes de repartir el programa: si no, la dirección no le sirve a quien lo reciba.
+5. **Movido y sustituido a la vez entre dos colecciones**, escaneando antes la de origen: se queda como está. Su
+   corrección se queda en el sitio.
 
 ### Lo que queda sin comprobar
 

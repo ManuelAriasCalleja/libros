@@ -80,5 +80,5 @@ están a su lado, en `copias`: son ficheros gzip.
 ## Licencia
 
 Software libre, con la licencia [GNU GPL versión 3](LICENSE) (solo esa versión). Copyright © 2026
-Manuel Arias Calleja. Las bibliotecas que llevan los paquetes, en
+Manuel Arias Calleja. El código fuente está en <https://github.com/ManuelAriasCalleja/libros>. Las bibliotecas que llevan los paquetes, en
 [`packaging/LICENCIAS.txt`](packaging/LICENCIAS.txt).
