@@ -30,6 +30,7 @@
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPointer>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
@@ -65,11 +66,17 @@ constexpr int coverStep = 10; // de cada paso de la rueda o del teclado, en tant
 class Place {
 public:
     explicit Place(QListView *list)
+        : Place(list, list->viewport()->size())
+    {
+    }
+
+    // Con el tamaño que tenía, si está cambiando.
+    Place(QListView *list, const QSize &size)
         : list_(list)
     {
         if (!list->isVisible())
             return;
-        const QRect view = list->viewport()->rect();
+        const QRect view(QPoint(0, 0), size);
         index_ = list->currentIndex();
         if (!index_.isValid() || !view.intersects(list->visualRect(index_)))
             index_ = list->indexAt(QPoint(list->gridSize().width() / 2, list->gridSize().height() / 2));
@@ -871,6 +878,8 @@ void MainWindow::setCoverView(bool covers)
     for (QAction *action : { biggerCoversAction_, smallerCoversAction_, normalCoversAction_ })
         action->setEnabled(covers);
     (covers ? coversAction_ : tableAction_)->setChecked(true);
+    // Si la lista estaba escondida, aún no tiene su tamaño: se buscará el libro cuando lo tenga.
+    reveal_ = covers && !list_->isVisible();
     if (views_->currentWidget() != emptyPage_)
         views_->setCurrentWidget(covers ? static_cast<QWidget *>(list_) : table_);
     QModelIndex current = list_->currentIndex();
@@ -881,6 +890,20 @@ void MainWindow::setCoverView(bool covers)
     }
     if (current.isValid())
         static_cast<QAbstractItemView *>(covers ? static_cast<QAbstractItemView *>(list_) : table_)->scrollTo(current);
+    if (reveal_) {
+        QTimer::singleShot(0, this, [this] {
+            reveal_ = false;
+            fitGrid();
+            revealCurrent();
+        });
+    }
+}
+
+void MainWindow::revealCurrent()
+{
+    list_->doItemsLayout();
+    if (const QModelIndex current = list_->currentIndex(); current.isValid())
+        list_->scrollTo(current);
 }
 
 // --- Colecciones ---------------------------------------------------------------------------
@@ -1018,7 +1041,8 @@ void MainWindow::showAbout()
         int text = 0;
         for (const QString &line : { version, author, summary })
             text = std::max(text, metrics.horizontalAdvance(line));
-        const int width = qRound(photo.deviceIndependentSize().width()) + text + metrics.height() * 4;
+        // Los márgenes no dependen de la letra: con una pequeña, la medida de la letra no bastaría.
+        const int width = qRound(photo.deviceIndependentSize().width()) + text + metrics.height() * 2 + 80;
         grid->addItem(new QSpacerItem(width, 0, QSizePolicy::Minimum, QSizePolicy::Fixed), grid->rowCount(), 0, 1,
             grid->columnCount());
     }
@@ -1434,8 +1458,19 @@ void MainWindow::openCurrent()
 
 bool MainWindow::eventFilter(QObject *object, QEvent *event)
 {
-    if (event->type() == QEvent::Resize && object == list_->viewport())
-        QTimer::singleShot(0, this, &MainWindow::fitGrid);
+    // Antes de que la lista se recoloque, para saber qué se estaba mirando; y, si llegan muchos seguidos, una vez.
+    if (event->type() == QEvent::Resize && object == list_->viewport() && !resizing_) {
+        resizing_ = true;
+        // Recién aparecida, lo que tenga a la vista no es lo que se estaba mirando.
+        QTimer::singleShot(0, this, [this, place = Place(list_, static_cast<QResizeEvent *>(event)->oldSize()), reveal = reveal_] {
+            resizing_ = false;
+            fitGrid();
+            if (reveal)
+                revealCurrent();
+            else
+                place.restore();
+        });
+    }
     if (event->type() == QEvent::KeyPress) {
         const auto *key = static_cast<QKeyEvent *>(event);
         if (object == search_) {

@@ -135,6 +135,7 @@ private:
     void updateCount();
     void showPage(QWidget *page);
     void fitGrid();
+    void revealCurrent();
 
     Library &library_;
     covers::CoverLoader &covers_;
@@ -211,6 +212,8 @@ private:
     QTimer waitTimer_;
     QStringList problems_;
     bool reporting_ = false;
+    bool resizing_ = false;
+    bool reveal_ = false; // hay que poner a la vista el libro actual en cuanto las portadas tengan su tamaño
     bool refreshPending_ = false;
     qint64 issues_ = 0;
     bool issuesWanted_ = false;

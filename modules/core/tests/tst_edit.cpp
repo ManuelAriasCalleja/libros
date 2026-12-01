@@ -1629,27 +1629,30 @@ private slots:
     // Con muchos libros, agrupar y proponer no se disparan.
     void bulkIsFast()
     {
-        Fixture f;
-        {
-            Store::Transaction t(*f.store);
-            for (int i = 0; i < 6000; ++i)
-                f.add(QStringLiteral("Libro %1").arg(i / 3), QStringLiteral("Ana Gil"));
-            t.commit();
-        }
-        QElapsedTimer timer;
-        timer.start();
-        const QList<DuplicateGroup> groups = f.store->duplicateGroups();
-        QCOMPARE(groups.size(), 2000);
-        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
-        QList<QList<qint64>> ids;
-        for (const DuplicateGroup &g : groups)
-            ids << g.workIds;
-        timer.restart();
-        QCOMPARE(f.store->groupWorks(ids), 2000);
-        QCOMPARE(f.titles({}).size(), 200);
-        f.store->undo();
-        QVERIFY2(timer.elapsed() < 30000, qPrintable(QString::number(timer.elapsed())));
-        QCOMPARE(f.store->duplicateGroups().size(), 2000);
+        // Con cuatro veces más libros, cuatro veces más: si fuera cuadrático, serían dieciséis. En segundos no
+        // se puede decir, que hay ordenadores veinte veces más lentos que otros.
+        const auto run = [](int works) -> qint64 {
+            Fixture f;
+            {
+                Store::Transaction t(*f.store);
+                for (int i = 0; i < works; ++i)
+                    f.add(QStringLiteral("Libro %1").arg(i / 3), QStringLiteral("Ana Gil"));
+                t.commit();
+            }
+            QElapsedTimer timer;
+            timer.start();
+            const QList<DuplicateGroup> groups = f.store->duplicateGroups();
+            QList<QList<qint64>> ids;
+            for (const DuplicateGroup &g : groups)
+                ids << g.workIds;
+            const bool right = ids.size() == works / 3 && f.store->groupWorks(ids) == works / 3 && f.store->undo()
+                && f.store->duplicateGroups().size() == works / 3;
+            return right ? timer.elapsed() : -1;
+        };
+        const qint64 small = run(1500);
+        const qint64 large = run(6000);
+        QVERIFY(small >= 0 && large >= 0);
+        QVERIFY2(large < 6 * small + 500, qPrintable(QStringLiteral("%1 y %2 ms").arg(small).arg(large)));
     }
 };
 

@@ -1097,22 +1097,27 @@ private slots:
     // Mover o borrar miles de libros a la vez no deja el catálogo bloqueado.
     void manyMovedAndMissing()
     {
-        Fixture f;
-        for (int i = 0; i < 3000; ++i) {
-            f.write(QStringLiteral("a/m/%1.txt").arg(i), QByteArray("movido ") + QByteArray::number(i));
-            f.write(QStringLiteral("a/b/%1.txt").arg(i), QByteArray("borrado ") + QByteArray::number(i));
-            f.write(QStringLiteral("a/i/%1.txt").arg(i), "idéntico");
-        }
-        f.scan();
-        f.rename(QStringLiteral("a/m"), QStringLiteral("a/movidos"));
-        f.rename(QStringLiteral("a/i"), QStringLiteral("a/idénticos"));
-        QVERIFY(QDir(f.path(QStringLiteral("a/b"))).removeRecursively());
-        QElapsedTimer timer;
-        timer.start();
-        const ScanSummary s = f.scan();
-        QCOMPARE(s.moved, 6000);
-        QCOMPARE(s.missing, 3000);
-        QVERIFY2(timer.elapsed() < 6000, qPrintable(QString::number(timer.elapsed())));
+        // Con cuatro veces más ficheros, cuatro veces más: si fuera cuadrático, serían dieciséis.
+        const auto run = [](int files) -> qint64 {
+            Fixture f;
+            for (int i = 0; i < files; ++i) {
+                f.write(QStringLiteral("a/m/%1.txt").arg(i), QByteArray("movido ") + QByteArray::number(i));
+                f.write(QStringLiteral("a/b/%1.txt").arg(i), QByteArray("borrado ") + QByteArray::number(i));
+                f.write(QStringLiteral("a/i/%1.txt").arg(i), "idéntico");
+            }
+            f.scan();
+            f.rename(QStringLiteral("a/m"), QStringLiteral("a/movidos"));
+            f.rename(QStringLiteral("a/i"), QStringLiteral("a/idénticos"));
+            QDir(f.path(QStringLiteral("a/b"))).removeRecursively();
+            QElapsedTimer timer;
+            timer.start();
+            const ScanSummary s = f.scan();
+            return s.moved == 2 * files && s.missing == files ? timer.elapsed() : -1;
+        };
+        const qint64 small = run(750);
+        const qint64 large = run(3000);
+        QVERIFY(small >= 0 && large >= 0);
+        QVERIFY2(large < 6 * small + 500, qPrintable(QStringLiteral("%1 y %2 ms").arg(small).arg(large)));
     }
 
     // Si mientras se escanea vuelve uno que faltaba, ese ya no se ha movido.

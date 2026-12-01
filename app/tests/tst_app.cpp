@@ -912,7 +912,9 @@ private slots:
             QVERIFY(label);
             const QString line = QStringLiteral("Catálogo de libros electrónicos en Qt6 + C++20.");
             QVERIFY(box->text().contains(line));
-            QTRY_VERIFY(label->width() >= label->fontMetrics().horizontalAdvance(line));
+            const int needed = label->fontMetrics().horizontalAdvance(line);
+            QTRY_VERIFY2(label->width() >= needed, qPrintable(QStringLiteral("%1 puntos: %2 de %3, ventana %4, foto %5, pantalla %6")
+                    .arg(font).arg(label->width()).arg(needed).arg(box->width()).arg(box->iconPixmap().width()).arg(box->screen()->availableSize().width())));
             QVERIFY(box->width() > width);
             QVERIFY(box->iconPixmap().width() > photo);
             width = box->width();
@@ -1949,14 +1951,17 @@ private slots:
         Fixture f;
         f.write(QStringLiteral("libros/a.epub"), coverEpub(Qt::red, QStringLiteral("Rojo")));
         f.startWithBooks(1);
-        const auto height = [&] { return f.window->model()->index(0, 0).data(BookModel::CoverRole).value<QPixmap>().height(); };
-        f.window->model()->setCoverHeight(60);
+        // Un modelo aparte: al de la ventana le pone ella la altura, cuando se recoloca.
+        BookModel model(*f.library, *f.covers);
+        model.setResults(f.window->model()->works());
+        const auto height = [&] { return model.index(0, 0).data(BookModel::CoverRole).value<QPixmap>().height(); };
+        model.setCoverHeight(60);
         QTRY_COMPARE(height(), 90);
-        f.window->model()->setCoverHeight(170);
+        model.setCoverHeight(170);
         QTRY_COMPARE(height(), 180);
-        f.window->model()->setCoverHeight(400);
+        model.setCoverHeight(400);
         QTRY_COMPARE(height(), 300);
-        QVERIFY(isColor(f.window->model()->index(0, 0).data(BookModel::CoverRole).value<QPixmap>(), Qt::red));
+        QVERIFY(isColor(model.index(0, 0).data(BookModel::CoverRole).value<QPixmap>(), Qt::red));
     }
 
     // --- Filtros y búsquedas guardadas ----------------------------------------------------------
@@ -2248,6 +2253,38 @@ private slots:
         QVERIFY(list->viewport()->rect().intersects(list->visualRect(f.window->model()->index(200, 0))));
         QTest::keyClick(list, Qt::Key_Right);
         QCOMPARE(list->currentIndex().row(), 201);
+    }
+
+    // El libro que se miraba sigue a la vista al ir a las portadas aunque la ventana haya cambiado de tamaño
+    // mientras tanto, y también al cambiarla con las portadas puestas.
+    void resizingKeepsThePlace()
+    {
+        Fixture f;
+        for (int i = 0; i < 300; ++i)
+            f.write(QStringLiteral("libros/Nadal, Eva - Viaje %1.txt").arg(i, 3, 10, QLatin1Char('0')), "hola");
+        f.startWithBooks(300);
+        QListView *list = f.window->coverList();
+        const auto visible = [&](int row) {
+            return list->viewport()->rect().intersects(list->visualRect(f.window->model()->index(row, 0)));
+        };
+        for (const QSize size : { QSize(1400, 600), QSize(1000, 900), QSize(1250, 500) }) {
+            f.window->setCoverView(false);
+            QTest::qWait(50);
+            f.window->resize(size);
+            QTest::qWait(50);
+            f.window->table()->scrollTo(f.window->model()->index(200, 0));
+            QTest::mouseClick(f.window->table()->viewport(), Qt::LeftButton, {},
+                f.window->table()->visualRect(f.window->model()->index(200, 1)).center());
+            QCOMPARE(f.window->selectedWorks().size(), 1);
+            f.window->setCoverView(true);
+            QTest::qWait(100);
+            QVERIFY2(visible(200), qPrintable(QStringLiteral("a las portadas, %1").arg(size.width())));
+        }
+        for (const QSize size : { QSize(1600, 700), QSize(950, 700), QSize(1300, 1000), QSize(1100, 420) }) {
+            f.window->resize(size);
+            QTest::qWait(100);
+            QVERIFY2(visible(200), qPrintable(QStringLiteral("con las portadas, %1").arg(size.width())));
+        }
     }
 
     // Con cualquier letra, los botones de corregir están en la pantalla.
