@@ -117,6 +117,18 @@ Hecho:
   miraba sigue a la vista. Con 100 000 libros ningún paso pasa de 30 ms (NF-7). Las miniaturas son
   de 240 × 360: con las portadas muy grandes en pantallas densas se ven algo borrosas.
 
+- **Revisión exhaustiva** ([`docs/revision.md`](revision.md)): qué se miró, qué se encontró y qué queda por
+  decidir. Lo que cambia para quien programe:
+  - `CatalogFile` mira la cabecera del catálogo antes de abrirlo y lleva los candados: uno mientras se migra o
+    se recupera una copia, y otro, entre procesos, mientras se escanea.
+  - La **migración 3** añade `distinto_grupo` («no son el mismo» de un grupo grande, que por parejas serían
+    cientos de miles) y pone al día `autor_orden`.
+  - El escáner distingue lo que no se ha podido mirar de lo que no está en cada paso, y empareja los movidos
+    también cuando se ven tarde. Cambiar algo ahí sin pasar el modelo aleatorio es jugársela.
+  - `SafeXml` para todo el XML, y topes en cada lector. Con la versión nueva de los lectores de epub, mobi, fb2,
+    zip y rar, el primer escaneo relee esos ficheros.
+  - Las correcciones pendientes se guardan al cerrar, y se reintentan si el catálogo está ocupado.
+
 Falta:
 
 - El paquete de Linux es un `.tar.gz` y no un AppImage.

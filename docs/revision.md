@@ -41,3 +41,67 @@ Empezada el 2026-12-01, sobre `ddf2bc8`. Este documento es el plan y, a medida q
 
 ## Resultados
 
+Acabada el mismo día. Se han encontrado unos ciento cincuenta fallos: 24 de gravedad 1, 41 de gravedad 2, y
+el resto de 3 y 4. Están arreglados todos menos lo que se dice en «Para decidir» y en «Lo que queda». Cada
+arreglo lleva su prueba, que se ha roto a propósito para ver que lo nota.
+
+### Los que perdían datos o tocaban lo que no debían
+
+- **Correcciones perdidas o en otro libro**: si el fichero no se podía leer un momento (disco, red, permisos),
+  si se movía entre colecciones a la vez que otro ocupaba su sitio, si la carpeta se desconectaba a mitad del
+  escaneo, si dos programas escaneaban a la vez, o si se cerraba el programa con cambios sin guardar.
+- **La ventana actuaba sobre otro libro** que el que enseñaba, con Control y clic o Control y las flechas. Un
+  refresco cambiaba lo elegido. Control+Z mantenido lo deshacía todo.
+- **Copias de seguridad**: recuperar dos veces pisaba el catálogo apartado; con el reloj atrasado se borraba
+  la copia recién hecha; un cierre a destiempo dejaba un catálogo vacío.
+- **Recortar la caché** borraba fotos si se ponía la caché en una carpeta con fotos. **Abrir** como catálogo
+  una base de datos ajena escribía en ella. El **instalador** borraba lo que el usuario guardase en la carpeta.
+- **Un epub de unos cientos de octetos**, con un XML muy anidado, tiraba el programa en cada arranque.
+
+### Punto por punto
+
+| | Resultado |
+| --- | --- |
+| 1 | Cobertura del 92 %. No probaban nada la línea de órdenes (ya tiene pruebas) ni `main.cpp` |
+| 2 | gcc, clang, clang-tidy, cppcheck y shellcheck: sin avisos que sean fallos |
+| 3 | Cinco revisores; de ahí salen casi todos los fallos |
+| 4 | 9,7 millones de entradas con ASan y UBSan, la mitad ya con los arreglos: ningún acceso indebido |
+| 5 | Propiedades con entradas al azar de textos, nombres, fechas y búsqueda: arreglado lo que salió |
+| 6 | El modelo aleatorio, con 400 semillas en total (28 000 escaneos): ninguna diferencia |
+| 7 | strace: ninguna escritura, ni fichero creado, en la colección. Repetido con el paquete final |
+| 8 | Deshacer, con 600 semillas: exacto |
+| 9 | Muerto en cada operación de disco al escanear, copiar y recuperar (207 pasos): nunca se pierde nada |
+| 10 | Migración 3 (nueva) probada con copias de catálogos de verdad de las versiones 1 y 2 |
+| 11 | TSan: ninguna carrera propia. Los avisos que da son de Qt, que no está compilado con él |
+| 12 | Con 104 000 libros nada para la ventana más de 100 ms. Ningún atajo repetido, en los dos idiomas. Corregir cabe con letra de 32 puntos |
+| 13 | Caché estropeada, sin permisos o imposible: las portadas salen igual. Imágenes hostiles, acotadas |
+| 14 | Toda orden mal escrita se rechaza antes de abrir nada; códigos de salida; `/dev/full`; interrupción |
+| 15 | 100 000 libros inventados: búsqueda, 20 ms; escanear, 5 300 ficheros por segundo; reescaneo, 1,4 s; repetidos, 0,4 s; 133 MB con la ventana abierta |
+| 16 | Compila con MinGW y pasan las 13 pruebas con Wine, también las de la ventana. Un catálogo pasa de Linux a Windows y vuelve |
+| 17 | Paquete e instalador de Linux probados en Debian 12 y Fedora 43. El de Windows no se ha podido hacer aquí |
+| 18 | Requisito por requisito: todo lo de las fases 1, 2, 3 y 5 está. B-5, B-6 y NF-2, descartados con la fase 4 |
+| 19 | Los 341 textos, traducidos y con las mismas marcas que el original. «catalog» en todo el inglés |
+| 20 | Cruzado con una copia de un catálogo de verdad: solo coinciden frases corrientes |
+| 21 | Las pruebas pasan en debug, asan, release, Debian 12 (Qt 6.4) y MinGW con Wine |
+
+### Para decidir (Manuel)
+
+1. **Un nombre que se reutiliza.** Se borra `a.epub`, se escanea, y después se pone otro libro con ese mismo
+   nombre: hereda las correcciones del que había. Con la regla «la identidad es la huella» no debería; pero así
+   también se conserva lo corregido cuando se sustituye un libro por una versión mejor.
+2. **Otro disco en el mismo sitio.** Si al escanear faltan todos los libros pero hay otros, ¿es otro disco (no
+   disponibles) o se han borrado (desaparecidos)? Ahora, lo segundo.
+3. **Rehacer.** Se puede deshacer, pero no rehacer lo deshecho.
+4. **El código fuente.** Con la GPL, quien recibe el paquete tiene que poder conseguirlo: falta decir dónde.
+5. **Movido y sustituido a la vez entre dos colecciones**, si se escanea antes la de origen: su corrección se
+   queda en el sitio. Arreglarlo exige mirar las dos colecciones antes de decidir nada.
+
+### Lo que queda sin comprobar
+
+- El instalador de Windows y la compilación con MSVC: solo se pueden hacer en la compilación remota, que no se
+  ha lanzado. El código para Windows nuevo (enlaces a carpetas, identidad de las carpetas, el Explorador) se ha
+  probado con Wine, no con Windows.
+- Con 20 000 etiquetas, cada letra que se escribe en el filtro de etiquetas tarda 130 ms (NF-7 pide 100).
+- Corregir o agrupar 100 000 libros de una vez tarda unos 20 s; si se cierra el programa, acaba de guardarlo
+  antes de terminar.
+- Un disco, una red o un escritorio de verdad: se han simulado.
