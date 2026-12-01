@@ -2095,6 +2095,20 @@ private slots:
         QTRY_VERIFY(f.undoText().isEmpty());
     }
 
+    // Al cambiar el tema, los recuentos del panel cambian de color con lo demás.
+    void themeChange()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QPalette before = QApplication::palette();
+        QPalette dark = before;
+        dark.setColor(QPalette::PlaceholderText, QColor(1, 200, 3));
+        f.window->filters()->setPalette(dark);
+        QTreeWidgetItem *item = f.window->filters()->tree()->topLevelItem(0);
+        QCOMPARE(item->foreground(1).color().rgb(), QColor(1, 200, 3).rgb());
+    }
+
     void fromTheListToTheCovers()
     {
         Fixture f;

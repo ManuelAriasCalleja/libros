@@ -5,6 +5,7 @@
 
 #include <QCompleter>
 #include <QDate>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLineEdit>
@@ -202,6 +203,14 @@ void FilterPanel::retranslate()
     clear_->setText(tr("&Quitar filtros"));
     setFacets(facets_);
     updateChips();
+}
+
+// Al pasar del tema claro al oscuro, los recuentos se quedaban del color de antes.
+void FilterPanel::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && !updating_)
+        setFacets(Facets(facets_));
 }
 
 void FilterPanel::setFacets(const Facets &facets)

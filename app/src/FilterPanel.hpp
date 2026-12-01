@@ -58,6 +58,9 @@ signals:
     void savedSearchChosen(const libros::SavedSearch &search);
     void savedSearchMenuRequested(const libros::SavedSearch &search, const QPoint &globalPosition);
 
+protected:
+    void changeEvent(QEvent *event) override;
+
 private:
     void changed();
     void updateChips();
