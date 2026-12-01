@@ -42,8 +42,11 @@ Empezada el 2026-12-01, sobre `ddf2bc8`. Este documento es el plan y, a medida q
 ## Resultados
 
 Acabada el mismo día. Se han encontrado unos ciento cincuenta fallos: 24 de gravedad 1, 41 de gravedad 2, y
-el resto de 3 y 4. Están arreglados todos menos lo que se dice en «Para decidir» y en «Lo que queda». Cada
-arreglo lleva su prueba, que se ha roto a propósito para ver que lo nota.
+el resto de 3 y 4. Están arreglados todos menos lo que se dice en «Para decidir» y en «Lo que queda». Casi
+todos los arreglos llevan su prueba, y las principales se han visto fallar al romper el arreglo a propósito. No
+la llevan los que aquí no se pueden reproducir (las rutas de red y el Explorador de Windows, `libros.iss`, los
+`fsync`), ni la orientación EXIF, ni el tope de memoria de los fb2; y la de los JPEG de miles de barridos no
+distingue si el tope está.
 
 ### Los que perdían datos o tocaban lo que no debían
 
@@ -67,21 +70,21 @@ arreglo lleva su prueba, que se ha roto a propósito para ver que lo nota.
 | 3 | Cinco revisores; de ahí salen casi todos los fallos |
 | 4 | 9,7 millones de entradas con ASan y UBSan, la mitad ya con los arreglos: ningún acceso indebido |
 | 5 | Propiedades con entradas al azar de textos, nombres, fechas y búsqueda: arreglado lo que salió |
-| 6 | El modelo aleatorio, con 400 semillas en total (28 000 escaneos): ninguna diferencia |
+| 6 | El modelo aleatorio, con 410 semillas en total (28 000 escaneos): ninguna diferencia |
 | 7 | strace: ninguna escritura, ni fichero creado, en la colección. Repetido con el paquete final |
 | 8 | Deshacer, con 600 semillas: exacto |
 | 9 | Muerto en cada operación de disco al escanear, copiar y recuperar (207 pasos): nunca se pierde nada |
 | 10 | Migración 3 (nueva) probada con copias de catálogos de verdad de las versiones 1 y 2 |
 | 11 | TSan: ninguna carrera propia. Los avisos que da son de Qt, que no está compilado con él |
-| 12 | Con 104 000 libros nada para la ventana más de 100 ms. Ningún atajo repetido, en los dos idiomas. Corregir cabe con letra de 32 puntos |
-| 13 | Caché estropeada, sin permisos o imposible: las portadas salen igual. Imágenes hostiles, acotadas |
+| 12 | Con 104 000 libros casi nada para la ventana más de 80 ms; lo peor, 103 (abrir Autores, y elegir 50 000 libros en 25 trozos). Ningún atajo repetido, en los dos idiomas. Corregir cabe con letra de 32 puntos |
+| 13 | Caché estropeada, o un fichero donde tendría que ir la carpeta: las portadas salen igual. Imágenes hostiles, acotadas |
 | 14 | Toda orden mal escrita se rechaza antes de abrir nada; códigos de salida; `/dev/full`; interrupción |
 | 15 | 100 000 libros inventados: búsqueda, 20 ms; escanear, 5 300 ficheros por segundo; reescaneo, 1,4 s; repetidos, 0,4 s; 133 MB con la ventana abierta |
-| 16 | Compila con MinGW y pasan las 13 pruebas con Wine, también las de la ventana. Un catálogo pasa de Linux a Windows y vuelve |
+| 16 | Compila con MinGW y pasan las 13 pruebas con Wine, también las de la ventana; se saltan 15 casos, casi todos de permisos, que Wine no imita. Un catálogo pasa de Linux a Windows y vuelve |
 | 17 | Paquete e instalador de Linux probados en Debian 12 y Fedora 43. El de Windows no se ha podido hacer aquí |
 | 18 | Requisito por requisito: todo lo de las fases 1, 2, 3 y 5 está. B-5, B-6 y NF-2, descartados con la fase 4 |
 | 19 | Los 341 textos, traducidos y con las mismas marcas que el original. «catalog» en todo el inglés |
-| 20 | Cruzado con una copia de un catálogo de verdad: solo coinciden frases corrientes |
+| 20 | Cruzado con una copia de un catálogo de verdad: solo coinciden frases corrientes y los autores de las especificaciones. Un nombre de ejemplo empezaba como el de un autor de verdad: se ha cambiado |
 | 21 | Las pruebas pasan en debug, asan, release, Debian 12 (Qt 6.4) y MinGW con Wine |
 
 ### Para decidir (Manuel)
