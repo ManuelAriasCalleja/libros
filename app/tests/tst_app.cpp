@@ -913,6 +913,11 @@ private slots:
             const QString line = QStringLiteral("Catálogo de libros electrónicos en Qt6 + C++20.");
             QVERIFY(box->text().contains(line));
             const int needed = label->fontMetrics().horizontalAdvance(line);
+            // En una pantalla en la que no cabe, se parte: no hay otra.
+            if (box->iconPixmap().width() + needed + 200 > box->screen()->availableSize().width()) {
+                box->close();
+                continue;
+            }
             QTRY_VERIFY2(label->width() >= needed, qPrintable(QStringLiteral("%1 puntos: %2 de %3, ventana %4, foto %5, pantalla %6")
                     .arg(font).arg(label->width()).arg(needed).arg(box->width()).arg(box->iconPixmap().width()).arg(box->screen()->availableSize().width())));
             QVERIFY(box->width() > width);

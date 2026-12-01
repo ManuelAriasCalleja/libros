@@ -11,8 +11,12 @@
 
 #include <QBuffer>
 #include <QElapsedTimer>
+#include <QRegularExpression>
 #include <QTest>
+#include <QXmlStreamReader>
 #include <QtEndian>
+
+#include <algorithm>
 
 #include <zlib.h>
 
@@ -20,6 +24,26 @@ using namespace libros;
 using namespace libros::test;
 
 namespace {
+
+// Cuánto más despacio va este ordenador que uno corriente: con MSVC en depuración, veinte veces. Los límites
+// de tiempo son para ver que algo no se dispara, no para medir el ordenador.
+qint64 allowed(qint64 ms)
+{
+    static const double factor = [] {
+        QElapsedTimer timer;
+        timer.start();
+        const QString text = QStringLiteral("<a>") + QStringLiteral("<b>Título largo &amp; más</b>").repeated(40000) + QStringLiteral("</a>");
+        QXmlStreamReader xml(text);
+        QString all;
+        while (!xml.atEnd()) {
+            xml.readNext();
+            all += xml.text();
+        }
+        all.remove(QRegularExpression(QStringLiteral("[aeiou]")));
+        return std::clamp(double(timer.elapsed()) / 40, 1.0, 25.0);
+    }();
+    return qint64(double(ms) * factor);
+}
 
 void be16(QByteArray &out, quint32 v)
 {
@@ -329,7 +353,7 @@ private slots:
         QTest::newRow("muy anidado") << "<dc:title>T" + repeated("<b>", 300000) + "</dc:title>";
         QTest::newRow("anidado en la descripción") << "<dc:title>T</dc:title><dc:description>" + repeated("<p>", 300000);
         QByteArray attributes("<dc:title");
-        for (int i = 0; i < 60000; ++i)
+        for (int i = 0; i < 120000; ++i)
             attributes += " a" + QByteArray::number(i) + "='1'";
         QTest::newRow("muchos atributos") << attributes + ">T</dc:title>";
         QByteArray tags;
@@ -356,14 +380,14 @@ private slots:
         const ReadResult r = readWith(epub, makeEpub(o));
         const ResolvedBook book = resolveBook(r.metadata, std::nullopt, {}, QStringLiteral("x.epub"), [](const QString &) { return false; });
         QVERIFY(book.title.size() <= 1000 && book.people.size() <= 200 && book.current.tags.size() <= 200);
-        QVERIFY2(timer.elapsed() < 4000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(4000), qPrintable(QString::number(timer.elapsed())));
         // Lo mismo, en los demás que llevan XML.
         timer.start();
         readWith(formats::makeFb2Reader(), "<FictionBook><description><title-info><book-title>" + metadata + "</book-title><annotation>" + metadata);
         ZipBuilder zip;
         zip.add(QStringLiteral("ComicInfo.xml"), "<ComicInfo><Title>" + metadata + "</Title></ComicInfo>");
         readWith(formats::makeCbzReader(), zip.build());
-        QVERIFY2(timer.elapsed() < 8000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(8000), qPrintable(QString::number(timer.elapsed())));
     }
 
     // Lo que se lee del PDF entre todas sus partes tiene un tope, y las vacías no se leen una a una.
@@ -378,7 +402,7 @@ private slots:
         QElapsedTimer timer;
         timer.start();
         pdfInfo(empty);
-        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(2000), qPrintable(QString::number(timer.elapsed())));
         // Muchas secciones que se descomprimen en megas, con filas de un octeto.
         QByteArray bomb("%PDF-1.5\n");
         const QByteArray zeros = flate(QByteArray(20 * 1024 * 1024, '\0'));
@@ -393,11 +417,11 @@ private slots:
         bomb += "startxref\n" + QByteArray::number(previous) + "\n%%EOF";
         timer.start();
         pdfInfo(bomb);
-        QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(5000), qPrintable(QString::number(timer.elapsed())));
         // Un título lleno de «(1)(1)(1)…» no tarda segundos en limpiarse.
         timer.start();
         resolvePdf(QStringLiteral("x.pdf"), QStringLiteral("(1)").repeated(20000), {});
-        QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY2(timer.elapsed() < allowed(1000), qPrintable(QString::number(timer.elapsed())));
     }
 
     // Defectos corrientes, que no son motivo para quedarse sin los datos.
