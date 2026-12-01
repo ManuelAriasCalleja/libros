@@ -4,6 +4,7 @@
 #include "libros/Hash.hpp"
 #include "libros/Text.hpp"
 #include "libros/Values.hpp"
+#include "libros/WatchedFile.hpp"
 
 #include <QFile>
 #include <QHash>
@@ -14,7 +15,9 @@
 #include <QUrl>
 #include <QUuid>
 
+#include <cmath>
 #include <functional>
+#include <initializer_list>
 #include <stdexcept>
 
 namespace libros::formats {
@@ -23,7 +26,9 @@ namespace {
 
 const QString databaseName = QStringLiteral("metadata.db");
 const QString opfName = QStringLiteral("metadata.opf");
-constexpr qint64 maxOpf = 8 * 1024 * 1024;
+const QString coverName = QStringLiteral("cover.jpg");
+constexpr qint64 maxOpf = 4 * 1024 * 1024;
+constexpr int maxRows = 5'000'000;
 
 QString folderOf(const QString &path)
 {
@@ -60,7 +65,7 @@ public:
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name_);
         db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_OPEN_URI"));
-        db.setDatabaseName(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded) + QStringLiteral("?immutable=1"));
+        db.setDatabaseName(uriOf(path));
         ok_ = db.open();
     }
 
@@ -76,14 +81,46 @@ public:
     CalibreDatabase(const CalibreDatabase &) = delete;
     CalibreDatabase &operator=(const CalibreDatabase &) = delete;
 
+    // Con cuatro barras si es una carpeta de red: con dos, SQLite toma el servidor por otra cosa.
+    static QString uriOf(const QString &path)
+    {
+        const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(path, "/:"));
+        return QStringLiteral("file://") + (encoded.startsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + encoded
+            + QStringLiteral("?immutable=1");
+    }
+
+    // Solo las tablas de verdad: una vista puede estar hecha para no acabar nunca.
+    bool hasTables(std::initializer_list<const char *> names)
+    {
+        for (const char *name : names) {
+            QSqlQuery query(QSqlDatabase::database(name_, false));
+            query.prepare(QStringLiteral("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"));
+            query.addBindValue(QString::fromLatin1(name));
+            if (!ok_ || !query.exec() || !query.next())
+                return false;
+        }
+        return true;
+    }
+
+    // Las versiones antiguas de Calibre no tienen todas las tablas: lo que no hay, no se lee.
+    void eachIf(std::initializer_list<const char *> tables, const char *sql, const std::function<void(const QSqlQuery &)> &row)
+    {
+        if (hasTables(tables))
+            each(sql, row);
+    }
+
     void each(const char *sql, const std::function<void(const QSqlQuery &)> &row)
     {
         QSqlQuery query(QSqlDatabase::database(name_, false));
         query.setForwardOnly(true);
         if (!ok_ || !query.exec(QString::fromUtf8(sql)))
             throw std::runtime_error("no se puede leer la base de datos de Calibre");
-        while (query.next())
+        int rows = 0;
+        while (query.next()) {
+            if (++rows > maxRows)
+                throw std::runtime_error("la base de datos de Calibre es desmesurada");
             row(query);
+        }
         if (query.lastError().isValid())
             throw std::runtime_error("la base de datos de Calibre está estropeada");
     }
@@ -104,11 +141,14 @@ QHash<QString, Known> readLibrary(const QString &file, const QString &folder)
     QHash<qint64, BookMetadata> books;
     QHash<qint64, QString> paths;
     CalibreDatabase db(file);
+    if (!db.hasTables({ "books", "data" }))
+        throw std::runtime_error("no es la base de datos de Calibre");
     db.each("SELECT id, title, pubdate, series_index, path FROM books", [&](const QSqlQuery &q) {
         BookMetadata m;
         m.title = q.value(1).toString().simplified();
         m.date = normalizeDate(q.value(2).toString());
-        m.seriesIndex = q.value(3).toDouble();
+        if (const double index = q.value(3).toDouble(); std::isfinite(index))
+            m.seriesIndex = index;
         books.insert(q.value(0).toLongLong(), m);
         paths.insert(q.value(0).toLongLong(), q.value(4).toString());
     });
@@ -116,7 +156,7 @@ QHash<QString, Known> readLibrary(const QString &file, const QString &folder)
         if (const auto it = books.find(q.value(0).toLongLong()); it != books.end())
             action(*it);
     };
-    db.each("SELECT l.book, a.name, a.sort FROM books_authors_link l JOIN authors a ON a.id = l.author ORDER BY l.id",
+    db.eachIf({ "authors", "books_authors_link" }, "SELECT l.book, a.name, a.sort FROM books_authors_link l JOIN authors a ON a.id = l.author ORDER BY l.id",
         [&](const QSqlQuery &q) {
             with(q, [&](BookMetadata &m) {
                 // Calibre guarda las comas de los nombres como barras.
@@ -124,13 +164,16 @@ QHash<QString, Known> readLibrary(const QString &file, const QString &folder)
                     q.value(2).toString().replace(QLatin1Char('|'), QLatin1Char(',')), Role::Author });
             });
         });
-    db.each("SELECT l.book, s.name FROM books_series_link l JOIN series s ON s.id = l.series",
+    db.eachIf({ "series", "books_series_link" }, "SELECT l.book, s.name FROM books_series_link l JOIN series s ON s.id = l.series",
         [&](const QSqlQuery &q) { with(q, [&](BookMetadata &m) { m.series = q.value(1).toString(); }); });
-    db.each("SELECT l.book, t.name FROM books_tags_link l JOIN tags t ON t.id = l.tag ORDER BY l.id",
-        [&](const QSqlQuery &q) { with(q, [&](BookMetadata &m) { m.tags << q.value(1).toString(); }); });
-    db.each("SELECT l.book, p.name FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher",
+    db.eachIf({ "tags", "books_tags_link" }, "SELECT l.book, t.name FROM books_tags_link l JOIN tags t ON t.id = l.tag ORDER BY l.id",
+        [&](const QSqlQuery &q) { with(q, [&](BookMetadata &m) {
+            if (const QString tag = q.value(1).toString().simplified(); !tag.isEmpty())
+                m.tags << tag;
+        }); });
+    db.eachIf({ "publishers", "books_publishers_link" }, "SELECT l.book, p.name FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher",
         [&](const QSqlQuery &q) { with(q, [&](BookMetadata &m) { m.publisher = q.value(1).toString(); }); });
-    db.each("SELECT l.book, g.lang_code FROM books_languages_link l JOIN languages g ON g.id = l.lang_code "
+    db.eachIf({ "languages", "books_languages_link" }, "SELECT l.book, g.lang_code FROM books_languages_link l JOIN languages g ON g.id = l.lang_code "
             "ORDER BY l.item_order",
         [&](const QSqlQuery &q) {
             with(q, [&](BookMetadata &m) {
@@ -138,11 +181,11 @@ QHash<QString, Known> readLibrary(const QString &file, const QString &folder)
                     m.language = normalizeLanguage(q.value(1).toString());
             });
         });
-    db.each("SELECT book, text FROM comments",
+    db.eachIf({ "comments" }, "SELECT book, text FROM comments",
         [&](const QSqlQuery &q) { with(q, [&](BookMetadata &m) { m.description = stripHtml(q.value(1).toString()); }); });
-    db.each("SELECT book, val FROM identifiers WHERE type = 'isbn'",
+    db.eachIf({ "identifiers" }, "SELECT book, val FROM identifiers WHERE type = 'isbn'",
         [&](const QSqlQuery &q) { with(q, [&](BookMetadata &m) { m.isbn = normalizeIsbn(q.value(1).toString()); }); });
-    db.each("SELECT l.book, r.rating FROM books_ratings_link l JOIN ratings r ON r.id = l.rating WHERE r.rating > 0",
+    db.eachIf({ "ratings", "books_ratings_link" }, "SELECT l.book, r.rating FROM books_ratings_link l JOIN ratings r ON r.id = l.rating WHERE r.rating > 0",
         [&](const QSqlQuery &q) { with(q, [&](BookMetadata &m) { m.rating = q.value(1).toInt(); }); });
 
     QHash<qint64, quint64> signatures;
@@ -173,11 +216,20 @@ public:
             if (name.compare(databaseName, Qt::CaseInsensitive) == 0) {
                 // Un metadata.db puede no ser de Calibre, o estar estropeado: sus libros se
                 // catalogan igual, con los demás metadatos.
+                // Que no se pueda abrir ahora no es que no diga nada: vale lo que se sabía de sus libros.
+                if (!canRead(root_ + QLatin1Char('/') + entry.path)) {
+                    unknown_ << pathKey(folderOf(entry.path));
+                    unreadable_ << entry.path;
+                    continue;
+                }
                 try {
                     library_.insert(readLibrary(root_ + QLatin1Char('/') + entry.path, folderOf(entry.path)));
                 } catch (const std::exception &) {
                     unreadable_ << entry.path;
                 }
+            } else if (name.compare(coverName, Qt::CaseInsensitive) == 0) {
+                const qint64 facts[2] { entry.size, entry.mtimeMs };
+                covers_.insert(pathKey(folderOf(entry.path)), xxh64(facts, sizeof facts));
             } else {
                 const qint64 facts[2] { entry.size, entry.mtimeMs };
                 opfs_.insert(pathKey(entry.path), { entry.path, xxh64(facts, sizeof facts) | 1, entry.size });
@@ -191,40 +243,55 @@ public:
             if (it->size() > 1)
                 shared_.insert(it.key());
         }
+        // En una carpeta con varios libros, el metadata.opf solo vale para el que se llame así.
+        for (const QString &folder : std::as_const(shared_)) {
+            const auto opf = opfs_.constFind(folder + opfName);
+            if (opf == opfs_.constEnd())
+                continue;
+            bool failed = false;
+            const std::optional<BookMetadata> m = readOpf(*opf, failed);
+            sharedTitles_.insert(folder, m ? fold(m->title) : QString());
+            if (failed)
+                unknown_ << folder;
+        }
     }
 
     quint64 signature(const QString &bookPath) const override
     {
+        quint64 s = 0;
         if (const auto it = library_.constFind(pathKey(bookPath)); it != library_.constEnd())
-            return it->signature;
-        const Opf *opf = opfFor(bookPath);
-        return opf ? opf->signature : 0;
+            s = it->signature;
+        else if (const Opf *opf = opfFor(bookPath))
+            s = opf->signature;
+        if (!s)
+            return 0;
+        // Si Calibre cambia la portada, también es otra cosa.
+        const quint64 cover = covers_.value(pathKey(folderOf(bookPath)));
+        return cover ? (s ^ (cover << 1)) | 1 : s;
     }
 
-    std::optional<BookMetadata> metadata(const QString &bookPath) const override
+    std::optional<BookMetadata> metadata(const QString &bookPath, bool &failed) const override
     {
         // La base de datos manda sobre el OPF, que es una copia que Calibre hace de ella.
         if (const auto it = library_.constFind(pathKey(bookPath)); it != library_.constEnd())
             return it->metadata;
         const Opf *opf = opfFor(bookPath);
-        if (!opf || opf->size > maxOpf)
-            return std::nullopt;
-        QFile file(root_ + QLatin1Char('/') + opf->path);
-        if (!file.open(QIODevice::ReadOnly))
-            return std::nullopt;
-        BookMetadata m = parseOpf(file.readAll()).metadata;
-        m.coverPath.clear(); // se refiere a un fichero de la carpeta, no a uno de dentro del libro
-        if (m.title.isEmpty())
-            return std::nullopt;
-        // En una carpeta con varios libros, el metadata.opf solo vale para el que se llame así.
-        const QString folder = pathKey(folderOf(bookPath));
-        if (pathKey(opf->path) == folder + opfName && shared_.contains(folder)) {
-            const QString title = fold(m.title);
-            const QString stem = fold(stemOf(bookPath));
-            if (!stem.contains(title) && !title.contains(stem))
-                return std::nullopt;
+        return opf ? readOpf(*opf, failed) : std::nullopt;
+    }
+
+    bool unknown(const QString &bookPath) const override
+    {
+        if (unknown_.isEmpty())
+            return false;
+        // La biblioteca puede estar en cualquiera de las carpetas que lo contienen.
+        const QString key = pathKey(bookPath);
+        if (unknown_.contains(QString()))
+            return true;
+        for (qsizetype at = key.indexOf(QLatin1Char('/')); at >= 0; at = key.indexOf(QLatin1Char('/'), at + 1)) {
+            if (unknown_.contains(key.left(at + 1)))
+                return true;
         }
-        return m;
+        return false;
     }
 
     QStringList unreadable() const override { return unreadable_; }
@@ -236,20 +303,57 @@ private:
         qint64 size;
     };
 
-    // «Libro.opf» al lado de «Libro.epub», o el metadata.opf de la carpeta.
+    static bool canRead(const QString &path)
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) && (file.size() == 0 || !file.read(16).isEmpty());
+    }
+
+    std::optional<BookMetadata> readOpf(const Opf &opf, bool &failed) const
+    {
+        if (opf.size > maxOpf)
+            return std::nullopt;
+        WatchedFile file(root_ + QLatin1Char('/') + opf.path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            failed = true;
+            return std::nullopt;
+        }
+        const QByteArray data = file.readAll();
+        if (file.failed) {
+            failed = true;
+            return std::nullopt;
+        }
+        BookMetadata m = parseOpf(data).metadata;
+        m.coverPath.clear(); // se refiere a un fichero de la carpeta, no a uno de dentro del libro
+        return m.title.isEmpty() ? std::nullopt : std::optional(m);
+    }
+
+    // «Libro.opf» al lado de «Libro.epub», o el metadata.opf de la carpeta, si es de este libro.
     const Opf *opfFor(const QString &bookPath) const
     {
         const QString folder = folderOf(bookPath);
-        auto it = opfs_.constFind(pathKey(folder + stemOf(bookPath) + QStringLiteral(".opf")));
+        if (const auto own = opfs_.constFind(pathKey(folder + stemOf(bookPath) + QStringLiteral(".opf"))); own != opfs_.constEnd())
+            return &*own;
+        const QString key = pathKey(folder);
+        const auto it = opfs_.constFind(key + opfName);
         if (it == opfs_.constEnd())
-            it = opfs_.constFind(pathKey(folder) + opfName);
-        return it == opfs_.constEnd() ? nullptr : &*it;
+            return nullptr;
+        if (shared_.contains(key)) {
+            const QString title = sharedTitles_.value(key);
+            const QString stem = fold(stemOf(bookPath));
+            if (title.isEmpty() || (!stem.contains(title) && !title.contains(stem)))
+                return nullptr;
+        }
+        return &*it;
     }
 
     QString root_;
     QHash<QString, Known> library_;
     QHash<QString, Opf> opfs_;
     QSet<QString> shared_;
+    QHash<QString, QString> sharedTitles_; // de las anteriores, el título que dice su metadata.opf
+    QHash<QString, quint64> covers_;
+    QSet<QString> unknown_; // carpetas de las que no se ha podido leer lo que dice Calibre
     QStringList unreadable_;
 };
 
@@ -260,10 +364,11 @@ public:
     bool isSidecar(const QString &fileName) const override
     {
         return fileName.compare(databaseName, Qt::CaseInsensitive) == 0
+            || fileName.compare(coverName, Qt::CaseInsensitive) == 0
             || fileName.endsWith(QLatin1String(".opf"), Qt::CaseInsensitive);
     }
 
-    QString coverFileName() const override { return QStringLiteral("cover.jpg"); }
+    QString coverFileName() const override { return coverName; }
 
     std::unique_ptr<ExternalMetadata> open(const QString &root, const WalkResult &walk) const override
     {

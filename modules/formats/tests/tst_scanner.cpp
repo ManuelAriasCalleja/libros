@@ -128,7 +128,7 @@ public:
     {
         class Nothing : public ExternalMetadata {
             quint64 signature(const QString &) const override { return 0; }
-            std::optional<BookMetadata> metadata(const QString &) const override { return std::nullopt; }
+            std::optional<BookMetadata> metadata(const QString &, bool &) const override { return std::nullopt; }
             QStringList unreadable() const override { return {}; }
         };
         action_();

@@ -17,6 +17,7 @@ namespace libros::formats {
 namespace {
 
 constexpr qint64 maxStream = 32 * 1024 * 1024;
+constexpr qint64 maxTotal = 64 * 1024 * 1024; // entre todo lo que se lee de un documento
 constexpr int maxDepth = 24;
 constexpr int maxSections = 200;
 
@@ -356,9 +357,17 @@ private:
                 throw PdfError("tabla estropeada");
             p.skipSpace();
             const qint64 entries = base + p.position();
-            tables_.append({ firstObject, count, entries, {}, { 0, 0, 0 } });
+            if (count > 0)
+                tables_.append({ firstObject, count, entries, {}, { 0, 0, 0 } });
+            // Si lo siguiente ya se ha leído, no se vuelve a leer: puede haber miles de partes vacías.
+            const qint64 next = p.position() + count * 20;
+            if (next + 4096 < head.size()) {
+                at = next;
+                continue;
+            }
             base = entries + count * 20;
             head = readAt(base, 64 * 1024);
+            spend(head.size());
             at = 0;
         }
         throw PdfError("tabla sin final");
@@ -422,6 +431,7 @@ private:
         if (length <= 0 || length > maxStream)
             throw PdfError("flujo desmesurado");
         data = readAt(offset + at, length);
+        spend(data.size());
 
         Value filter = dictionary["Filter"];
         if (filter.type == Value::Type::Array)
@@ -431,12 +441,21 @@ private:
         if (filter.text != "FlateDecode")
             throw PdfError("compresión desconocida");
         data = inflated(data);
+        spend(data.size());
         Value parameters = dictionary["DecodeParms"];
         if (parameters.type == Value::Type::Array && !parameters.array.isEmpty())
             parameters = parameters.array.first();
         if (parameters["Predictor"].integer(1) >= 10)
             data = unpredicted(data, int(std::clamp<qint64>(parameters["Columns"].integer(1), 1, 100'000)));
         return dictionary;
+    }
+
+    // Lo que se lee y se descomprime entre todo: sección a sección no parece mucho, y puede haber cientos.
+    void spend(qsizetype bytes)
+    {
+        spent_ += bytes;
+        if (spent_ > maxTotal)
+            throw PdfError("desmesurado");
     }
 
     static QByteArray inflated(const QByteArray &data)
@@ -466,16 +485,18 @@ private:
     // Deshace el filtro de PNG, fila a fila.
     static QByteArray unpredicted(const QByteArray &data, int columns)
     {
-        QByteArray out;
-        out.reserve(data.size());
-        QByteArray previous(columns, '\0');
-        for (qsizetype at = 0; at + 1 + columns <= data.size(); at += 1 + columns) {
-            const int type = data[at];
-            QByteArray row = data.mid(at + 1, columns);
+        // En su sitio: con filas de un octeto, hacer dos copias por fila costaba medio segundo por flujo.
+        const qsizetype rows = data.size() / (1 + columns);
+        QByteArray out(rows * columns, Qt::Uninitialized);
+        for (qsizetype r = 0; r < rows; ++r) {
+            const uchar *in = reinterpret_cast<const uchar *>(data.constData()) + r * (1 + columns);
+            uchar *row = reinterpret_cast<uchar *>(out.data()) + r * columns;
+            const uchar *previous = r > 0 ? row - columns : nullptr;
+            const int type = *in++;
             for (int i = 0; i < columns; ++i) {
-                const int left = i > 0 ? static_cast<uchar>(row[i - 1]) : 0;
-                const int up = static_cast<uchar>(previous[i]);
-                const int corner = i > 0 ? static_cast<uchar>(previous[i - 1]) : 0;
+                const int left = i > 0 ? row[i - 1] : 0;
+                const int up = previous ? previous[i] : 0;
+                const int corner = previous && i > 0 ? previous[i - 1] : 0;
                 int add = 0;
                 switch (type) {
                 case 1:
@@ -496,10 +517,8 @@ private:
                 default:
                     break;
                 }
-                row[i] = char((static_cast<uchar>(row[i]) + add) & 0xFF);
+                row[i] = uchar((in[i] + add) & 0xFF);
             }
-            out += row;
-            previous = row;
         }
         return out;
     }
@@ -594,6 +613,7 @@ private:
     QIODevice &device_;
     QList<Table> tables_;
     int resolved_ = 0;
+    qint64 spent_ = 0;
 };
 
 } // namespace

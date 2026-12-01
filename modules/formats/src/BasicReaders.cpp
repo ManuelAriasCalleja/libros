@@ -3,6 +3,7 @@
 
 #include "PdfInfo.hpp"
 #include "Readers.hpp"
+#include "SafeXml.hpp"
 #include "ZipArchive.hpp"
 
 #include "libros/Values.hpp"
@@ -10,6 +11,8 @@
 #include <QXmlStreamReader>
 
 #include <functional>
+
+#include <algorithm>
 
 namespace libros::formats {
 
@@ -68,18 +71,18 @@ public:
             if (!entry)
                 return result;
             BookMetadata &m = result.metadata;
-            QXmlStreamReader xml(zip.read(*entry, 4 * 1024 * 1024));
+            SafeXml xml(decodeXml(zip.read(*entry, 4 * 1024 * 1024)));
             QString number;
             while (!xml.atEnd()) {
                 xml.readNext();
-                if (!xml.isStartElement() || xml.name() == QLatin1String("ComicInfo"))
+                if (!xml.isStartElement() || xml.localName() == QLatin1String("ComicInfo"))
                     continue;
-                const QString name = xml.name().toString();
+                const QString name = xml.localName();
                 if (name == QLatin1String("Pages")) {
                     xml.skipCurrentElement();
                     continue;
                 }
-                const QString value = xml.readElementText(QXmlStreamReader::IncludeChildElements).simplified();
+                const QString value = xml.elementText().simplified();
                 if (name == QLatin1String("Title"))
                     m.title = value;
                 else if (name == QLatin1String("Series"))
@@ -127,13 +130,26 @@ public:
             QStringLiteral("gif"), QStringLiteral("webp") };
         try {
             const ZipArchive zip(device);
-            const ZipEntry *first = nullptr;
+            QList<const ZipEntry *> pages;
             for (const ZipEntry &entry : zip.entries()) {
+                // «._p1.jpg» no es una imagen: es lo que macOS guarda al lado.
                 if (images.contains(extensionOf(entry.name)) && !entry.name.startsWith(QLatin1String("__MACOSX"))
-                    && (!first || entry.name.compare(first->name, Qt::CaseInsensitive) < 0))
-                    first = &entry;
+                    && !entry.name.section(QLatin1Char('/'), -1).startsWith(QLatin1Char('.')))
+                    pages.append(&entry);
             }
-            return first ? zip.read(*first, maxPage) : QByteArray();
+            std::sort(pages.begin(), pages.end(), [](const ZipEntry *a, const ZipEntry *b) {
+                return a->name.compare(b->name, Qt::CaseInsensitive) < 0;
+            });
+            // Si la primera está rota, la siguiente.
+            for (qsizetype i = 0; i < std::min<qsizetype>(pages.size(), 4); ++i) {
+                try {
+                    const QByteArray data = zip.read(*pages[i], maxPage);
+                    if (data.size() > 100)
+                        return data;
+                } catch (const ZipError &) {
+                }
+            }
+            return {};
         } catch (const ZipError &) {
             return {};
         }

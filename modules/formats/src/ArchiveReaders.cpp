@@ -46,7 +46,7 @@ ReadResult corrupt(const QString &details)
 
 class ArchiveReader : public FormatReader {
 public:
-    int version() const override { return 2; }
+    int version() const override { return 3; }
     bool extractsMetadata() const override { return false; }
     bool ambiguous() const override { return true; }
     QStringList extensions() const override { return { format() }; }
@@ -97,7 +97,7 @@ public:
             return corrupt(QStringLiteral("no se puede leer el índice"));
         ReadResult result;
         result.metadata.contents = documentNames(index.names);
-        if (index.encrypted)
+        if (index.encrypted || index.passwords)
             result.issue = IssueType::Protected;
         return result;
     }

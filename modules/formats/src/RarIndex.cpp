@@ -1,6 +1,7 @@
 #include "RarIndex.hpp"
 
-#include <QStringDecoder>
+#include "OemText.hpp"
+
 #include <QtEndian>
 
 namespace libros::formats {
@@ -10,11 +11,48 @@ namespace {
 constexpr qint64 maxHeader = 1024 * 1024;
 constexpr int maxBlocks = 200'000;
 
-QString decode(const QByteArray &raw)
+// El nombre Unicode de RAR 2 a 4: va detrás del corriente, abreviado contando con él.
+QString unicodeName(const QByteArray &plain, const QByteArray &packed)
 {
-    QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
-    const QString s = utf8(raw);
-    return utf8.hasError() ? QString::fromLatin1(raw) : s;
+    QString out;
+    qsizetype at = 0;
+    const auto next = [&]() -> int { return at < packed.size() ? static_cast<uchar>(packed[at++]) : -1; };
+    const int high = next();
+    if (high < 0)
+        return {};
+    int flags = 0;
+    int bits = 0;
+    while (at < packed.size() && out.size() < 4096) {
+        if (bits == 0) {
+            flags = next();
+            bits = 8;
+        }
+        const int kind = (flags >> 6) & 3;
+        flags = (flags << 2) & 0xFF;
+        bits -= 2;
+        if (kind == 0 || kind == 1) {
+            const int low = next();
+            if (low < 0)
+                break;
+            out += QChar(ushort(kind == 0 ? low : low | (high << 8)));
+        } else if (kind == 2) {
+            const int low = next();
+            const int up = next();
+            if (up < 0)
+                break;
+            out += QChar(ushort(low | (up << 8)));
+        } else {
+            int length = next();
+            if (length < 0)
+                break;
+            const int correction = length & 0x80 ? next() : 0;
+            for (length = (length & 0x7F) + 2; length > 0 && out.size() < plain.size(); --length) {
+                const int c = static_cast<uchar>(plain[out.size()]);
+                out += QChar(ushort(correction ? ((c + correction) & 0xFF) | (high << 8) : c));
+            }
+        }
+    }
+    return out;
 }
 
 // RAR 2 a 4: cada bloque empieza por CRC (2), tipo (1), marcas (2) y tamaño (2).
@@ -58,13 +96,21 @@ RarIndex readVersion4(QIODevice &device, int maximum)
                 namePosition = 40;
             }
             const bool directory = (flags & 0x00E0) == 0x00E0;
+            if (type == 0x74 && (flags & 0x0004))
+                index.passwords = true;
             if (type == 0x74 && !directory && namePosition + nameSize <= size && index.names.size() < maximum) {
                 QByteArray name = header.mid(namePosition, nameSize);
-                // Con la marca 0x200 van dos nombres: el corriente y, tras un cero, el Unicode
-                // comprimido. El corriente basta para buscar.
-                if (const qsizetype zero = name.indexOf('\0'); zero >= 0)
+                // Con la marca 0x200 van dos nombres: el corriente y, tras un cero, el Unicode.
+                QString decoded;
+                if (const qsizetype zero = name.indexOf('\0'); zero >= 0) {
+                    const QByteArray packed = name.mid(zero + 1);
                     name.truncate(zero);
-                index.names << decode(name).replace(QLatin1Char('\\'), QLatin1Char('/'));
+                    if (flags & 0x0200)
+                        decoded = unicodeName(name, packed);
+                }
+                if (decoded.isEmpty())
+                    decoded = decodeOem(name);
+                index.names << decoded.replace(QLatin1Char('\\'), QLatin1Char('/'));
             }
         } else if (flags & 0x8000) {
             if (size < 11)
@@ -141,7 +187,19 @@ RarIndex readVersion5(QIODevice &device, int maximum)
             if (!ok || nameSize > quint64(header.size()) || h + qsizetype(nameSize) > header.size())
                 return index;
             if (!(fileFlags & 1)) // no es una carpeta
-                index.names << decode(header.mid(h, qsizetype(nameSize)));
+                index.names << decodeOem(header.mid(h, qsizetype(nameSize)));
+            // Los datos extra van al final de la cabecera: el 1 es el cifrado.
+            if (extra > 0 && extra <= quint64(header.size())) {
+                qsizetype e = header.size() - qsizetype(extra);
+                quint64 recordSize = 0, recordType = 0;
+                for (int guard = 0; guard < 64 && e < header.size() && readVint(header, e, recordSize); ++guard) {
+                    const qsizetype record = e;
+                    if (!readVint(header, e, recordType) || recordSize > quint64(header.size()))
+                        break;
+                    index.passwords = index.passwords || recordType == 1;
+                    e = record + qsizetype(recordSize);
+                }
+            }
         }
         if (data > static_cast<quint64>(device.size()))
             return index;

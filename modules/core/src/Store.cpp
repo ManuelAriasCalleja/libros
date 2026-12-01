@@ -3,6 +3,7 @@
 #include "CatalogFile.hpp"
 #include "libros/Backups.hpp"
 #include "libros/Errors.hpp"
+#include "libros/Hash.hpp"
 #include "libros/Text.hpp"
 
 #include <QCoreApplication>
@@ -1092,6 +1093,11 @@ FileLocation Store::locationFrom(const QSqlQuery &q, int first)
     l.external = external != 0;
     if (!q.value(first + 4).isNull())
         l.coverKey = static_cast<quint64>(q.value(first + 4).toLongLong()) ^ (external * 0x9E3779B97F4A7C15ULL);
+    // Y si el lector ha aprendido a encontrarla, ya no vale que se apuntara que no tenía.
+    if (l.coverKey && !l.coverPath.isEmpty()) {
+        const QByteArray path = l.coverPath.toUtf8();
+        l.coverKey ^= xxh64(path.constData(), size_t(path.size()), 1);
+    }
     l.available = q.value(first + 6).toBool();
     l.collection = q.value(first + 7).toString();
     return l;

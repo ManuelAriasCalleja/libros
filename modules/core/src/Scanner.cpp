@@ -7,6 +7,7 @@
 #include "libros/Hash.hpp"
 #include "libros/Resolve.hpp"
 #include "libros/Text.hpp"
+#include "libros/WatchedFile.hpp"
 
 #include "CatalogFile.hpp"
 #include "NativePath.hpp"
@@ -47,22 +48,6 @@ struct Job {
     std::optional<KnownFile> placeholder = std::nullopt;
 };
 
-// Un fichero que se acuerda de si ha fallado al leer: los lectores lo toman por el final, y un disco
-// que falla no es un libro estropeado.
-class WatchedFile : public QFile {
-public:
-    using QFile::QFile;
-    bool failed = false;
-
-protected:
-    qint64 readData(char *data, qint64 size) override
-    {
-        const qint64 n = QFile::readData(data, size);
-        failed = failed || n < 0;
-        return n;
-    }
-};
-
 struct Processed {
     Job job;
     FileData file;
@@ -70,6 +55,7 @@ struct Processed {
     std::optional<BookMetadata> external;
     std::optional<IssueType> issue;
     QString issueDetails;
+    bool externalFailed = false;
     bool vanished = false; // ya no está: se ha borrado, o ha cambiado de nombre, durante el escaneo
 };
 
@@ -91,13 +77,24 @@ public:
         return 0;
     }
 
-    std::optional<BookMetadata> metadata(const QString &path) const
+    std::optional<BookMetadata> metadata(const QString &path, bool &failed) const
     {
         for (const auto &[id, external] : list_) {
             if (external->signature(path))
-                return external->metadata(path);
+                return external->metadata(path, failed);
         }
         return std::nullopt;
+    }
+
+    bool unknown(const QString &path) const
+    {
+        return std::any_of(list_.cbegin(), list_.cend(), [&](const auto &entry) { return entry.second->unknown(path); });
+    }
+
+    // ¿Dicen otra cosa que la última vez? Si no se ha podido mirar, no se sabe.
+    bool changed(const KnownFile &file, const QString &path) const
+    {
+        return !unknown(path) && file.externalSignature != signature(path);
     }
 
     QString source(const QString &path) const
@@ -144,7 +141,10 @@ Processed processFile(const QString &root, Job job, const ReaderRegistry &reader
     out.file.quickHash = job.quickHash;
     // Aparte de si el fichero se puede leer: de uno estropeado, al menos se sabe qué es.
     out.file.externalSignature = externals.signature(job.entry.path);
-    out.external = externals.metadata(job.entry.path);
+    out.external = externals.metadata(job.entry.path, out.externalFailed);
+    // Que no conste como leído lo que no se ha podido leer: el siguiente escaneo lo verá distinto.
+    if (out.externalFailed)
+        out.file.externalSignature = 0;
 
     const auto fail = [&](IssueType type, const QString &details = {}) {
         out.issue = type;
@@ -536,7 +536,7 @@ private:
                 // Puede ser otro fichero con el mismo nombre, o uno que no se había podido leer: se
                 // decide por la huella.
                 changed_.append({ entry, file, std::nullopt });
-            } else if (oldReader || file.externalSignature != externals_->signature(entry.path)) {
+            } else if (oldReader || externals_->changed(file, entry.path)) {
                 jobs_.append({ entry, file, file.quickHash });
             } else {
                 // Igual que estaba. Si el registro es de otra forma Unicode de la misma
@@ -583,7 +583,7 @@ private:
                     continue;
                 }
                 store_.relocateFile(file.id, collection_.id, job.entry.path, job.entry.mtimeMs);
-                if (file.externalSignature != externals_->signature(job.entry.path))
+                if (externals_->changed(file, job.entry.path))
                     jobs_.append(job);
                 continue;
             }
@@ -835,7 +835,7 @@ private:
             // Puede haber llegado a una biblioteca de Calibre, o haber salido de ella; y lo que se
             // dedujo de su nombre hay que deducirlo del nuevo.
             if (move.newContent || move.file.incomplete || move.file.state == QLatin1String("ilegible") || move.file.retry
-                || move.file.externalSignature != externals_->signature(entry.path)) {
+                || externals_->changed(move.file, entry.path)) {
                 Job job { entry, move.file, move.newContent ? std::nullopt : move.file.quickHash };
                 job.moved = true;
                 rest.append(job);
@@ -949,6 +949,10 @@ private:
             return;
         if (p.job.known) {
             const KnownFile &file = *p.job.known;
+            // Lo que dice de él Calibre no se puede leer ahora, y él no ha cambiado: se queda lo que se sabía.
+            if ((p.externalFailed || externals_->unknown(p.file.path)) && !p.file.unreadable && file.externalSignature
+                && p.file.quickHash == file.quickHash && file.state == QLatin1String("presente"))
+                return;
             store_.clearFileIssues(file.id);
             if (p.file.unreadable)
                 store_.markUnreadable(file.id, p.file);

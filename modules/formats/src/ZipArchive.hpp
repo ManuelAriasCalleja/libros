@@ -40,6 +40,7 @@ public:
 
 private:
     QByteArray readAt(quint64 offset, quint64 size) const;
+    void readDirectory(const QByteArray &end, qsizetype pos, quint64 endOffset, quint64 total);
 
     QIODevice &device_;
     std::vector<ZipEntry> entries_;

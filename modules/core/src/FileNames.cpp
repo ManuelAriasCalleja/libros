@@ -31,7 +31,8 @@ QString cleanBaseName(QString s, bool &hadSiteMark)
     const QString before = s;
     s.remove(site);
     hadSiteMark = s != before;
-    for (;;) {
+    // Con un tope: de un nombre hecho a propósito se podrían quitar miles.
+    for (int i = 0; i < 20; ++i) {
         const QString shorter = QString(s).remove(tail);
         if (shorter == s || shorter.trimmed().isEmpty())
             break;
@@ -125,12 +126,25 @@ bool isJustANumber(const QString &s)
 
 QString repairEncoding(const QString &text)
 {
-    // UTF-8 leído como Latin-1: una «Ã» o una «Â» seguidas de algo que no es una letra.
-    static const QRegularExpression doubled(QStringLiteral("[\\x{C2}\\x{C3}][\\x{80}-\\x{BF}]"));
+    // UTF-8 leído como Latin-1, o como Windows-1252: una «Ã» o una «Â» seguidas de algo que no es una letra.
+    static const QRegularExpression doubled(QStringLiteral(
+        "[\\x{C2}\\x{C3}][\\x{80}-\\x{BF}\\x{20AC}\\x{201A}\\x{0192}\\x{201E}\\x{2026}\\x{2020}\\x{2021}\\x{02C6}\\x{2030}"
+        "\\x{0160}\\x{2039}\\x{0152}\\x{017D}\\x{2018}\\x{2019}\\x{201C}\\x{201D}\\x{2022}\\x{2013}\\x{2014}\\x{02DC}"
+        "\\x{2122}\\x{0161}\\x{203A}\\x{0153}\\x{017E}\\x{0178}]"));
     if (doubled.match(text).hasMatch()) {
-        const bool fits = std::all_of(text.cbegin(), text.cend(), [](QChar c) { return c.unicode() < 256; });
+        // Los signos de Windows-1252 que no están en Latin-1, del 0x80 en adelante.
+        static const QString windows = QStringLiteral("\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039"
+                                                      "\u0152\u008D\u017D\u008F\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014"
+                                                      "\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178");
+        QByteArray bytes;
+        bool fits = true;
+        for (const QChar c : text) {
+            const qsizetype at = c.unicode() < 256 ? -1 : windows.indexOf(c);
+            fits = fits && (c.unicode() < 256 || at >= 0);
+            bytes += char(at >= 0 ? 0x80 + at : c.unicode() & 0xFF);
+        }
         QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
-        const QString decoded = utf8(text.toLatin1());
+        const QString decoded = utf8(bytes);
         if (fits && !utf8.hasError())
             return decoded;
     }

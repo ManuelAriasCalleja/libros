@@ -223,6 +223,80 @@ private slots:
         }
     }
 
+    // Con la caché puesta en una carpeta con fotos, las fotos no se tocan.
+    void trimOnlyTouchesItsOwn()
+    {
+        Fixture f;
+        const QStringList others { QStringLiteral("playa.jpg"), QStringLiteral("Vacaciones/playa.JPG"), QStringLiteral("ab/playa.jpg"),
+            QStringLiteral("ab/cd/ab0123456789abcd.jpg"), QStringLiteral("cd/ab0123456789abcd.jpg"), QStringLiteral("ab/AB0123456789ABCD.jpg") };
+        for (const QString &name : others) {
+            const QString path = f.cache() + QLatin1Char('/') + name;
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(5000, 'x'));
+        }
+        CoverLoader::trim(f.cache(), 0);
+        for (const QString &name : others)
+            QVERIFY2(QFile::exists(f.cache() + QLatin1Char('/') + name), qPrintable(name));
+    }
+
+    // Que falle el disco a mitad no es que no tenga portada.
+    void hugeAndHostileImages()
+    {
+        Fixture f;
+        CoverLoader loader(f.cache(), f.readers);
+        // Un JPEG con miles de barridos, y un PNG que dice medir más de lo razonable.
+        QByteArray scans = picture(Qt::red, { 100, 150 }, "JPEG");
+        const qsizetype sos = scans.lastIndexOf("\xFF\xDA");
+        scans.insert(sos, scans.mid(sos, 10).repeated(5000));
+        QVERIFY(loader.load(f.epub(QStringLiteral("1.epub"), scans, 1)).isNull());
+        QByteArray png = picture(Qt::red, { 100, 150 });
+        png.replace(16, 8, QByteArray("\x00\x00\x4E\x00\x00\x00\x4E\x00", 8));
+        QVERIFY(loader.load(f.epub(QStringLiteral("2.epub"), png, 2)).isNull());
+    }
+
+    // La misma imagen recién sacada que de la caché.
+    void sameFromTheCache()
+    {
+        Fixture f;
+        QImage image(300, 450, QImage::Format_ARGB32);
+        image.fill(QColor(255, 0, 0, 0));
+        QByteArray data;
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        CoverLoader loader(f.cache(), f.readers);
+        const FileLocation file = f.epub(QStringLiteral("t.epub"), data);
+        QVERIFY(isColor(loader.load(file), Qt::white));
+        QVERIFY(isColor(loader.load(file), Qt::white));
+    }
+
+    // Las páginas de los cómics que macOS guarda al lado, o que están rotas, no son la portada.
+    void secondPageIfTheFirstIsBad()
+    {
+        Fixture f;
+        ZipBuilder zip;
+        zip.add(QStringLiteral("._001.png"), "basura de macOS que no es una imagen");
+        zip.add(QStringLiteral("001.png"), "x");
+        zip.add(QStringLiteral("002.png"), picture(Qt::blue));
+        CoverLoader loader(f.cache(), f.readers);
+        QVERIFY(isColor(loader.load(f.write(QStringLiteral("c.cbz"), zip.build(), QStringLiteral("cbz"))), Qt::blue));
+    }
+
+#ifdef Q_OS_UNIX
+    // Una tubería, o un dispositivo, en el sitio de la portada: ni se queda esperando ni llena la memoria.
+    void aCoverThatIsNotAFile()
+    {
+        Fixture f;
+        FileLocation book = f.write(QStringLiteral("x/a.txt"), "hola", QStringLiteral("txt"));
+        book.external = true;
+        QVERIFY(QFile::link(QStringLiteral("/dev/zero"), f.dir.filePath(QStringLiteral("libros/x/cover.jpg"))));
+        CoverLoader loader(f.cache(), f.readers);
+        QVERIFY(loader.load(book).isNull());
+    }
+#endif
+
     void trimRemovesTheOldest()
     {
         Fixture f;

@@ -2,16 +2,20 @@
 
 #include "Readers.hpp"
 
+#include "SafeXml.hpp"
 #include "libros/Text.hpp"
 #include "libros/Values.hpp"
 
 #include <QXmlStreamReader>
 
+#include <cmath>
+
 namespace libros::formats {
 
 namespace {
 
-constexpr qint64 maxFile = 256 * 1024 * 1024;
+constexpr qint64 maxFile = 64 * 1024 * 1024;
+constexpr qint64 maxDescription = 4 * 1024 * 1024; // la descripción va al principio
 
 // Un XML cuya primera etiqueta es FictionBook; puede llevar marca de orden de octetos y ser UTF-16.
 bool isFb2(const QByteArray &head)
@@ -21,16 +25,13 @@ bool isFb2(const QByteArray &head)
     return head.contains("<FictionBook") || head.contains("<fb:FictionBook");
 }
 
-QString text(QXmlStreamReader &xml)
-{
-    return xml.readElementText(QXmlStreamReader::IncludeChildElements).simplified();
-}
+QString text(SafeXml &xml) { return xml.elementText().simplified(); }
 
-Contributor person(QXmlStreamReader &xml, Role role)
+Contributor person(SafeXml &xml, Role role)
 {
     QString first, middle, last, nick;
     while (xml.readNextStartElement()) {
-        const QString name = xml.name().toString();
+        const QString name = xml.localName();
         const QString value = text(xml);
         if (name == QLatin1String("first-name"))
             first = value;
@@ -52,7 +53,7 @@ class Fb2Reader : public FormatReader {
 public:
     QString format() const override { return QStringLiteral("fb2"); }
     QStringList extensions() const override { return { QStringLiteral("fb2") }; }
-    int version() const override { return 2; }
+    int version() const override { return 3; }
     bool extractsMetadata() const override { return true; }
     bool matchesSignature(const QByteArray &head) const override { return isFb2(head); }
 
@@ -60,20 +61,21 @@ public:
     {
         ReadResult result;
         BookMetadata &m = result.metadata;
-        // Se lee del fichero según hace falta, y se para al acabar la descripción.
-        QXmlStreamReader xml(&device);
+        // Solo el principio: se para al acabar la descripción.
+        const QByteArray head = device.read(maxDescription);
+        SafeXml xml(decodeXml(head, device.size() > head.size()));
         bool described = false;
         while (!xml.atEnd() && !described) {
             xml.readNext();
-            if (xml.isEndElement() && xml.name() == QLatin1String("description"))
+            if (xml.isEndElement() && xml.localName() == QLatin1String("description"))
                 described = true;
             if (!xml.isStartElement())
                 continue;
-            if (xml.name() == QLatin1String("title-info")) {
+            if (xml.localName() == QLatin1String("title-info")) {
                 titleInfo(xml, m);
-            } else if (xml.name() == QLatin1String("publish-info")) {
+            } else if (xml.localName() == QLatin1String("publish-info")) {
                 while (xml.readNextStartElement()) {
-                    const QString name = xml.name().toString();
+                    const QString name = xml.localName();
                     const QString value = text(xml);
                     if (name == QLatin1String("publisher"))
                         m.publisher = value;
@@ -82,9 +84,9 @@ public:
                     else if (name == QLatin1String("isbn"))
                         m.isbn = normalizeIsbn(value);
                 }
-            } else if (xml.name() == QLatin1String("src-title-info")) {
+            } else if (xml.localName() == QLatin1String("src-title-info")) {
                 xml.skipCurrentElement(); // los datos del original del que se tradujo
-            } else if (xml.name() == QLatin1String("body")) {
+            } else if (xml.localName() == QLatin1String("body")) {
                 described = true;
             }
         }
@@ -101,20 +103,41 @@ public:
         if (coverPath.isEmpty() || device.size() > maxFile)
             return {};
         QXmlStreamReader xml(&device);
+        xml.setNamespaceProcessing(false);
         while (!xml.atEnd()) {
             xml.readNext();
-            if (xml.isStartElement() && xml.name() == QLatin1String("binary")
-                && xml.attributes().value(QLatin1String("id")) == coverPath)
-                return QByteArray::fromBase64(xml.readElementText().toLatin1());
+            if (!xml.isStartElement() || xml.name() != QLatin1String("binary")
+                || xml.attributes().value(QLatin1String("id")) != coverPath)
+                continue;
+            QByteArray data;
+            while (!xml.atEnd() && xml.readNext() == QXmlStreamReader::Characters)
+                data += xml.text().toLatin1();
+            return QByteArray::fromBase64(data);
         }
         return {};
     }
 
 private:
-    static void titleInfo(QXmlStreamReader &xml, BookMetadata &m)
+    // Los párrafos, separados: si no, se pegarían unos a otros.
+    static QString annotation(SafeXml &xml)
+    {
+        QString out;
+        for (int depth = 1; depth > 0 && !xml.atEnd();) {
+            xml.readNext();
+            if (xml.isStartElement() && ++depth > 200)
+                xml.raiseError(QStringLiteral("está demasiado anidado"));
+            else if (xml.isEndElement() && --depth > 0)
+                out += QLatin1Char('\n');
+            else if (xml.isCharacters() && out.size() < 64 * 1024)
+                out += xml.text();
+        }
+        return stripHtml(out);
+    }
+
+    static void titleInfo(SafeXml &xml, BookMetadata &m)
     {
         while (xml.readNextStartElement()) {
-            const QString name = xml.name().toString();
+            const QString name = xml.localName();
             if (name == QLatin1String("book-title")) {
                 m.title = text(xml);
             } else if (name == QLatin1String("author") || name == QLatin1String("translator")) {
@@ -124,26 +147,26 @@ private:
             } else if (name == QLatin1String("lang")) {
                 m.language = normalizeLanguage(text(xml));
             } else if (name == QLatin1String("date")) {
-                const QString value = xml.attributes().value(QLatin1String("value")).toString();
+                const QString value = xml.attribute("value");
                 const QString written = text(xml);
                 m.date = normalizeDate(value.isEmpty() ? written : value);
             } else if (name == QLatin1String("annotation")) {
-                m.description = stripHtml(xml.readElementText(QXmlStreamReader::IncludeChildElements));
+                m.description = annotation(xml);
             } else if (name == QLatin1String("sequence")) {
-                m.series = xml.attributes().value(QLatin1String("name")).toString().simplified();
+                // Puede haber varias: vale la que lleva número, que la otra es la colección de la editorial.
                 bool ok = false;
-                const double number = xml.attributes().value(QLatin1String("number")).toDouble(&ok);
-                if (ok)
-                    m.seriesIndex = number;
+                const double number = xml.attribute("number").toDouble(&ok);
+                const QString series = xml.attribute("name").simplified();
+                if (!series.isEmpty() && (m.series.isEmpty() || (ok && !m.seriesIndex))) {
+                    m.series = series;
+                    m.seriesIndex = ok && std::isfinite(number) ? std::optional(number) : std::nullopt;
+                }
                 xml.skipCurrentElement();
             } else if (name == QLatin1String("coverpage")) {
                 while (xml.readNextStartElement()) {
-                    // l:href, xlink:href... el prefijo varía.
-                    const QXmlStreamAttributes attributes = xml.attributes();
-                    for (const QXmlStreamAttribute &a : attributes) {
-                        if (a.name() == QLatin1String("href") && a.value().startsWith(QLatin1Char('#')))
-                            m.coverPath = a.value().mid(1).toString();
-                    }
+                    const QString href = xml.attribute("href"); // l:href, xlink:href... el prefijo varía
+                    if (href.startsWith(QLatin1Char('#')))
+                        m.coverPath = href.mid(1);
                     xml.skipCurrentElement();
                 }
             } else {

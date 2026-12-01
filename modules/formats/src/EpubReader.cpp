@@ -1,5 +1,6 @@
 #include "OpfParser.hpp"
 #include "Readers.hpp"
+#include "SafeXml.hpp"
 #include "ZipArchive.hpp"
 
 #include <QUrl>
@@ -11,7 +12,7 @@ namespace libros::formats {
 
 namespace {
 
-constexpr quint64 maxXml = 32 * 1024 * 1024;
+constexpr quint64 maxXml = 4 * 1024 * 1024; // un OPF normal ocupa unos KB
 constexpr quint64 maxCover = 32 * 1024 * 1024;
 
 // «OEBPS/../portada.jpg» → «portada.jpg», y sin los %20 de las URL.
@@ -35,15 +36,15 @@ QString resolvePath(const QString &base, const QString &href)
 // El cifrado de tipos de letra (ofuscación) no impide leer el libro; el de lo demás es DRM.
 bool encryptsContent(const QByteArray &encryptionXml)
 {
-    QXmlStreamReader xml(encryptionXml);
+    SafeXml xml(decodeXml(encryptionXml));
     QString algorithm;
     while (!xml.atEnd()) {
         xml.readNext();
         if (!xml.isStartElement())
             continue;
-        if (xml.name() == QLatin1String("EncryptionMethod"))
-            algorithm = xml.attributes().value(QLatin1String("Algorithm")).toString();
-        if (xml.name() == QLatin1String("CipherReference")) {
+        if (xml.localName() == QLatin1String("EncryptionMethod"))
+            algorithm = xml.attribute("Algorithm");
+        if (xml.localName() == QLatin1String("CipherReference")) {
             const bool font = algorithm == QLatin1String("http://www.idpf.org/2008/embedding")
                 || algorithm == QLatin1String("http://ns.adobe.com/pdf/enc#RC");
             if (!font)
@@ -57,7 +58,7 @@ class EpubReader : public FormatReader {
 public:
     QString format() const override { return QStringLiteral("epub"); }
     QStringList extensions() const override { return { QStringLiteral("epub") }; }
-    int version() const override { return 1; }
+    int version() const override { return 2; }
     bool extractsMetadata() const override { return true; }
 
     bool matchesSignature(const QByteArray &head) const override
@@ -105,6 +106,10 @@ public:
             if (!result.metadata.coverPath.isEmpty()) {
                 const QString cover = resolvePath(opf->name, result.metadata.coverPath);
                 const ZipEntry *entry = zip.find(cover);
+                // Hay programas que guardan el nombre tal cual, con los %20.
+                if (!entry)
+                    entry = zip.find(opf->name.section(QLatin1Char('/'), 0, -2, QString::SectionIncludeTrailingSep)
+                        + result.metadata.coverPath);
                 result.metadata.coverPath = entry ? entry->name : QString();
             }
             if (!doc.complete) {

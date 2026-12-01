@@ -22,6 +22,7 @@ namespace {
 constexpr qint64 maxHeader = 4 * 1024 * 1024;
 constexpr qint64 maxImage = 32 * 1024 * 1024;
 constexpr int maxExth = 5000;
+constexpr qsizetype maxPeople = 200; // autores, y etiquetas
 
 class MobiError : public std::runtime_error {
 public:
@@ -141,7 +142,7 @@ std::optional<MobiHeader> parseHeader(const QByteArray &r)
         if (r.mid(at, 4) == "EXTH") {
             const quint32 count = u32(r, at + 8);
             at += 12;
-            for (quint32 i = 0; i < count && i < maxExth; ++i) {
+            for (quint32 i = 0; i < count && i < maxExth && at + 8 <= r.size(); ++i) {
                 const quint32 type = u32(r, at);
                 const quint32 size = u32(r, at + 4);
                 if (size < 8 || at + qsizetype(size) > r.size())
@@ -167,7 +168,7 @@ public:
 
     QString format() const override { return format_; }
     QStringList extensions() const override { return extensions_; }
-    int version() const override { return 2; }
+    int version() const override { return 3; }
     bool extractsMetadata() const override { return true; }
 
     bool matchesSignature(const QByteArray &head) const override
@@ -217,9 +218,12 @@ private:
             switch (type) {
             case 100: {
                 static const QRegularExpression separators(QStringLiteral("\\s*[&;]\\s*"));
-                const QStringList names = text.split(separators, Qt::SkipEmptyParts);
-                for (const QString &name : names)
-                    m.contributors.append({ name, {}, Role::Author });
+                // Las entidades de HTML, antes de partir: llevan «;».
+                const QStringList names = decodeEntities(text).split(separators, Qt::SkipEmptyParts);
+                for (const QString &name : names) {
+                    if (m.contributors.size() < maxPeople)
+                        m.contributors.append({ name, {}, Role::Author });
+                }
                 break;
             }
             case 101:
@@ -235,7 +239,7 @@ private:
                 static const QRegularExpression commas(QStringLiteral("\\s*[,;]\\s*"));
                 const QStringList tags = text.split(commas, Qt::SkipEmptyParts);
                 for (const QString &tag : tags) {
-                    if (!m.tags.contains(tag, Qt::CaseInsensitive))
+                    if (m.tags.size() < maxPeople && !m.tags.contains(tag, Qt::CaseInsensitive))
                         m.tags << tag;
                 }
                 break;
