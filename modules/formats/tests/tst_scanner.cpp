@@ -11,6 +11,7 @@
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -1270,6 +1271,21 @@ private slots:
         QCOMPARE(f.scan().unreadable, 0);
         QCOMPARE(f.titleAt(QStringLiteral("Edición.epub")), QStringLiteral("Uno"));
         QCOMPARE(f.scan().updated, 0);
+    }
+#endif
+
+#ifdef Q_OS_WIN
+    // Los enlaces a carpetas de Windows, que con MinGW parecen carpetas corrientes.
+    void folderLinksAreNotFollowed()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/x/uno.epub"), epub(QStringLiteral("Uno")));
+        QProcess process;
+        process.start(QStringLiteral("cmd.exe"), { QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+            QDir::toNativeSeparators(f.path(QStringLiteral("a/x/bucle"))), QDir::toNativeSeparators(f.path(QStringLiteral("a"))) });
+        if (!process.waitForFinished() || process.exitCode() != 0 || !QFileInfo::exists(f.path(QStringLiteral("a/x/bucle/x/uno.epub"))))
+            QSKIP("Aquí no se pueden hacer enlaces a carpetas.");
+        QCOMPARE(f.scan().seen, 1);
     }
 #endif
 

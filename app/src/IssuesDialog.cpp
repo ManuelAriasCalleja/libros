@@ -1,5 +1,7 @@
 #include "IssuesDialog.hpp"
 
+#include "PlainText.hpp"
+
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -37,7 +39,7 @@ IssuesDialog::IssuesDialog(const QList<Issue> &issues, QWidget *parent)
         table_->setItem(i, 1, new QTableWidgetItem(issueText(issue.type)));
         table_->setItem(i, 2, new QTableWidgetItem(folder));
         for (int column = 0; column < 3; ++column)
-            table_->item(i, column)->setToolTip(issue.path);
+            table_->item(i, column)->setToolTip(plainToolTip(issue.path));
     }
 
     auto *buttons = new QDialogButtonBox(this);

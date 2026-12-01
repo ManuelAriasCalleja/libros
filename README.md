@@ -71,6 +71,8 @@ libros-cli exportar lista.csv faro                   # o .json; sin texto, todos
 libros-cli copias                                   # y «copias hacer», «copias recuperar <fichero>»
 ```
 
+Devuelve 0 si ha ido bien, 1 si no, 2 si alguna colección no está disponible y 3 si se ha interrumpido.
+
 El catálogo se guarda en `~/.local/share/libros/catalogo.sqlite` (en Windows,
 `%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro. Las copias de seguridad, que se hacen solas,
 están a su lado, en `copias`: son ficheros gzip.

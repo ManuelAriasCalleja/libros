@@ -1,6 +1,7 @@
 #include "DuplicatesDialog.hpp"
 
 #include "LanguageNames.hpp"
+#include "PlainText.hpp"
 
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -84,11 +85,13 @@ QVariant DuplicatesModel::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid())
         return {};
+    if (role == Qt::ToolTipRole)
+        return plainToolTip(data(index, Qt::DisplayRole).toString());
     if (index.internalId() == top) {
         const DuplicateGroup &group = groups_[index.row()];
         if (role == Qt::CheckStateRole && index.column() == 0)
             return checked_.contains(index.row()) ? Qt::Checked : Qt::Unchecked;
-        if (role != Qt::DisplayRole && role != Qt::ToolTipRole)
+        if (role != Qt::DisplayRole)
             return {};
         if (index.column() == 0)
             return group.title;
@@ -107,7 +110,7 @@ QVariant DuplicatesModel::data(const QModelIndex &index, int role) const
         return {};
     }
 
-    if (role != Qt::DisplayRole && role != Qt::ToolTipRole)
+    if (role != Qt::DisplayRole)
         return {};
     const qint64 id = groups_[int(index.internalId())].workIds[index.row()];
     const auto it = rows_.constFind(id);

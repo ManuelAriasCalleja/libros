@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
+#include <QJsonObject>
 #include <QTest>
 
 #include <mutex>
@@ -1089,6 +1090,75 @@ private slots:
         const int seeds = std::max(12, qEnvironmentVariableIntValue("LIBROS_SEMILLAS"));
         for (quint32 seed = 1; seed <= quint32(seeds); ++seed)
             QTest::newRow(qPrintable(QString::number(seed))) << seed * 7919;
+    }
+
+    // Una búsqueda guardada se sigue refiriendo a lo mismo, aunque cambie de nombre o de número; y si ya no
+    // está, se dice.
+    void savedSearchesFollowWhatTheyNamed()
+    {
+        Fixture f;
+        const qint64 a = f.add(QStringLiteral("Uno"), QStringLiteral("Julio Ferrán"));
+        f.add(QStringLiteral("Dos"), QStringLiteral("Eva Nadal"));
+        BookEdit e;
+        e.addTags = { QStringLiteral("Mar") };
+        e.series = QStringLiteral("Faros");
+        f.store->editBooks({ a }, e);
+        const BookView book = f.book(a);
+        const QJsonObject saved {
+            { QStringLiteral("texto"), QStringLiteral("x") },
+            { QStringLiteral("autor"), QJsonObject { { QStringLiteral("id"), book.people.first().id }, { QStringLiteral("nombre"), QStringLiteral("Julio Ferrán") } } },
+            { QStringLiteral("serie"), QJsonObject { { QStringLiteral("id"), *book.seriesId }, { QStringLiteral("nombre"), QStringLiteral("Faros") } } },
+            { QStringLiteral("etiqueta"), book.tagRefs.first().id },
+            { QStringLiteral("etiqueta_nombre"), QStringLiteral("Mar") },
+            { QStringLiteral("coleccion"), f.store->collections().first().id },
+            { QStringLiteral("coleccion_nombre"), f.store->collections().first().name },
+        };
+        QString missing;
+        QCOMPARE(f.store->resolveSearch(saved, missing), saved);
+        QVERIFY(missing.isEmpty());
+        // Con otro nombre, es el mismo autor; unido a otro, es ese otro.
+        QVERIFY(f.store->renameAuthor(book.people.first().id, QStringLiteral("J. Ferrán")));
+        QCOMPARE(f.store->resolveSearch(saved, missing), saved);
+        qint64 other = 0;
+        for (const AuthorInfo &author : f.store->authors()) {
+            if (author.name == QLatin1String("Eva Nadal"))
+                other = author.id;
+        }
+        QVERIFY(f.store->mergeAuthors(other, { book.people.first().id }));
+        QCOMPARE(f.store->resolveSearch(saved, missing).value(QStringLiteral("autor")).toObject().value(QStringLiteral("id")).toInteger(), other);
+        QVERIFY(missing.isEmpty());
+        // Los números que no son de lo que dicen: se busca por el nombre.
+        QJsonObject moved = saved;
+        moved[QStringLiteral("etiqueta")] = 999;
+        moved[QStringLiteral("coleccion")] = 999;
+        moved[QStringLiteral("serie")] = QJsonObject { { QStringLiteral("id"), 999 }, { QStringLiteral("nombre"), QStringLiteral("FAROS") } };
+        const QJsonObject found = f.store->resolveSearch(moved, missing);
+        QCOMPARE(found.value(QStringLiteral("etiqueta")), saved.value(QStringLiteral("etiqueta")));
+        QCOMPARE(found.value(QStringLiteral("coleccion")), saved.value(QStringLiteral("coleccion")));
+        QCOMPARE(found.value(QStringLiteral("serie")).toObject().value(QStringLiteral("id")), QJsonValue(*book.seriesId));
+        QVERIFY(missing.isEmpty());
+        // Y lo que ya no está, aunque su número lo tenga otro.
+        for (const char *field : { "etiqueta", "coleccion" }) {
+            QJsonObject gone = saved;
+            gone[QLatin1String(field) + QStringLiteral("_nombre")] = QStringLiteral("Inventada");
+            missing.clear();
+            f.store->resolveSearch(gone, missing);
+            QCOMPARE(missing, QStringLiteral("Inventada"));
+        }
+        for (const char *field : { "autor", "serie" }) {
+            QJsonObject gone = saved;
+            gone[QLatin1String(field)] = QJsonObject { { QStringLiteral("id"), 1 }, { QStringLiteral("nombre"), QStringLiteral("Nadie Inventado") } };
+            missing.clear();
+            f.store->resolveSearch(gone, missing);
+            QCOMPARE(missing, QStringLiteral("Nadie Inventado"));
+        }
+        // Las de antes no llevan los nombres: vale el número.
+        QJsonObject old = saved;
+        old.remove(QStringLiteral("etiqueta_nombre"));
+        old.remove(QStringLiteral("coleccion_nombre"));
+        missing.clear();
+        QCOMPARE(f.store->resolveSearch(old, missing).value(QStringLiteral("coleccion")), saved.value(QStringLiteral("coleccion")));
+        QVERIFY(missing.isEmpty());
     }
 
     void everythingCanBeUndone()

@@ -1,6 +1,7 @@
 #include "FilterPanel.hpp"
 
 #include "LanguageNames.hpp"
+#include "PlainText.hpp"
 
 #include <QCompleter>
 #include <QDate>
@@ -9,6 +10,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QScopedValueRollback>
+#include <QScrollBar>
 #include <QSet>
 #include <QVBoxLayout>
 
@@ -28,9 +30,18 @@ QComboBox *makeBox(QWidget *parent)
     return box;
 }
 
-// Vuelve a llenar una lista sin perder lo que estaba elegido.
-void refill(QComboBox *box, const QString &all, const QList<std::pair<QString, QVariant>> &values)
+} // namespace
+
+// Vuelve a llenar una lista sin perder lo que estaba elegido, ni lo que se está escribiendo o eligiendo.
+void FilterPanel::refill(QComboBox *box, const QString &all, const QList<std::pair<QString, QVariant>> &values)
 {
+    // Con muchas etiquetas cuesta, y durante el escaneo se hace cada poco.
+    if (filled_.contains(box) && box->itemText(0) == all && filled_.value(box) == values)
+        return;
+    const bool typing = box->isEditable() && box->lineEdit()->hasFocus() && box->currentText() != box->itemText(box->currentIndex());
+    if (typing || (box->view() && box->view()->isVisible()))
+        return; // la próxima vez
+    filled_.insert(box, values);
     const QVariant current = box->currentData();
     box->clear();
     box->addItem(all, QVariant());
@@ -39,8 +50,6 @@ void refill(QComboBox *box, const QString &all, const QList<std::pair<QString, Q
     const int at = current.isValid() ? box->findData(current) : 0;
     box->setCurrentIndex(std::max(0, at));
 }
-
-} // namespace
 
 FilterPanel::FilterPanel(QWidget *parent)
     : QWidget(parent)
@@ -127,6 +136,7 @@ FilterPanel::FilterPanel(QWidget *parent)
     connect(tree_, &QTreeWidget::currentItemChanged, this, [this] {
         if (updating_)
             return;
+        implicit_ = true;
         if (const std::optional<SavedSearch> search = selectedSearch())
             emit savedSearchChosen(*search);
         else
@@ -176,7 +186,7 @@ void FilterPanel::retranslate()
     tree_->setAccessibleName(tr("Colecciones"));
     add_->setText(tr("Añadir carpeta…"));
     filtersLabel_->setText(QStringLiteral("<b>%1</b>").arg(tr("Filtros").toHtmlEscaped()));
-    formatLabel_->setText(tr("F&ormato"));
+    formatLabel_->setText(tr("&Formato"));
     languageLabel_->setText(tr("&Idioma"));
     tagLabel_->setText(tr("E&tiqueta"));
     yearLabel_->setText(tr("&Año de publicación"));
@@ -209,6 +219,7 @@ void FilterPanel::setFacets(const Facets &facets)
     }
 
     facets_ = facets;
+    const int scroll = tree_->verticalScrollBar()->value();
     tree_->clear();
     const auto add = [&](QTreeWidgetItem *parent, const QString &name, qint64 count) {
         auto *item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);
@@ -223,7 +234,7 @@ void FilterPanel::setFacets(const Facets &facets)
         QTreeWidgetItem *item = add(nullptr,
             c.collection.available ? c.collection.name : tr("%1 (no disponible)").arg(c.collection.name), c.count);
         item->setData(0, CollectionRole, c.collection.id);
-        item->setToolTip(0, c.collection.root);
+        item->setToolTip(0, plainToolTip(c.collection.root));
         if (before.collectionId == c.collection.id && before.folder.isEmpty())
             current = item;
         for (const Facet &folder : c.folders) {
@@ -249,6 +260,7 @@ void FilterPanel::setFacets(const Facets &facets)
         title->setExpanded(true);
     }
     tree_->setCurrentItem(current);
+    tree_->verticalScrollBar()->setValue(scroll);
 
     QList<std::pair<QString, QVariant>> formats, languages, tags;
     for (const Facet &f : facets.formats)
@@ -294,7 +306,7 @@ std::optional<Collection> FilterPanel::selectedCollection() const
             return c.collection;
     }
     // Con una sola colección, no hay duda de cuál es.
-    if (facets_.collections.size() == 1)
+    if (implicit_ && facets_.collections.size() == 1)
         return facets_.collections.first().collection;
     return std::nullopt;
 }
@@ -312,11 +324,11 @@ void FilterPanel::updateChips()
     authorChip_->setVisible(author_.has_value());
     seriesChip_->setVisible(series_.has_value());
     if (author_) {
-        authorChip_->setText(tr("Autor: %1  ✕").arg(author_->name));
+        authorChip_->setText(tr("Autor: %1  ✕").arg(withoutMnemonic(author_->name)));
         authorChip_->setAccessibleName(tr("Quitar el filtro por el autor %1").arg(author_->name));
     }
     if (series_) {
-        seriesChip_->setText(tr("Serie: %1  ✕").arg(series_->name));
+        seriesChip_->setText(tr("Serie: %1  ✕").arg(withoutMnemonic(series_->name)));
         seriesChip_->setAccessibleName(tr("Quitar el filtro por la serie %1").arg(series_->name));
     }
     clear_->setEnabled(hasFilter());
@@ -340,8 +352,9 @@ void FilterPanel::filterByTag(const NamedRef &tag)
 {
     clear();
     const QScopedValueRollback guard(updating_, true);
-    const int at = tag_->findData(tag.id);
-    tag_->setCurrentIndex(std::max(0, at));
+    if (tag_->findData(tag.id) < 0)
+        tag_->addItem(tag.name, tag.id); // todavía no ha llegado la lista que la trae
+    tag_->setCurrentIndex(tag_->findData(tag.id));
     updating_ = false;
     changed();
 }
@@ -375,16 +388,21 @@ QJsonObject FilterPanel::toJson() const
 {
     const SearchFilter f = filter();
     QJsonObject json;
-    if (f.collectionId)
+    if (f.collectionId) {
         json.insert(QStringLiteral("coleccion"), *f.collectionId);
+        if (const std::optional<Collection> collection = selectedCollection())
+            json.insert(QStringLiteral("coleccion_nombre"), collection->name);
+    }
     if (!f.folder.isEmpty())
         json.insert(QStringLiteral("carpeta"), f.folder);
     if (!f.format.isEmpty())
         json.insert(QStringLiteral("formato"), f.format);
     if (!f.language.isEmpty())
         json.insert(QStringLiteral("idioma"), f.language);
-    if (f.tagId)
+    if (f.tagId) {
         json.insert(QStringLiteral("etiqueta"), *f.tagId);
+        json.insert(QStringLiteral("etiqueta_nombre"), tag_->itemText(tag_->currentIndex()));
+    }
     if (f.yearFrom)
         json.insert(QStringLiteral("desde"), f.yearFrom);
     if (f.yearTo)

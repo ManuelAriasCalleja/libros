@@ -57,6 +57,7 @@ private:
     int duplicates_ = 0;
     qint64 added_ = 0;
     qint64 missing_ = 0;
+    QStringList busy_;
     bool cancelled_ = false;
     bool scanning_ = false;
     QStringList unavailable_;

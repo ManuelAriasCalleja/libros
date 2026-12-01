@@ -68,6 +68,8 @@ public:
     bool isWelcomeShown() const;
     bool isEmptyResultShown() const;
     qint64 currentWork() const;
+    // El elegido, si es uno solo: es el de la ficha, y puede no ser aquel en el que está el teclado.
+    qint64 chosenWork() const;
     QList<qint64> selectedWorks() const;
     void setCoverView(bool covers);
 
@@ -98,6 +100,13 @@ private:
     void showBackups(const QList<Backup> &backups);
     bool confirmRestore(const QString &reason, const Backup &backup);
     void editSelected();
+    bool confirmMany(const QString &question, qsizetype count, qsizetype many);
+    // La ficha enseña lo elegido: lo que se pulse en ella es para eso.
+    bool isPanelCurrent() const;
+    // Se va a pedir un cambio: al llegar, se irá al libro cambiado si no se ha elegido otra cosa entretanto.
+    void willChange() { askedAt_ = selectionStamp_; }
+    void undo();
+    void report(const QString &problem);
     void showEditor(const QList<BookView> &books);
     void confirmSelected();
     void resetSelected();
@@ -192,11 +201,20 @@ private:
     QTimer searchTimer_;
     QTimer refreshTimer_;
     quint64 ticket_ = 0;
-    bool catalogChanged_ = false; // la respuesta que llega es de un `refresh`
+    bool keepPlace_ = false;      // la respuesta que llega es de un `refresh`
+    bool catalogChanged_ = false; // y los datos que se tienen de los libros pueden haber cambiado
+    bool restoring_ = false;      // la selección la está cambiando el programa
+    quint64 selectionStamp_ = 0;  // crece cada vez que la cambia quien lo usa
+    quint64 askedAt_ = 0;
+    QTimer waitTimer_;
+    QStringList problems_;
+    bool reporting_ = false;
     bool refreshPending_ = false;
     qint64 issues_ = 0;
     bool issuesWanted_ = false;
     bool duplicatesWanted_ = false;
+    std::optional<DuplicateGroup> duplicatesOf_; // los del libro de la ficha, tal como los da ella
+    qint64 duplicatesFor_ = 0;
     bool editWanted_ = false;
     std::optional<Change> undoable_;
     qint64 wantedWork_ = 0; // el que hay que elegir cuando lleguen los resultados

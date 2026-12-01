@@ -31,6 +31,7 @@ add_library(libros_gui STATIC
     src/MainWindow.cpp
     src/MainWindow.hpp
     src/Opener.cpp
+    src/PlainText.hpp
     src/Opener.hpp
     src/PreferencesDialog.cpp
     src/PreferencesDialog.hpp

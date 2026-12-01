@@ -29,7 +29,7 @@ año; autor y serie desde la ficha), ficha con «Abrir» y «Mostrar en carpeta�
 problemas, preferencias, español e inglés.
 
 - **`Library`** (en el núcleo) es lo único con lo que habla la ventana: todo se pide y se
-  responde con señales, desde tres hilos con su propia conexión.
+  responde con señales, desde cuatro hilos con su propia conexión.
 - **El modelo de la lista** recibe todos los resultados como números y pide los datos de cada
   libro, y su portada, cuando se van a pintar.
 - **Las portadas** se guardan en la caché por huella de contenido, y la caché se recorta al
@@ -125,8 +125,7 @@ Falta:
 - Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
   las correcciones no se tocan.
 
-Límites conocidos: las portadas en memoria (96 MB) podrían no bastar para una pantalla 4K con las portadas
-al 50 %. Los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
+Límites conocidos: los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
 Un PDF cifrado se cataloga por el nombre. Si dos partes del nombre son posibles autores y nada lo
 aclara, se sigue suponiendo «Título - Autor».
 

@@ -1,5 +1,7 @@
 #include "PreferencesDialog.hpp"
 
+#include "Settings.hpp"
+
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QPushButton>
@@ -21,7 +23,7 @@ PreferencesDialog::PreferencesDialog(const QString &language, int fontSize, QWid
 
     font_ = new QSpinBox(this);
     // Un paso por debajo del mínimo es «el del ordenador».
-    font_->setRange(6, 32);
+    font_->setRange(Settings::minimumFontSize - 1, Settings::maximumFontSize);
     font_->setSpecialValueText(tr("El del ordenador"));
     font_->setValue(fontSize > 0 ? fontSize : font_->minimum());
 

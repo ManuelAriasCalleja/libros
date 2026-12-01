@@ -335,6 +335,9 @@ public:
     std::optional<Change> undo(qint64 id = 0);
 
     QList<SavedSearch> savedSearches();
+    // Los números de una búsqueda guardada, al día: lo que ya no está puede haber dejado el suyo a otro. Si
+    // falta algo de lo que buscaba, `missing` dice qué.
+    QJsonObject resolveSearch(const QJsonObject &data, QString &missing);
     bool saveSearch(const QString &name, const QString &data);
     bool deleteSearch(qint64 id);
 

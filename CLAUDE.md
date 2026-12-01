@@ -29,13 +29,14 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 - `modules/core` (`libros_core`): `Store` (todo el SQL; las correcciones en `StoreEdit.cpp` y la
   agrupación en `StoreDuplicates.cpp`), `Resolve` (de las fuentes a lo que se enseña), `Migrations` (el esquema), `Scanner`,
   `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, y lo que normaliza:
-  `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. Qt Core y Qt Sql; nunca Qt Widgets.
-- `modules/formats` (`libros_formats`): un lector por formato y las fuentes de metadatos externos
+  `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. `CatalogFile` mira el catálogo sin abrirlo y lleva
+  los candados. Qt Core y Qt Sql; nunca Qt Widgets.
+- `modules/formats` (`libros_formats`): un lector por formato (todo el XML, con `SafeXml`) y las fuentes de metadatos externos
   (Calibre). El núcleo no los conoce: `FormatReader` y `MetadataSource` son las interfaces.
 - `modules/covers` (`libros_covers`): portadas en miniatura. Qt Gui, sin ventanas.
 - `app` (`libros_gui` + ejecutable `libros`): la ventana. Solo habla con `Library` (núcleo) y con
   `CoverLoader`; ni SQL ni ficheros de libros.
-- `cli`: `libros-cli`.
+- `cli`: `libros-cli`, con sus pruebas (`tst_cli` ejecuta el programa).
 
 ## Reglas de trabajo
 
@@ -48,8 +49,8 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 4. **La identidad es la huella, no la ruta.** Los movimientos se emparejan antes de leer nada
    y se aplican en una transacción, soltando primero todas las rutas.
 5. **Un reescaneo nunca pisa una corrección** (tabla `correccion`).
-6. **Una migración publicada no se toca.** La 1 y la 2 ya están en uso: todo cambio del esquema va en una
-   migración nueva, probada con una copia de un catálogo de verdad.
+6. **Una migración publicada no se toca.** La 1 y la 2 ya están en uso, y la 3 está en la rama: todo cambio
+   del esquema va en una migración nueva, probada con una copia de un catálogo de verdad.
 7. En las consultas con `MATCH`, `CROSS JOIN` desde el índice de texto: ver `Store::search`.
 8. Al cambiar lo que extrae un lector, subir su `version()`.
 9. **Nada de las colecciones reales entra en el repositorio**: ni catálogos, ni títulos, autores
@@ -71,6 +72,13 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 14. **Toda operación del usuario sobre los datos se apunta en el historial** y se añade a
     `tst_edit::everythingCanBeUndone`. Si no cambia nada, no se apunta nada.
 15. Los números de los textos traducibles, con `%Ln`, para que lleven separador de miles.
+
+16. **Los ficheros no son de fiar.** Nada recursivo con lo que traigan, y todo con topes: de memoria, de
+    profundidad, de cuántos. El XML, con `SafeXml`; lo que se guarda lo limpia `Resolve`. Un error de lectura
+    (`WatchedFile`) no es un libro estropeado.
+17. En la ventana se actúa sobre lo elegido (`chosenWork`, `selectedWorks`), no sobre el elemento en el que
+    está el teclado (`currentWork`): no siempre es el mismo.
+18. Lo que viene de los libros no es ni HTML ni un atajo: `PlainText.hpp`.
 
 ## Convenciones
 

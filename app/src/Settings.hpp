@@ -17,6 +17,8 @@ public:
     int fontSize() const; // puntos; 0: el del sistema
     void setFontSize(int points);
     // El tamaño de las portadas en la lista, en tanto por ciento; no depende de la letra.
+    static constexpr int minimumFontSize = 7;
+    static constexpr int maximumFontSize = 32;
     static constexpr int minimumCoverZoom = 50;
     static constexpr int maximumCoverZoom = 200;
     int coverZoom() const;

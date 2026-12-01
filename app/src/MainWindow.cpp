@@ -5,6 +5,7 @@
 #include "EditDialog.hpp"
 #include "BackupsDialog.hpp"
 #include "IssuesDialog.hpp"
+#include "PlainText.hpp"
 #include "PreferencesDialog.hpp"
 #include "VerticalScrollArea.hpp"
 #include "WheelZoom.hpp"
@@ -28,6 +29,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QPointer>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
@@ -37,10 +39,24 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 namespace libros {
 
 namespace {
+
+constexpr qsizetype manyToEdit = 500;
+constexpr qsizetype manyToGroup = 10;
+// Por encima, rehacer la selección costaría más de lo que vale.
+constexpr qsizetype maxRanges = 5000;
+
+// Escribir en la lista no busca en ella: para eso está la casilla, y recorrerla pediría los datos de todos.
+template<typename View>
+class BookList : public View {
+public:
+    using View::View;
+    void keyboardSearch(const QString &) override { }
+};
 
 constexpr int coverStep = 10; // de cada paso de la rueda o del teclado, en tanto por ciento
 
@@ -96,7 +112,9 @@ MainWindow::MainWindow(
         return QFileDialog::getExistingDirectory(this, tr("¿En qué carpeta están los libros?"));
     };
     askConfirmation = [this](const QString &text, const QString &button) {
-        QMessageBox box(QMessageBox::Question, windowTitle(), text, QMessageBox::NoButton, this);
+        QMessageBox box(QMessageBox::Question, windowTitle(), QString(), QMessageBox::NoButton, this);
+        box.setTextFormat(Qt::PlainText);
+        box.setText(text);
         QAbstractButton *yes = box.addButton(button, QMessageBox::AcceptRole);
         box.setDefaultButton(box.addButton(tr("Cancelar"), QMessageBox::RejectRole));
         box.exec();
@@ -114,7 +132,9 @@ MainWindow::MainWindow(
         return dialog.exec() == QDialog::Accepted ? dialog.selectedFiles().value(0) : QString();
     };
     showError = [this](const QString &text) {
-        QMessageBox box(QMessageBox::Information, windowTitle(), text, QMessageBox::NoButton, this);
+        QMessageBox box(QMessageBox::Information, windowTitle(), QString(), QMessageBox::NoButton, this);
+        box.setTextFormat(Qt::PlainText);
+        box.setText(text);
         box.addButton(tr("Aceptar"), QMessageBox::AcceptRole);
         box.exec();
     };
@@ -155,6 +175,14 @@ MainWindow::MainWindow(
     refreshTimer_.setInterval(1500);
     connect(&refreshTimer_, &QTimer::timeout, this, &MainWindow::refresh);
 
+    // La ficha del libro llega enseguida; si tarda, que no parezca que es la del elegido.
+    waitTimer_.setSingleShot(true);
+    waitTimer_.setInterval(250);
+    connect(&waitTimer_, &QTimer::timeout, this, [this] {
+        if (!isPanelCurrent())
+            panel_->setWaiting();
+    });
+
     // La primera vez, según la pantalla; después, como la deje quien lo usa.
     const QSize available = QGuiApplication::primaryScreen()->availableSize();
     resize(std::clamp(available.width() * 6 / 10, std::min(1180, available.width()), 1800),
@@ -163,6 +191,7 @@ MainWindow::MainWindow(
         restoreGeometry(settings_.geometry());
     if (!settings_.splitter().isEmpty())
         splitter_->restoreState(settings_.splitter());
+    splitter_->setChildrenCollapsible(false);
     setCoverView(settings_.coverView());
     {
         // Sin buscar todavía: el catálogo no está abierto.
@@ -173,7 +202,8 @@ MainWindow::MainWindow(
     retranslate();
     // Los paneles de los lados, según la letra (ya aplicada): si no, los nombres de las carpetas
     // se cortan. La próxima vez, como los deje quien lo usa.
-    if (settings_.splitter().isEmpty()) {
+    const QList<int> sizes = splitter_->sizes();
+    if (settings_.splitter().isEmpty() || sizes.contains(0)) { // plegados, no se sabría cómo volver a verlos
         const int unit = QFontMetrics(QApplication::font()).averageCharWidth();
         splitter_->setSizes({ std::max(230, unit * 34), 700, std::max(290, unit * 40) });
     }
@@ -238,7 +268,7 @@ QWidget *MainWindow::buildLibrary()
 
     filters_ = new FilterPanel(page);
 
-    list_ = new QListView(page);
+    list_ = new BookList<QListView>(page);
     list_->setModel(model_);
     delegate_ = new CoverDelegate(list_);
     list_->setItemDelegate(delegate_);
@@ -255,7 +285,7 @@ QWidget *MainWindow::buildLibrary()
     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
 
-    table_ = new QTableView(page);
+    table_ = new BookList<QTableView>(page);
     table_->setModel(model_);
     table_->setSelectionModel(list_->selectionModel());
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -304,7 +334,6 @@ QWidget *MainWindow::buildLibrary()
     splitter_->setStretchFactor(0, 0);
     splitter_->setStretchFactor(1, 1);
     splitter_->setStretchFactor(2, 0);
-    splitter_->setCollapsible(1, false);
 
     auto *layout = new QVBoxLayout(page);
     layout->addLayout(top);
@@ -322,7 +351,11 @@ QWidget *MainWindow::buildLibrary()
     connect(tableButton_, &QToolButton::clicked, this, [this] { setCoverView(false); });
     connect(coverSlider_, &QSlider::valueChanged, this, &MainWindow::setCoverZoom);
     new WheelZoom(this, [this](QWidget *under, int steps) { zoomWheel(under, steps); });
-    connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged, this, &MainWindow::onCurrentChanged);
+    connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        if (!restoring_)
+            ++selectionStamp_;
+        onCurrentChanged();
+    });
     connect(list_, &QWidget::customContextMenuRequested, this,
         [this](const QPoint &at) { showBookMenu(list_->viewport()->mapToGlobal(at)); });
     connect(table_, &QWidget::customContextMenuRequested, this,
@@ -352,16 +385,37 @@ QWidget *MainWindow::buildLibrary()
         if (file)
             library_.prepareOpen(file, mode);
     });
-    connect(panel_, &BookPanel::editRequested, this, &MainWindow::editSelected);
-    connect(panel_, &BookPanel::groupRequested, this, &MainWindow::groupSelected);
-    connect(panel_, &BookPanel::confirmRequested, this, &MainWindow::confirmSelected);
-    connect(panel_, &BookPanel::resetRequested, this, &MainWindow::resetSelected);
-    connect(panel_, &BookPanel::splitRequested, this, &MainWindow::splitCurrent);
+    connect(panel_, &BookPanel::editRequested, this, [this] {
+        if (isPanelCurrent())
+            editSelected();
+    });
+    connect(panel_, &BookPanel::groupRequested, this, [this] {
+        if (isPanelCurrent())
+            groupSelected();
+    });
+    connect(panel_, &BookPanel::confirmRequested, this, [this] {
+        if (isPanelCurrent())
+            confirmSelected();
+    });
+    connect(panel_, &BookPanel::resetRequested, this, [this] {
+        if (isPanelCurrent())
+            resetSelected();
+    });
+    connect(panel_, &BookPanel::splitRequested, this, [this] {
+        if (isPanelCurrent())
+            splitCurrent();
+    });
+    // Los repetidos de un libro, sacados de los de todos: así dicen por qué, y no están los que ya se ha dicho
+    // que no lo son.
     connect(panel_, &BookPanel::duplicatesRequested, this, [this](const QList<qint64> &ids) {
         DuplicateGroup group;
-        group.workIds = ids;
+        group.workIds = ids.mid(0, 2);
         group.title = panel_->titleText();
-        showDuplicates({ group });
+        group.reason = panel_->book() && !panel_->book()->isbn.isEmpty() ? DuplicateReason::SameIsbn : DuplicateReason::SameTitle;
+        group.safe = false;
+        duplicatesOf_ = group;
+        duplicatesFor_ = ids.value(0);
+        library_.loadDuplicates();
     });
     // Ver lo demás de un autor o de una serie es empezar otra búsqueda.
     connect(panel_, &BookPanel::authorClicked, this, [this](const NamedRef &ref) {
@@ -406,7 +460,8 @@ void MainWindow::buildMenus()
     });
 
     editMenu_ = menuBar()->addMenu(QString());
-    undoAction_ = editMenu_->addAction(QString(), this, [this] { library_.undo(); });
+    undoAction_ = editMenu_->addAction(QString(), this, &MainWindow::undo);
+    undoAction_->setAutoRepeat(false); // mantener la tecla no es deshacerlo todo
     undoAction_->setShortcut(QKeySequence::Undo); // mientras se escribe en una casilla, es de la casilla
     undoAction_->setEnabled(false);
     editMenu_->addSeparator();
@@ -506,7 +561,7 @@ void MainWindow::connectLibrary()
     connect(&library_, &Library::exported, this, [this](int books, const QString &path) {
         bar_->showChange(tr("Se han exportado %Ln libro(s) a «%1».", nullptr, books).arg(QFileInfo(path).fileName()), false);
     });
-    connect(&library_, &Library::problem, this, [this](const QString &message) { showError(message); });
+    connect(&library_, &Library::problem, this, &MainWindow::report);
     connect(&library_, &Library::collectionsChanged, this, [this] {
         if (pages_->currentWidget() != libraryPage_) {
             showPage(libraryPage_);
@@ -516,11 +571,11 @@ void MainWindow::connectLibrary()
     });
     connect(&library_, &Library::searchDone, this, &MainWindow::onResults);
     connect(&library_, &Library::bookReady, this, [this](const BookView &book) {
-        if (book.workId == currentWork() && list_->selectionModel()->selectedRows().size() == 1)
+        if (book.workId == chosenWork())
             panel_->showBook(book);
     });
     connect(&library_, &Library::bookGone, this, [this](qint64 id) {
-        if (id == currentWork())
+        if (id == chosenWork() || id == panel_->workId())
             panel_->clear();
     });
     connect(&library_, &Library::facetsReady, this, [this](const Facets &facets) {
@@ -530,10 +585,10 @@ void MainWindow::connectLibrary()
         if (facets.collections.isEmpty() && !library_.isScanning()) {
             showPage(welcome_);
         }
-        const SearchFilter before = filters_->filter();
+        const QJsonObject before = filters_->toJson();
         filters_->setFacets(facets);
-        // Lo que se estaba filtrando puede haber dejado de existir.
-        if (before.collectionId != filters_->filter().collectionId || before.folder != filters_->filter().folder)
+        // Lo que se estaba filtrando puede haber dejado de existir: una colección, una etiqueta, un idioma.
+        if (before != filters_->toJson())
             search();
     });
     connect(&library_, &Library::issuesReady, this, [this](const QList<Issue> &issues) {
@@ -543,16 +598,32 @@ void MainWindow::connectLibrary()
     });
     connect(&library_, &Library::fileReady, this, [this](const QString &path, OpenMode mode) {
         if (mode == OpenMode::Read && !opener_.open(path))
-            showError(tr("No hay ningún programa instalado que abra este tipo de libro."));
+            report(tr("No hay ningún programa instalado que abra este tipo de libro."));
         else if (mode == OpenMode::ShowInFolder && !opener_.showInFolder(path))
-            showError(tr("No se ha podido abrir la carpeta del libro."));
+            report(tr("No se ha podido abrir la carpeta del libro."));
     });
 
     connect(&library_, &Library::changed, this, &MainWindow::onChanged);
+    connect(&library_, &Library::nothingChanged, this, [this] { bar_->showChange(QString(), false); });
+    connect(&library_, &Library::searchPrepared, this, [this](const QJsonObject &saved, const QString &missing) {
+        if (missing.isEmpty()) {
+            {
+                const QSignalBlocker blockText(search_);
+                const QSignalBlocker blockOrder(order_);
+                search_->setText(saved.value(QStringLiteral("texto")).toString());
+                order_->setCurrentIndex(std::clamp(saved.value(QStringLiteral("orden")).toInt(), 0, order_->count() - 1));
+            }
+            filters_->fromJson(saved);
+            return;
+        }
+        // Quitarlo del filtro sería enseñar otra cosa como si fuera lo guardado.
+        filters_->clear();
+        report(tr("Esa búsqueda guardada es de «%1», que ya no está.").arg(missing));
+    });
     connect(&library_, &Library::historyReady, this, [this](bool has, const Change &change) {
         undoable_ = has ? std::optional(change) : std::nullopt;
         undoAction_->setEnabled(has);
-        undoAction_->setText(has ? tr("&Deshacer: %1").arg(describe(change, false)) : tr("&Deshacer"));
+        undoAction_->setText(has ? tr("&Deshacer: %1").arg(withoutMnemonic(describe(change, false))) : tr("&Deshacer"));
         if (!has)
             bar_->showChange(QString(), false);
     });
@@ -564,6 +635,18 @@ void MainWindow::connectLibrary()
     });
     connect(&library_, &Library::duplicatesReady, this, [this](const QList<DuplicateGroup> &groups) {
         bar_->setDuplicates(int(groups.size()));
+        if (duplicatesFor_) {
+            QList<DuplicateGroup> ofBook;
+            for (const DuplicateGroup &group : groups) {
+                if (group.workIds.contains(duplicatesFor_))
+                    ofBook << group;
+            }
+            if (ofBook.isEmpty() && duplicatesOf_ && duplicatesOf_->workIds.size() > 1)
+                ofBook << *duplicatesOf_;
+            duplicatesFor_ = 0;
+            duplicatesOf_.reset();
+            showDuplicates(ofBook);
+        }
         if (duplicatesWanted_)
             showDuplicates(groups);
         duplicatesWanted_ = false;
@@ -575,7 +658,7 @@ void MainWindow::connectLibrary()
         });
     connect(&library_, &Library::savedSearchesReady, this,
         [this](const QList<SavedSearch> &searches) { filters_->setSavedSearches(searches); });
-    connect(bar_, &ScanBar::undoRequested, this, [this] { library_.undo(); });
+    connect(bar_, &ScanBar::undoRequested, this, &MainWindow::undo);
     connect(bar_, &ScanBar::duplicatesRequested, this, [this] { duplicatesAction_->trigger(); });
 
     connect(&library_, &Library::scanStarted, bar_, &ScanBar::start);
@@ -624,6 +707,12 @@ qint64 MainWindow::currentWork() const
     return current.isValid() ? model_->workId(current.row()) : 0;
 }
 
+qint64 MainWindow::chosenWork() const
+{
+    const QModelIndexList rows = list_->selectionModel()->selectedRows();
+    return rows.size() == 1 ? model_->workId(rows.first().row()) : 0;
+}
+
 // --- Textos y letra ----------------------------------------------------------------------
 
 void MainWindow::retranslate()
@@ -656,7 +745,7 @@ void MainWindow::retranslate()
     preferencesAction_->setText(tr("&Preferencias…"));
     quitAction_->setText(tr("&Salir"));
     editMenu_->setTitle(tr("&Editar"));
-    undoAction_->setText(undoable_ ? tr("&Deshacer: %1").arg(describe(*undoable_, false)) : tr("&Deshacer"));
+    undoAction_->setText(undoable_ ? tr("&Deshacer: %1").arg(withoutMnemonic(describe(*undoable_, false))) : tr("&Deshacer"));
     editAction_->setText(tr("&Corregir los datos…"));
     confirmAction_->setText(tr("Dar por &buenos los datos"));
     resetAction_->setText(tr("&Volver a los datos del fichero"));
@@ -717,6 +806,7 @@ void MainWindow::fitGrid()
     const QSize cell = delegate_->cellSize(QFontMetrics(QApplication::font()));
     const int width = list_->viewport()->width();
     const int columns = std::max(1, width / cell.width());
+    model_->setCoverHeight(qRound(delegate_->coverSize().height() * list_->devicePixelRatioF()));
     const QSize grid(std::max(cell.width(), (width - 1) / columns), cell.height());
     if (grid != list_->gridSize())
         list_->setGridSize(grid);
@@ -769,7 +859,12 @@ void MainWindow::setCoverView(bool covers)
     (covers ? coversAction_ : tableAction_)->setChecked(true);
     if (views_->currentWidget() != emptyPage_)
         views_->setCurrentWidget(covers ? static_cast<QWidget *>(list_) : table_);
-    const QModelIndex current = list_->currentIndex();
+    QModelIndex current = list_->currentIndex();
+    // En las portadas solo hay una columna: con otra, no se sabe dónde se está.
+    if (current.isValid() && current.column() != 0) {
+        current = model_->index(current.row(), 0);
+        list_->selectionModel()->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
+    }
     if (current.isValid())
         static_cast<QAbstractItemView *>(covers ? static_cast<QAbstractItemView *>(list_) : table_)->scrollTo(current);
 }
@@ -804,8 +899,10 @@ void MainWindow::removeSelectedCollection()
     if (askConfirmation(tr("¿Quitar «%1» del programa?\n\nLos libros no se borran: siguen en su carpeta. Solo se "
                            "olvida lo que el programa sabía de ellos, también tus correcciones.")
                             .arg(collection->name),
-            tr("Quitar")))
+            tr("Quitar"))) {
+        filters_->requireExplicitCollection();
         library_.removeCollection(collection->id);
+    }
 }
 
 void MainWindow::moveSelectedCollection()
@@ -950,13 +1047,8 @@ void MainWindow::showBookMenu(const QPoint &position)
 void MainWindow::editSelected()
 {
     const QList<qint64> ids = selectedWorks();
-    if (ids.isEmpty())
-        return;
-    // Con una selección enorme no hacen falta los datos de todos para ver si coinciden, pero sí
-    // conviene avisar.
-    if (ids.size() > 500
-        && !askConfirmation(tr("Vas a corregir %Ln libro(s) a la vez. ¿Quieres seguir?", nullptr, int(ids.size())),
-            tr("Seguir")))
+    if (ids.isEmpty()
+        || !confirmMany(tr("Vas a corregir %Ln libro(s) a la vez. ¿Quieres seguir?", nullptr, int(ids.size())), ids.size(), manyToEdit))
         return;
     editWanted_ = true;
     library_.loadBooks(ids);
@@ -968,28 +1060,91 @@ void MainWindow::showEditor(const QList<BookView> &books)
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &EditDialog::accepted, this, [this, dialog] {
         const BookEdit edit = dialog->edit();
-        if (!edit.isEmpty())
-            library_.edit(dialog->workIds(), edit);
+        if (edit.isEmpty())
+            return;
+        willChange();
+        library_.edit(dialog->workIds(), edit);
     });
-    connect(dialog, &EditDialog::resetRequested, this, [this](const QList<qint64> &ids) { library_.reset(ids); });
+    connect(dialog, &EditDialog::resetRequested, this, [this](const QList<qint64> &ids) {
+        willChange();
+        library_.reset(ids);
+    });
     dialog->open();
 }
 
-void MainWindow::confirmSelected() { library_.confirm(selectedWorks()); }
+bool MainWindow::confirmMany(const QString &question, qsizetype count, qsizetype many)
+{
+    return count <= many || askConfirmation(question, tr("Seguir"));
+}
 
-void MainWindow::resetSelected() { library_.reset(selectedWorks()); }
+bool MainWindow::isPanelCurrent() const
+{
+    return panel_->isShowingSelection() ? list_->selectionModel()->selectedRows().size() > 1
+                                        : panel_->workId() && panel_->workId() == chosenWork();
+}
+
+void MainWindow::confirmSelected()
+{
+    const QList<qint64> ids = selectedWorks();
+    if (!confirmMany(tr("Vas a dar por buenos los datos de %Ln libro(s). ¿Quieres seguir?", nullptr, int(ids.size())), ids.size(), manyToEdit))
+        return;
+    willChange();
+    library_.confirm(ids);
+}
+
+void MainWindow::resetSelected()
+{
+    const QList<qint64> ids = selectedWorks();
+    if (!confirmMany(tr("Vas a quitar tus correcciones de %Ln libro(s). ¿Quieres seguir?", nullptr, int(ids.size())), ids.size(), manyToGroup))
+        return;
+    willChange();
+    library_.reset(ids);
+}
 
 void MainWindow::groupSelected()
 {
     const QList<qint64> ids = selectedWorks();
-    if (ids.size() > 1)
-        library_.group({ ids });
+    if (ids.size() < 2
+        || !confirmMany(tr("Vas a decir que %Ln libro(s) son uno solo. ¿Quieres seguir?", nullptr, int(ids.size())), ids.size(), manyToGroup))
+        return;
+    willChange();
+    library_.group({ ids });
 }
 
 void MainWindow::splitCurrent()
 {
-    if (const qint64 id = currentWork())
+    if (const qint64 id = chosenWork()) {
+        willChange();
         library_.split(id);
+    }
+}
+
+// Lo que se ve que se va a deshacer, y no lo que sea lo último cuando llegue la orden.
+void MainWindow::undo()
+{
+    if (!undoable_)
+        return;
+    willChange();
+    library_.undo(undoable_->id);
+}
+
+// De uno en uno, aunque lleguen varios mientras se lee el primero.
+void MainWindow::report(const QString &problem)
+{
+    if (problems_.contains(problem))
+        return;
+    problems_ << problem;
+    if (reporting_)
+        return;
+    reporting_ = true;
+    const QPointer<MainWindow> self(this);
+    while (self && !problems_.isEmpty()) {
+        showError(QString(problems_.first()));
+        if (self)
+            problems_.removeFirst();
+    }
+    if (self)
+        reporting_ = false;
 }
 
 void MainWindow::showDuplicates(const QList<DuplicateGroup> &groups)
@@ -998,6 +1153,7 @@ void MainWindow::showDuplicates(const QList<DuplicateGroup> &groups)
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &DuplicatesDialog::groupRequested, this, [this](const QList<QList<qint64>> &ids) {
         bar_->showChange(tr("Agrupando los libros…"), false);
+        willChange();
         library_.group(ids);
     });
     connect(dialog, &DuplicatesDialog::rejectRequested, this,
@@ -1016,9 +1172,7 @@ void MainWindow::showAuthors()
         authors_->setAttribute(Qt::WA_DeleteOnClose);
         connect(authors_, &AuthorsDialog::mergeRequested, this,
             [this](qint64 into, const QList<qint64> &others, const QString &name) {
-                library_.mergeAuthors(into, others);
-                if (!name.isEmpty())
-                    library_.renameAuthor(into, name);
+                library_.mergeAuthors(into, others, name);
             });
         connect(authors_, &AuthorsDialog::renameRequested, this,
             [this](qint64 id, const QString &name) { library_.renameAuthor(id, name); });
@@ -1051,7 +1205,7 @@ void MainWindow::onChanged(const Change &change, bool undone)
 {
     bar_->showChange(describe(change, undone), !undone);
     // Al agrupar, el libro que se estaba viendo puede ser ahora parte de otro.
-    if (change.work)
+    if (change.work && selectionStamp_ == askedAt_)
         wantedWork_ = change.work;
     refresh();
     library_.loadDuplicates();
@@ -1103,6 +1257,11 @@ void MainWindow::saveCurrentSearch()
     const QString name = askText(tr("¿Cómo quieres llamar a esta búsqueda?"), search_->text().simplified());
     if (name.isEmpty())
         return;
+    const QList<SavedSearch> &saved = filters_->savedSearches();
+    const bool taken = std::any_of(saved.cbegin(), saved.cend(),
+        [&](const SavedSearch &s) { return s.name.compare(name, Qt::CaseInsensitive) == 0; });
+    if (taken && !askConfirmation(tr("Ya hay una búsqueda guardada que se llama «%1». ¿Quieres poner esta en su lugar?").arg(name), tr("Cambiarla")))
+        return;
     QJsonObject json = filters_->toJson();
     json.insert(QStringLiteral("texto"), search_->text());
     json.insert(QStringLiteral("orden"), order_->currentIndex());
@@ -1111,16 +1270,7 @@ void MainWindow::saveCurrentSearch()
 
 void MainWindow::applySavedSearch(const SavedSearch &saved)
 {
-    const QJsonObject json = QJsonDocument::fromJson(saved.data.toUtf8()).object();
-    {
-        const QSignalBlocker blockText(search_);
-        const QSignalBlocker blockOrder(order_);
-        search_->setText(json.value(QStringLiteral("texto")).toString());
-        order_->setCurrentIndex(
-            std::clamp(json.value(QStringLiteral("orden")).toInt(), 0, order_->count() - 1));
-    }
-    // El panel cambia la selección de su propia lista: después de que termine de avisar.
-    QTimer::singleShot(0, filters_, [this, json] { filters_->fromJson(json); });
+    library_.prepareSearch(QJsonDocument::fromJson(saved.data.toUtf8()).object());
 }
 
 void MainWindow::fillForgetMenu()
@@ -1128,7 +1278,7 @@ void MainWindow::fillForgetMenu()
     forgetMenu_->clear();
     const QList<SavedSearch> &saved = filters_->savedSearches();
     for (const SavedSearch &search : saved)
-        forgetMenu_->addAction(search.name, this, [this, id = search.id] { library_.deleteSearch(id); });
+        forgetMenu_->addAction(withoutMnemonic(search.name), this, [this, id = search.id] { library_.deleteSearch(id); });
 }
 
 // Lo mismo que la lista del panel: los textos y lo elegido salen de ella.
@@ -1152,14 +1302,15 @@ void MainWindow::search()
     query.text = search_->text();
     query.order = static_cast<SortOrder>(order_->currentData().toInt());
     query.filter = filters_->filter();
-    catalogChanged_ = false;
+    keepPlace_ = false;
     ticket_ = library_.search(query);
 }
 
 void MainWindow::refresh()
 {
     search();
-    catalogChanged_ = true;
+    keepPlace_ = true;
+    catalogChanged_ = true; // hasta que llegue una respuesta, aunque antes se pida otra búsqueda
     library_.loadFacets();
 }
 
@@ -1167,40 +1318,58 @@ void MainWindow::onResults(quint64 ticket, const QList<qint64> &ids)
 {
     if (ticket != ticket_)
         return;
-    const qint64 current = wantedWork_ ? wantedWork_ : currentWork();
-    wantedWork_ = 0;
+    const qint64 wanted = std::exchange(wantedWork_, 0);
     const qint64 previous = currentWork();
-    const bool keep = catalogChanged_;
+    const qint64 current = wanted ? wanted : previous;
+    const QList<qint64> chosen = wanted ? QList<qint64> { wanted } : selectedWorks();
+    const bool keep = keepPlace_;
     QAbstractItemView *view = settings_.coverView() ? static_cast<QAbstractItemView *>(list_) : table_;
     const int scroll = view->verticalScrollBar()->value();
+    QItemSelectionModel *selection = list_->selectionModel();
+    restoring_ = true;
     {
-        // Al cambiar la lista, la vista pierde el libro elegido: se vuelve a poner después y
+        // Al cambiar la lista, la vista pierde los libros elegidos: se vuelven a poner después y
         // solo entonces se actualiza la ficha.
-        const QSignalBlocker blocker(list_->selectionModel());
+        const QSignalBlocker blocker(selection);
         model_->setResults(ids);
-        if (keep)
+        if (catalogChanged_)
             model_->invalidate();
+        catalogChanged_ = false;
     }
     views_->setCurrentWidget(ids.isEmpty() ? emptyPage_ : static_cast<QWidget *>(view));
-    const int row = model_->rowOf(current);
-    if (row >= 0) {
-        const QModelIndex index = model_->index(row, 0);
-        list_->selectionModel()->setCurrentIndex(
-            index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-        if (keep && current == previous) {
-            view->verticalScrollBar()->setValue(scroll);
-            library_.loadBook(current);
-        } else {
-            view->scrollTo(index);
-        }
-    } else {
-        list_->selectionModel()->clear();
-        panel_->clear();
-        if (keep)
-            view->verticalScrollBar()->setValue(scroll);
-        else
-            view->scrollToTop();
+
+    // Los mismos que había elegidos, ni uno más; seguidos, de una vez.
+    QList<int> rows;
+    for (const qint64 id : chosen) {
+        if (const int row = model_->rowOf(id); row >= 0)
+            rows << row;
     }
+    std::sort(rows.begin(), rows.end());
+    QItemSelection selected;
+    for (qsizetype i = 0; i < rows.size();) {
+        qsizetype last = i;
+        while (last + 1 < rows.size() && rows[last + 1] == rows[last] + 1)
+            ++last;
+        selected.append(QItemSelectionRange(model_->index(rows[i], 0), model_->index(rows[last], BookModel::ColumnCount - 1)));
+        i = last + 1;
+        if (selected.size() > maxRanges) {
+            selected.clear();
+            break;
+        }
+    }
+    const int row = model_->rowOf(current);
+    if (row >= 0)
+        selection->setCurrentIndex(model_->index(row, 0), QItemSelectionModel::NoUpdate);
+    selection->select(selected, QItemSelectionModel::ClearAndSelect);
+    restoring_ = false;
+    onCurrentChanged();
+
+    if (keep && (row < 0 || current == previous))
+        view->verticalScrollBar()->setValue(scroll);
+    else if (row >= 0 && !selected.isEmpty())
+        view->scrollTo(model_->index(row, 0));
+    else
+        view->scrollToTop();
     updateCount();
 }
 
@@ -1215,20 +1384,27 @@ void MainWindow::updateCount()
 
 void MainWindow::onCurrentChanged()
 {
+    if (restoring_)
+        return;
     const int count = int(list_->selectionModel()->selectedRows().size());
-    const qint64 id = currentWork();
-    if (count > 1)
+    const qint64 id = chosenWork();
+    if (count > 1) {
         panel_->showSelection(count);
-    else if (id && count == 1)
+    } else if (id) {
+        // Los botones de varios no son para uno; la ficha de otro, en un momento se cambia.
+        if (panel_->isShowingSelection())
+            panel_->setWaiting();
         library_.loadBook(id);
-    else
+        waitTimer_.start();
+    } else {
         panel_->clear();
+    }
     updateActions();
 }
 
 void MainWindow::openCurrent()
 {
-    const qint64 id = currentWork();
+    const qint64 id = chosenWork();
     // La ficha puede no haber llegado todavía, si se ha pulsado muy deprisa.
     if (id && panel_->workId() == id && panel_->selectedFile())
         library_.prepareOpen(panel_->selectedFile(), OpenMode::Read);

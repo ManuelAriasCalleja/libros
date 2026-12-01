@@ -209,11 +209,11 @@
     </message>
     <message>
         <source>No se puede abrir el catálogo de libros.</source>
-        <translation>The book catalogue cannot be opened.</translation>
+        <translation>The book catalog cannot be opened.</translation>
     </message>
     <message>
         <source>Este libro ya no está en el catálogo.</source>
-        <translation>This book is no longer in the catalogue.</translation>
+        <translation>This book is no longer in the catalog.</translation>
     </message>
     <message>
         <source>Este libro ya no está en su carpeta. Pulsa «Actualizar» para buscarlo de nuevo.</source>
@@ -239,15 +239,15 @@
     <name>Store</name>
     <message>
         <source>Ha fallado el catálogo de libros.</source>
-        <translation>The book catalogue has failed.</translation>
+        <translation>The book catalog has failed.</translation>
     </message>
     <message>
         <source>No se puede crear la carpeta del catálogo.</source>
-        <translation>The catalogue folder cannot be created.</translation>
+        <translation>The catalog folder cannot be created.</translation>
     </message>
     <message>
         <source>No se puede abrir el catálogo de libros.</source>
-        <translation>The book catalogue cannot be opened.</translation>
+        <translation>The book catalog cannot be opened.</translation>
     </message>
     <message>
         <source>La instalación del programa no está completa.</source>
@@ -255,15 +255,15 @@
     </message>
     <message>
         <source>El catálogo está en una carpeta que no admite bases de datos.</source>
-        <translation>The catalogue is in a folder that does not support databases.</translation>
+        <translation>The catalog is in a folder that does not support databases.</translation>
     </message>
     <message>
         <source>El fichero no es un catálogo de Libros.</source>
-        <translation>The file is not a Libros catalogue.</translation>
+        <translation>The file is not a Libros catalog.</translation>
     </message>
     <message>
         <source>El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo.</source>
-        <translation>The catalogue belongs to a newer version of the program. Update the program to open it.</translation>
+        <translation>The catalog belongs to a newer version of the program. Update the program to open it.</translation>
     </message>
     <message>
         <source>Esa carpeta contiene los datos del programa y no puede ser una colección.</source>
@@ -295,11 +295,11 @@
     </message>
     <message>
         <source>Otro programa está actualizando el catálogo. Inténtalo dentro de un momento.</source>
-        <translation>Another program is updating the catalogue. Try again in a moment.</translation>
+        <translation>Another program is updating the catalog. Try again in a moment.</translation>
     </message>
     <message>
         <source>No se ha podido guardar la copia de seguridad del catálogo.</source>
-        <translation>The catalogue backup could not be saved.</translation>
+        <translation>The catalog backup could not be saved.</translation>
     </message>
     <message>
         <source>El título no puede quedar vacío.</source>
@@ -315,7 +315,7 @@
     </message>
     <message>
         <source>Ese autor ya no está en el catálogo.</source>
-        <translation>That author is no longer in the catalogue.</translation>
+        <translation>That author is no longer in the catalog.</translation>
     </message>
     <message>
         <source>El nombre no puede quedar vacío.</source>
@@ -328,6 +328,14 @@
     <message>
         <source>El fichero no es un catálogo de Libros, o está estropeado.</source>
         <translation>The file is not a Libros catalog, or it is damaged.</translation>
+    </message>
+    <message>
+        <source>%1 (traductor)</source>
+        <translation>%1 (translator)</translation>
+    </message>
+    <message>
+        <source>%1 (ilustrador)</source>
+        <translation>%1 (illustrator)</translation>
     </message>
 </context>
 <context>
@@ -550,14 +558,6 @@
         <source>Los datos se han deducido del nombre del fichero y pueden no ser exactos.</source>
         <translation>These details were worked out from the file name and may not be accurate.</translation>
     </message>
-    <message>
-        <source>&amp;Corregir los datos…</source>
-        <translation>&amp;Edit details…</translation>
-    </message>
-    <message>
-        <source>&amp;Agrupar: son el mismo libro</source>
-        <translation>&amp;Group: they are the same book</translation>
-    </message>
     <message numerus="yes">
         <source>%Ln libro(s) elegido(s)</source>
         <translation>
@@ -599,6 +599,14 @@
     <message>
         <source>Volver a los del fichero</source>
         <translation>Go back to the file’s</translation>
+    </message>
+    <message>
+        <source>Corregir los &amp;datos…</source>
+        <translation>Edit &amp;details…</translation>
+    </message>
+    <message>
+        <source>A&amp;grupar: son el mismo libro</source>
+        <translation>&amp;Group: they are the same book</translation>
     </message>
 </context>
 <context>
@@ -815,12 +823,8 @@
         <translation>Filters</translation>
     </message>
     <message>
-        <source>F&amp;ormato</source>
-        <translation>F&amp;ormat</translation>
-    </message>
-    <message>
         <source>&amp;Idioma</source>
-        <translation>Lan&amp;guage</translation>
+        <translation>&amp;Language</translation>
     </message>
     <message>
         <source>E&amp;tiqueta</source>
@@ -848,7 +852,7 @@
     </message>
     <message>
         <source>&amp;Quitar filtros</source>
-        <translation>Clear &amp;filters</translation>
+        <translation>Clear f&amp;ilters</translation>
     </message>
     <message>
         <source>Todos los libros</source>
@@ -920,7 +924,11 @@
     </message>
     <message>
         <source>&amp;Revisar los libros</source>
-        <translation>Re&amp;view books</translation>
+        <translation>Revie&amp;w books</translation>
+    </message>
+    <message>
+        <source>&amp;Formato</source>
+        <translation>&amp;Format</translation>
     </message>
 </context>
 <context>
@@ -1006,7 +1014,7 @@
     </message>
     <message>
         <source>&amp;Ordenar por</source>
-        <translation>S&amp;ort by</translation>
+        <translation>So&amp;rt by</translation>
     </message>
     <message>
         <source>Título</source>
@@ -1078,7 +1086,7 @@
     </message>
     <message>
         <source>Letra más &amp;grande</source>
-        <translation>&amp;Larger text</translation>
+        <translation>Large&amp;r text</translation>
     </message>
     <message>
         <source>Letra más pe&amp;queña</source>
@@ -1182,7 +1190,7 @@ The books are not deleted: they stay in their folder. Only what the program knew
     </message>
     <message>
         <source>&amp;Volver a los datos del fichero</source>
-        <translation>&amp;Go back to the file’s details</translation>
+        <translation>Go &amp;back to the file’s details</translation>
     </message>
     <message>
         <source>&amp;Agrupar: son el mismo libro</source>
@@ -1194,15 +1202,15 @@ The books are not deleted: they stay in their folder. Only what the program knew
     </message>
     <message>
         <source>Libros &amp;repetidos…</source>
-        <translation>Duplicate &amp;books…</translation>
+        <translation>Duplicate boo&amp;ks…</translation>
     </message>
     <message>
         <source>A&amp;utores…</source>
-        <translation>A&amp;uthors…</translation>
+        <translation>&amp;Authors…</translation>
     </message>
     <message>
         <source>&amp;Guardar esta búsqueda…</source>
-        <translation>&amp;Save this search…</translation>
+        <translation>Save this searc&amp;h…</translation>
     </message>
     <message>
         <source>&amp;Olvidar una búsqueda guardada</source>
@@ -1345,6 +1353,39 @@ Corrections made after that date will no longer be shown. The current catalog is
         <source>Olvidada la búsqueda «%1».</source>
         <translation>Search “%1” forgotten.</translation>
     </message>
+    <message>
+        <source>Esa búsqueda guardada es de «%1», que ya no está.</source>
+        <translation>That saved search is about “%1”, which is no longer there.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a dar por buenos los datos de %Ln libro(s). ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>You are about to confirm the details of %Ln book. Continue?</numerusform>
+            <numerusform>You are about to confirm the details of %Ln books. Continue?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a quitar tus correcciones de %Ln libro(s). ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>You are about to remove your corrections from %Ln book. Continue?</numerusform>
+            <numerusform>You are about to remove your corrections from %Ln books. Continue?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a decir que %Ln libro(s) son uno solo. ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>You are about to say that %Ln book is a single one. Continue?</numerusform>
+            <numerusform>You are about to say that %Ln books are a single one. Continue?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Ya hay una búsqueda guardada que se llama «%1». ¿Quieres poner esta en su lugar?</source>
+        <translation>There is already a saved search called “%1”. Do you want to replace it with this one?</translation>
+    </message>
+    <message>
+        <source>Cambiarla</source>
+        <translation>Replace it</translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>
@@ -1450,6 +1491,10 @@ Corrections made after that date will no longer be shown. The current catalog is
     <message>
         <source>Ver</source>
         <translation>View</translation>
+    </message>
+    <message>
+        <source>Otro programa está poniendo al día «%1».</source>
+        <translation>Another program is updating “%1”.</translation>
     </message>
 </context>
 </TS>

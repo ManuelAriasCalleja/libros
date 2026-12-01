@@ -24,6 +24,10 @@ public:
     // Con varios elegidos no hay ficha: se dice cuántos son y qué se puede hacer con ellos.
     void showSelection(int count);
     void clear();
+    // Lo que enseña ya no es lo elegido, y lo que hay que enseñar no ha llegado: no se puede usar.
+    void setWaiting();
+    bool isShowingSelection() const { return selectionCount_ > 1; }
+    const std::optional<BookView> &book() const { return book_; }
     qint64 workId() const { return book_ ? book_->workId : 0; }
     // El fichero que abriría el botón «Abrir»; 0 si no hay ninguno.
     qint64 selectedFile() const;
@@ -34,7 +38,7 @@ public:
     QPushButton *editButton() const { return edit_; }
     QPushButton *selectionEditButton() const { return selectionEdit_; }
     QPushButton *selectionGroupButton() const { return selectionGroup_; }
-    QString titleText() const { return title_->text(); }
+    QString titleText() const { return book_ ? book_->title : QString(); }
     QComboBox *filesBox() const { return files_; }
 
 signals:
@@ -54,6 +58,7 @@ private:
     QString details() const;
 
     covers::CoverLoader &covers_;
+    quint64 coverKey_ = 0; // de la portada pedida
     std::optional<BookView> book_;
     QLabel *hint_;
     QWidget *content_;

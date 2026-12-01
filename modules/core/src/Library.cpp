@@ -253,6 +253,8 @@ void Library::change(std::function<int(Store &)> operation)
         if (operation(store) > 0) {
             if (const std::optional<Change> last = store.lastChange())
                 emit changed(*last, false);
+        } else {
+            emit nothingChanged();
         }
         emitHistory(store);
     });
@@ -355,6 +357,15 @@ void Library::saveSearch(const QString &name, const QString &data)
         const bool changed = store.saveSearch(name, data);
         emit savedSearchesReady(store.savedSearches());
         return changed ? 1 : 0;
+    });
+}
+
+void Library::prepareSearch(const QJsonObject &data)
+{
+    post(quick_, [this, data](Store &store) {
+        QString missing;
+        const QJsonObject resolved = store.resolveSearch(data, missing);
+        emit searchPrepared(resolved, missing);
     });
 }
 

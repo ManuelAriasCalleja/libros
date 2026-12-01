@@ -1131,6 +1131,49 @@ bool Store::saveSearch(const QString &name, const QString &data)
     return true;
 }
 
+QJsonObject Store::resolveSearch(const QJsonObject &data, QString &missing)
+{
+    QJsonObject out = data;
+    // ¿Sigue siendo el de ese número? Si no, el que se llame así.
+    const auto resolve = [&](qint64 id, const QString &name, const QString &check, const QString &byKey, const QString &key) {
+        if (name.isEmpty()) // guardada antes de que se apuntara
+            return id;
+        if (scalar(check, { id, key }).isValid())
+            return id;
+        const QVariant other = scalar(byKey, { key });
+        if (!other.isValid() && missing.isEmpty())
+            missing = name;
+        return other.toLongLong();
+    };
+    const auto folded = [](const QString &name) { return fold(name).isEmpty() ? pathKey(name) : fold(name); };
+    if (data.contains(QStringLiteral("coleccion"))) {
+        const QString name = data.value(QStringLiteral("coleccion_nombre")).toString();
+        out[QStringLiteral("coleccion")] = resolve(data.value(QStringLiteral("coleccion")).toInteger(), name,
+            QStringLiteral("SELECT 1 FROM coleccion WHERE id = ? AND nombre_clave = ?"),
+            QStringLiteral("SELECT id FROM coleccion WHERE nombre_clave = ?"), pathKey(name));
+    }
+    if (data.contains(QStringLiteral("etiqueta"))) {
+        const QString name = data.value(QStringLiteral("etiqueta_nombre")).toString();
+        out[QStringLiteral("etiqueta")] = resolve(data.value(QStringLiteral("etiqueta")).toInteger(), name,
+            QStringLiteral("SELECT 1 FROM etiqueta WHERE id = ? AND clave = ?"),
+            QStringLiteral("SELECT id FROM etiqueta WHERE clave = ?"), folded(name));
+    }
+    const auto named = [&](const QString &field, const QString &check, const QString &byKey, auto &&keyOf) {
+        if (!data.contains(field))
+            return;
+        QJsonObject o = data.value(field).toObject();
+        const QString name = o.value(QStringLiteral("nombre")).toString();
+        o[QStringLiteral("id")] = resolve(o.value(QStringLiteral("id")).toInteger(), name, check, byKey, keyOf(name));
+        out[field] = o;
+    };
+    // Por sus alias: si se le ha cambiado el nombre, o unido a otro, se le sigue encontrando.
+    named(QStringLiteral("autor"), QStringLiteral("SELECT 1 FROM autor_alias WHERE autor = ? AND clave = ?"),
+        QStringLiteral("SELECT autor FROM autor_alias WHERE clave = ?"), [](const QString &name) { return parseAuthor(name).key; });
+    named(QStringLiteral("serie"), QStringLiteral("SELECT 1 FROM serie WHERE id = ? AND clave = ?"),
+        QStringLiteral("SELECT id FROM serie WHERE clave = ?"), folded);
+    return out;
+}
+
 bool Store::deleteSearch(qint64 id)
 {
     Transaction transaction(*this);

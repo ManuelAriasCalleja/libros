@@ -1260,10 +1260,11 @@ std::optional<BookView> Store::book(qint64 workId, BookDetail detail)
                        "WHERE oa.obra = ? ORDER BY oa.papel = 'autor' DESC, oa.orden"),
         { workId }, [&](QSqlQuery &q) {
             const QString role = q.value(1).toString();
-            view->authors << (role == QLatin1String("autor")
-                    ? q.value(0).toString()
-                    : QStringLiteral("%1 (%2)").arg(q.value(0).toString(), role));
-            view->people.append({ q.value(2).toLongLong(), view->authors.last() });
+            const QString name = q.value(0).toString();
+            view->authors << (role == QLatin1String("traductor") ? QCoreApplication::translate("Store", "%1 (traductor)").arg(name)
+                    : role == QLatin1String("ilustrador")        ? QCoreApplication::translate("Store", "%1 (ilustrador)").arg(name)
+                                                                 : name);
+            view->people.append({ q.value(2).toLongLong(), name });
         });
     run(QStringLiteral("SELECT e.nombre, e.id FROM obra_etiqueta oe JOIN etiqueta e ON e.id = oe.etiqueta "
                        "WHERE oe.obra = ? ORDER BY e.clave"),

@@ -16,7 +16,11 @@ Settings::Settings(const QString &file)
 
 QString Settings::language() const { return settings_.value(QStringLiteral("idioma")).toString(); }
 void Settings::setLanguage(const QString &code) { settings_.setValue(QStringLiteral("idioma"), code); }
-int Settings::fontSize() const { return settings_.value(QStringLiteral("letra"), 0).toInt(); }
+int Settings::fontSize() const
+{
+    const int points = settings_.value(QStringLiteral("letra"), 0).toInt();
+    return points <= 0 ? 0 : std::clamp(points, minimumFontSize, maximumFontSize);
+}
 void Settings::setFontSize(int points) { settings_.setValue(QStringLiteral("letra"), points); }
 int Settings::coverZoom() const
 {

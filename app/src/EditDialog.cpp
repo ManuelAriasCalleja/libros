@@ -1,13 +1,17 @@
 #include "EditDialog.hpp"
 
 #include "LanguageNames.hpp"
+#include "VerticalScrollArea.hpp"
 #include "libros/AuthorNames.hpp"
 #include "libros/Values.hpp"
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLocale>
+#include <QScreen>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace libros {
 
@@ -16,10 +20,10 @@ namespace {
 QString plainAuthors(const BookView &book)
 {
     QStringList names;
-    for (const QString &name : book.authors) {
-        // Los traductores e ilustradores llevan su papel entre paréntesis, y no se tocan aquí.
-        if (!name.endsWith(QLatin1String(" (traductor)")) && !name.endsWith(QLatin1String(" (ilustrador)")))
-            names << name;
+    for (qsizetype i = 0; i < book.people.size(); ++i) {
+        // Los traductores e ilustradores llevan su papel detrás del nombre, y no se tocan aquí.
+        if (book.authors.value(i) == book.people[i].name)
+            names << book.people[i].name;
     }
     return names.join(QStringLiteral("; "));
 }
@@ -44,8 +48,10 @@ EditDialog::EditDialog(const QList<BookView> &books, const QStringList &language
     , books_(books)
 {
     setWindowTitle(isSingle() ? tr("Corregir los datos") : tr("Corregir %Ln libro(s)", nullptr, int(books.size())));
-    setMinimumWidth(fontMetrics().averageCharWidth() * 80);
 
+    // Con la letra grande, o en una pantalla baja, no cabe todo: se puede bajar, y los botones se ven siempre.
+    auto *area = new VerticalScrollArea(this);
+    auto *body = new QWidget(area);
     auto *intro = new QLabel(isSingle()
             ? tr("Los cambios se guardan en el programa. El fichero del libro no se toca.")
             : tr("Solo cambia lo que escribas. Lo que dejes como está se queda como lo tenga cada libro. Los ficheros "
@@ -118,11 +124,21 @@ EditDialog::EditDialog(const QList<BookView> &books, const QStringList &language
     });
 
     auto *layout = new QVBoxLayout(this);
-    layout->addWidget(intro);
-    layout->addLayout(form_);
+    auto *bodyLayout = new QVBoxLayout(body);
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->addWidget(intro);
+    bodyLayout->addLayout(form_, 1);
+    area->setWidget(body);
+    layout->addWidget(area, 1);
     layout->addWidget(problem_);
     layout->addWidget(buttons);
     (title_ ? title_ : authors_)->setFocus();
+
+    const QSize available = screen()->availableGeometry().size() * 9 / 10;
+    const int width = std::min(fontMetrics().averageCharWidth() * 80, available.width());
+    setMinimumWidth(width);
+    const int buttonsHeight = sizeHint().height() - area->sizeHint().height();
+    resize(width, std::min(body->sizeHint().height() + buttonsHeight + fontMetrics().height(), available.height()));
 }
 
 EditDialog::Initial EditDialog::common(const std::function<QString(const BookView &)> &value) const

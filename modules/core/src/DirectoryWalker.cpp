@@ -12,7 +12,12 @@
 #include <system_error>
 #include <vector>
 
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/stat.h>
 #endif
 
@@ -54,6 +59,23 @@ bool isSystemFolder(const QString &name)
     return exact.contains(lower) || std::any_of(suffixes.cbegin(), suffixes.cend(), [&](const QString &suffix) {
         return lower.size() > suffix.size() && lower.endsWith(suffix);
     });
+}
+
+// ¿Es un enlace a otra carpeta? Con MinGW, los de Windows se presentan como carpetas corrientes, y se
+// recorrería dos veces lo mismo, o sin acabar. Un marcador de OneDrive no lo es.
+bool isFolderLink([[maybe_unused]] const fs::path &folder)
+{
+#ifdef Q_OS_WIN
+    WIN32_FIND_DATAW data;
+    const HANDLE find = FindFirstFileW(folder.c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE)
+        return false;
+    FindClose(find);
+    return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        && (data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT || data.dwReserved0 == IO_REPARSE_TAG_SYMLINK);
+#else
+    return false;
+#endif
 }
 
 struct Found {
@@ -155,8 +177,8 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
             if (f.type == fs::file_type::directory) {
                 if (!f.valid)
                     result.invalidNames << relative;
-                else if (dir.depth < maxDepth)
-                    stack.push_back({ toNativePath(prefix + relative), relative, dir.depth + 1, program });
+                else if (const fs::path native = toNativePath(prefix + relative); dir.depth < maxDepth && !isFolderLink(native))
+                    stack.push_back({ native, relative, dir.depth + 1, program });
                 continue;
             }
             if (f.type != fs::file_type::regular && f.type != fs::file_type::symlink)

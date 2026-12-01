@@ -14,6 +14,7 @@
 #include "libros/Search.hpp"
 #include "libros/Store.hpp"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QThread>
@@ -68,6 +69,8 @@ public:
     void loadSavedSearches();
     void saveSearch(const QString &name, const QString &data);
     void deleteSearch(qint64 id);
+    // Para aplicarla: responde con `searchPrepared`.
+    void prepareSearch(const QJsonObject &data);
 
     // Las copias de seguridad se hacen solas, al acabar de escanear (NF-9). Recuperar una se hace
     // con la biblioteca cerrada: véase Backups::restore.
@@ -101,11 +104,15 @@ signals:
     void booksReady(const QList<libros::BookView> &books);
     // Se ha hecho, o deshecho, una operación: el catálogo ha cambiado.
     void changed(const libros::Change &change, bool undone);
+    // Se ha pedido algo que no cambiaba nada.
+    void nothingChanged();
     // Lo que se puede deshacer ahora; nada, si `has` es falso.
     void historyReady(bool has, const libros::Change &change);
     void duplicatesReady(const QList<libros::DuplicateGroup> &groups);
     void authorsReady(const QList<libros::AuthorInfo> &authors, const QList<QList<qint64>> &similar);
     void savedSearchesReady(const QList<libros::SavedSearch> &searches);
+    // `missing`: lo que buscaba y ya no está, si es el caso.
+    void searchPrepared(const QJsonObject &data, const QString &missing);
 
     void backupsReady(const QList<libros::Backup> &backups);
     void backupDone(const QString &path);

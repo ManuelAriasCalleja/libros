@@ -112,7 +112,9 @@ void ScanBar::done(const QString &collection, const ScanSummary &summary)
     added_ += summary.added;
     missing_ += summary.missing;
     cancelled_ = cancelled_ || summary.cancelled;
-    if (!summary.available)
+    if (summary.busy)
+        busy_ << collection;
+    else if (!summary.available)
         unavailable_ << collection;
 }
 
@@ -125,6 +127,8 @@ void ScanBar::finish(qint64 issues)
     if (!unavailable_.isEmpty())
         parts << tr("«%1» no está disponible ahora; sus libros siguen en la lista.")
                      .arg(unavailable_.join(QStringLiteral("», «")));
+    if (!busy_.isEmpty())
+        parts << tr("Otro programa está poniendo al día «%1».").arg(busy_.join(QStringLiteral("», «")));
     if (added_ > 0)
         parts << tr("Se han encontrado %Ln libro(s) nuevo(s).", nullptr, int(added_));
     if (missing_ > 0)
@@ -135,6 +139,7 @@ void ScanBar::finish(qint64 issues)
     added_ = missing_ = 0;
     cancelled_ = false;
     unavailable_.clear();
+    busy_.clear();
     setIssues(issues);
 }
 
