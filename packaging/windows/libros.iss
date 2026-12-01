@@ -19,6 +19,8 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\libros.exe
+; Lo que pide Qt 6.8.
+MinVersion=10.0.17763
 OutputDir={#Output}
 OutputBaseFilename=Libros-{#Version}-instalar
 Compression=lzma2
@@ -39,10 +41,15 @@ en.Run=Open Libros
 Name: "desktop"; Description: "{cm:DesktopIcon}"; Flags: unchecked
 
 [InstallDelete]
-; Lo de la versión anterior, que podría no encajar con lo nuevo.
-Type: filesandordirs; Name: "{app}\platforms"
-Type: filesandordirs; Name: "{app}\sqldrivers"
-Type: files; Name: "{app}\*.dll"
+; Lo de la versión anterior, que podría no encajar con lo nuevo. Solo si de verdad hay una: la carpeta la
+; elige quien instala, y podría ser una con otras cosas.
+Type: filesandordirs; Name: "{app}\platforms"; Check: IsUpgrade
+Type: filesandordirs; Name: "{app}\sqldrivers"; Check: IsUpgrade
+Type: filesandordirs; Name: "{app}\imageformats"; Check: IsUpgrade
+Type: filesandordirs; Name: "{app}\iconengines"; Check: IsUpgrade
+Type: filesandordirs; Name: "{app}\styles"; Check: IsUpgrade
+Type: files; Name: "{app}\Qt6*.dll"; Check: IsUpgrade
+Type: files; Name: "{app}\lib*.dll"; Check: IsUpgrade
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -53,3 +60,19 @@ Name: "{autodesktop}\Libros"; Filename: "{app}\libros.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\libros.exe"; Description: "{cm:Run}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  Upgrade: Boolean;
+
+function IsUpgrade: Boolean;
+begin
+  Result := Upgrade;
+end;
+
+{ Se mira antes de copiar nada: después, siempre estaría. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Upgrade := FileExists(ExpandConstant('{app}\libros.exe')) and FileExists(ExpandConstant('{app}\unins000.exe'));
+  Result := '';
+end;

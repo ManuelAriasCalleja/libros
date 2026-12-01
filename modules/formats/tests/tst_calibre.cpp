@@ -415,7 +415,7 @@ private slots:
             CalibreLibrary library(f.path(QStringLiteral("C/metadata.db")));
             library.exec(QStringLiteral("DROP TABLE books"));
             library.exec(QStringLiteral("CREATE VIEW books AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) "
-                                        "SELECT i AS id, 'x' AS title, '' AS pubdate, 1.0 AS series_index, '' AS path FROM n"));
+                                        "SELECT i AS id, 'x' AS title, '' AS pubdate, 1.0 AS series_index, '' AS path FROM n WHERE i < 0"));
         }
         f.scan();
         QCOMPARE(f.bookAt(QStringLiteral("A/Niebla (1)/Niebla.pdf"))->title, QStringLiteral("Niebla azul"));

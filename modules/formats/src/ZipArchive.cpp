@@ -58,21 +58,27 @@ ZipArchive::ZipArchive(QIODevice &device)
         throw ZipError("no es un fichero zip");
     const QByteArray end = readAt(total - tail, tail);
     // Puede haber varios candidatos: el comentario también puede llevar esas cuatro letras. El bueno es
-    // aquel con el que cuadra lo demás.
+    // aquel cuyo comentario llega justo al final; y, si no hay, con el que cuadra lo demás.
     std::string problem = "falta el índice del fichero zip";
-    for (qsizetype i = end.size() - 22, tries = 0; i >= 0 && tries < 20; --i) {
-        if (u32(end, i) != 0x06054b50 || i + 22 + u16(end, i + 20) > end.size())
-            continue;
-        ++tries;
-        try {
-            readDirectory(end, i, total - tail + static_cast<quint64>(i), total);
-            return;
-        } catch (const ZipError &e) {
-            if (tries == 1)
-                problem = e.what();
-            entries_.clear();
-            byName_.clear();
-            byLowerName_.clear();
+    int tries = 0;
+    for (const bool exact : { true, false }) {
+        for (qsizetype i = end.size() - 22; i >= 0 && tries < 20; --i) {
+            if (u32(end, i) != 0x06054b50)
+                continue;
+            const qsizetype last = i + 22 + u16(end, i + 20);
+            if (exact ? last != end.size() : last >= end.size())
+                continue;
+            ++tries;
+            try {
+                readDirectory(end, i, total - tail + static_cast<quint64>(i), total);
+                return;
+            } catch (const ZipError &e) {
+                if (tries == 1)
+                    problem = e.what();
+                entries_.clear();
+                byName_.clear();
+                byLowerName_.clear();
+            }
         }
     }
     throw ZipError(problem);

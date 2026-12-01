@@ -121,7 +121,9 @@ QString decodeXml(const QByteArray &data, bool partial)
     static const QRegularExpression loose(QStringLiteral("&(?!#?[A-Za-z0-9]{1,31};)"));
     text.replace(loose, QStringLiteral("&amp;"));
     // Los de control no pueden estar en un XML.
-    text.remove(QChar(0));
+    text.removeIf([](QChar c) {
+        return (c.unicode() < 0x20 && c != QLatin1Char('\t') && c != QLatin1Char('\n') && c != QLatin1Char('\r')) || c.unicode() >= 0xFFFE;
+    });
     return text;
 }
 

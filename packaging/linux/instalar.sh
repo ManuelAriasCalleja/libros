@@ -8,7 +8,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 from=$(dirname "$here")
 dest=$HOME/.local/opt/libros
-# Solo se sustituye o se borra una carpeta que haya puesto este programa.
+# Solo se sustituye o se borra una carpeta que haya puesto este programa; y, de ella, lo que puso: la
+# marca lleva la lista. Lo que alguien haya guardado dentro no es suyo.
 mark=.puesto-por-el-instalador
 new=
 
@@ -44,23 +45,55 @@ is_running() {
     return 1
 }
 
+# La lista de lo que hay en una carpeta, con ceros: un nombre puede llevar cualquier otra cosa.
+contents() { (cd "$1" && find . -mindepth 1 ! -type d ! -path "./$mark" -print0); }
+
+# Quita de una carpeta lo que puso el instalador, y las carpetas que se queden vacías.
+remove_installed() {
+    local file
+    while IFS= read -r -d '' file; do
+        case $file in ./*) ;; *) continue ;; esac
+        case $file/ in */../*) continue ;; esac
+        rm -f "$1/$file"
+    done < "$1/$mark"
+    rm -f "$1/$mark"
+    find "$1" -depth -type d -empty -delete
+}
+
+# Si una vez se quedó a medias, se deja como estaba antes de empezar.
+recover() {
+    local left
+    for left in "$dest".??????.anterior; do
+        if [ ! -e "$left/$mark" ]; then continue; fi
+        if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then mv -T "$left" "$dest"; else remove_installed "$left"; fi
+    done
+    # Lo que se estaba preparando, si ya no hay nadie preparándolo.
+    find "$(dirname "$dest")" -mindepth 1 -maxdepth 1 -type d -name "$(basename "$dest").??????" -mmin +60 2> /dev/null |
+        while IFS= read -r left; do if [ -e "$left/$mark" ]; then rm -rf "$left"; fi; done || true
+}
+
 if [ -n "${SUDO_USER:-}${PKEXEC_UID:-}" ]; then
     fail "Libros se instala para quien lo va a usar: vuelve a hacerlo sin «sudo»."
 fi
 
 case ${1:-} in
 --quitar)
+    recover
     if [ ! -e "$dest/$mark" ]; then fail "Libros no está instalado."; fi
     if is_running; then fail "Libros está abierto. Ciérralo y vuelve a intentarlo."; fi
     "$dest/share/poner-en-el-menu.sh" --quitar > /dev/null
-    rm -rf "$dest"
-    say info "Libros se ha desinstalado. Tus libros y el catálogo no se han tocado."
+    remove_installed "$dest"
+    kept=
+    if [ -e "$dest" ]; then kept="
+En «$dest» quedan ficheros que no son de Libros. No se han tocado."; fi
+    say info "Libros se ha desinstalado. Tus libros y el catálogo no se han tocado.$kept"
     exit 0
     ;;
 '') ;;
 *) fail "Se usa: $(basename "$0") [--quitar]" ;;
 esac
 
+recover
 if [ "$(readlink -f "$dest")" = "$from" ]; then fail "Libros ya está instalado."; fi
 if { [ -e "$dest" ] || [ -L "$dest" ]; } && [ ! -e "$dest/$mark" ]; then
     fail "Ya hay una carpeta «$dest» que no ha puesto este instalador. No se ha tocado nada."
@@ -70,24 +103,36 @@ if is_running; then fail "Libros está abierto. Ciérralo y vuelve a intentarlo.
 # Se prepara al lado y se cambia de golpe: si algo falla, se queda lo que había.
 mkdir -p "$(dirname "$dest")"
 new=$(mktemp -d "$dest.XXXXXX")
+: > "$new/$mark"
 cp -R -P --preserve=mode,timestamps "$from/." "$new/"
 chmod 755 "$new"
-ln -s share/desinstalar.sh "$new/desinstalar.sh"
-: > "$new/$mark"
+ln -sfn share/desinstalar.sh "$new/desinstalar.sh"
+contents "$new" > "$new/$mark"
 if ! QT_QPA_PLATFORM=offscreen "$new/bin/libros" --version > /dev/null 2>&1; then
     fail "Libros no funciona en este ordenador: el sistema es demasiado antiguo o le falta alguna biblioteca. No se ha instalado nada."
 fi
 old=
 if [ -e "$dest" ]; then
     old=$new.anterior
-    mv "$dest" "$old"
+    mv -T "$dest" "$old"
 fi
-if ! mv "$new" "$dest"; then
-    if [ -n "$old" ]; then mv "$old" "$dest"; fi
+# «-T»: si otro lo está instalando a la vez, falla en lugar de meterse dentro.
+if ! mv -T "$new" "$dest"; then
+    if [ -n "$old" ] && [ ! -e "$dest" ]; then mv -T "$old" "$dest"; fi
     fail "No se ha podido terminar. Se queda lo que había."
 fi
 new=
-if [ -n "$old" ]; then rm -rf "$old"; fi
+if [ -n "$old" ]; then
+    remove_installed "$old"
+    # Lo que no puso el instalador vuelve a su sitio.
+    if [ -e "$old" ]; then
+        contents "$old" | while IFS= read -r -d '' file; do
+            mkdir -p "$dest/$(dirname "$file")" 2> /dev/null && mv -n "$old/$file" "$dest/$file" || true
+        done
+        find "$old" -depth -type d -empty -delete
+        if [ -e "$old" ]; then say info "En «$old» quedan ficheros que no son de Libros y no han cabido en su sitio."; fi
+    fi
+fi
 result=$("$dest/share/poner-en-el-menu.sh" --escritorio)
 say info "Libros se ha instalado.
 $result"

@@ -3,6 +3,7 @@
 #include "libros/Text.hpp"
 
 #include <QDate>
+#include <QLocale>
 #include <QDateTime>
 #include <QHash>
 #include <QRegularExpression>
@@ -147,5 +148,7 @@ QString normalizeDate(const QString &text)
         return out;
     return out + QStringLiteral("-%1").arg(day, 2, 10, QLatin1Char('0'));
 }
+
+QString plainNumber(double value) { return QString::number(value, 'f', QLocale::FloatingPointShortest); }
 
 } // namespace libros

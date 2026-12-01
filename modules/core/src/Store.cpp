@@ -5,6 +5,7 @@
 #include "libros/Errors.hpp"
 #include "libros/Hash.hpp"
 #include "libros/Text.hpp"
+#include "libros/Values.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -668,7 +669,7 @@ void Store::storeExtracted(qint64 fileId, const QString &source, const BookMetad
         put(roleCode(c.role), order++, c.name);
     put(QStringLiteral("serie"), 0, m.series);
     if (m.seriesIndex)
-        put(QStringLiteral("posicion_serie"), 0, QString::number(*m.seriesIndex));
+        put(QStringLiteral("posicion_serie"), 0, plainNumber(*m.seriesIndex));
     put(QStringLiteral("idioma"), 0, m.language);
     put(QStringLiteral("isbn"), 0, m.isbn);
     put(QStringLiteral("editorial"), 0, m.publisher);

@@ -418,6 +418,7 @@ private slots:
         QTest::newRow("sin declarar nada") << body;
         const QString text = QStringLiteral("<?xml version='1.0' encoding='utf-16'?>") + QString::fromUtf8(body);
         QTest::newRow("UTF-16 con marca") << "\xFF\xFE" + QByteArray(reinterpret_cast<const char *>(text.utf16()), text.size() * 2);
+        QTest::newRow("una letra de control") << QByteArray(body).replace("Eva ", "Ev\x1B" "a ");
         QTest::newRow("un & suelto") << QByteArray(body).replace("Nadal</dc", "Nadal</dc").replace("<metadata>", "<metadata><dc:publisher>Pan & Rosas</dc:publisher>");
     }
 
@@ -489,7 +490,9 @@ private slots:
         // La portada, siempre la misma.
         const QByteArray images = "<item id='x1' href='img/backcover.jpg' media-type='image/jpeg'/><item id='x2' href='img/contraportada.jpg' media-type='image/jpeg'/>"
                                   "<item id='x3' href='img/a-cover-thumb.jpg' media-type='image/jpeg'/><item id='x4' href='img/cover.jpg' media-type='image/jpeg'/>"
-                                  "<item id='x5' href='img/lamina.jpg' media-type='image/jpeg'/>";
+                                  "<item id='x5' href='img/lamina.jpg' media-type='image/jpeg'/><item id='x6' href='img/cover2.jpg' media-type='image/jpeg'/>";
+        QCOMPARE(parse({}, "<item id='x1' href='img/backcover.jpg' media-type='image/jpeg'/><item id='x2' href='img/contraportada.jpg' "
+                           "media-type='image/jpeg'/>").coverPath, QString());
         QCOMPARE(parse({}, images).coverPath, QStringLiteral("img/cover.jpg"));
         QCOMPARE(parse("<meta name='cover' content='x5'/>", images).coverPath, QStringLiteral("img/lamina.jpg"));
         QCOMPARE(parse("<meta name='cover' content='img/lamina.jpg'/>", images).coverPath, QStringLiteral("img/lamina.jpg"));
@@ -546,9 +549,18 @@ private slots:
         ZipBuilder zip;
         zip.add(QStringLiteral("ComicInfo.xml"), "<ComicInfo><Title>T</Title></ComicInfo>");
         QByteArray data = zip.build();
-        const QByteArray comment = QByteArray("PK\x05\x06", 4) + QByteArray(40, 'x');
-        data[data.size() - 2] = char(comment.size());
-        QCOMPARE(readWith(formats::makeCbzReader(), data + comment).metadata.title, QStringLiteral("T"));
+        for (const char filler : { 'x', '\0' }) {
+            const QByteArray comment = QByteArray("PK\x05\x06", 4) + QByteArray(40, filler);
+            data[data.size() - 2] = char(comment.size());
+            QCOMPARE(readWith(formats::makeCbzReader(), data + comment).metadata.title, QStringLiteral("T"));
+        }
+        // Que el comentario acabe pareciendo un final, con la cuenta justa: el de verdad está antes.
+        const QByteArray liar = QByteArray("PK\x05\x06", 4) + QByteArray(4, '\0') + QByteArray("\x05\x00\x05\x00", 4) + QByteArray(10, '\x7F');
+        data[data.size() - 2] = char(liar.size());
+        QByteArray tail = liar;
+        tail[20] = 0;
+        tail[21] = 0;
+        QCOMPARE(readWith(formats::makeCbzReader(), data + tail).metadata.title, QStringLiteral("T"));
     }
 
     void textThatWasUtf8()

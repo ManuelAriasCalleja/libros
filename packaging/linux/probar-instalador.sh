@@ -55,11 +55,23 @@ same() { [ "$before" = "$(sha256sum "$catalog" "$work/mis libros"/*)" ] || die "
 
 # Actualizar: se va lo de la versión anterior y queda la nueva.
 touch "$dest/de-la-version-anterior"
+printf './de-la-version-anterior\0' >> "$dest/.puesto-por-el-instalador"
+mkdir "$dest/mis cosas"
+echo mío > "$dest/mis cosas/nota 1.txt"
+echo mío > "$dest/bin/otra nota.txt"
 install || { cat "$work/salida"; die "no actualiza"; }
 [ ! -e "$dest/de-la-version-anterior" ] || die "queda lo de la versión anterior"
 "$dest/bin/libros-cli" --version > /dev/null || die "no funciona tras actualizar"
 no_leftovers
 same actualizar
+[ -s "$dest/mis cosas/nota 1.txt" ] && [ -s "$dest/bin/otra nota.txt" ] || die "actualizar ha borrado algo que no es suyo"
+
+# Si se quedó a medias entre quitar lo anterior y poner lo nuevo, se recupera.
+mv "$dest" "$dest.abc123.anterior"
+refuses "Se usa:" --otra
+install || { cat "$work/salida"; die "no instala tras quedarse a medias"; }
+[ -s "$dest/mis cosas/nota 1.txt" ] || die "quedarse a medias ha perdido algo"
+no_leftovers
 
 # Con el programa abierto, ni actualizar ni desinstalar.
 QT_QPA_PLATFORM=offscreen "$dest/bin/libros" --catalogo "$work/otro/c.sqlite" --cache "$work/cache" --ajustes "$work/a.ini" > /dev/null 2>&1 &
@@ -87,7 +99,11 @@ refuses "Se usa:" --otra
 
 # Lo instalado se desinstala solo, y no se lleva nada que no sea suyo.
 "$dest/desinstalar.sh" > "$work/salida" 2>&1 || { cat "$work/salida"; die "no desinstala"; }
-[ ! -e "$dest" ] && [ ! -e "$menu" ] && [ ! -e "$icon" ] || die "desinstalar deja el programa o sus iconos"
+[ ! -e "$menu" ] && [ ! -e "$icon" ] || die "desinstalar deja los iconos"
+[ "$(find "$dest" -type f | sort)" = "$dest/bin/otra nota.txt
+$dest/mis cosas/nota 1.txt" ] || die "desinstalar no quita lo suyo, o quita lo que no lo es"
+grep -qF 'que no son de Libros' "$work/salida" || die "no dice que quedan cosas"
+rm -r "$dest"
 [ -e "$HOME/Mi escritorio/notas.txt" ] || die "ha borrado algo del escritorio"
 same desinstalar
 refuses "no está instalado" --quitar
@@ -108,6 +124,27 @@ grep -qx 'Exec=otro' "$icon" || die "ha pisado un icono ajeno"
 install --quitar || die "no desinstala con el fichero del instalador"
 grep -qx 'Exec=otro' "$icon" || die "ha borrado un icono ajeno"
 rm "$icon"
+
+# Uno ajeno en el menú, también; y un enlace preparado para que se escriba en otro sitio no se sigue.
+printf '[Desktop Entry]\nName=Otro\nExec=otro\n' > "$menu"
+echo mío > "$work/ajeno"
+ln -s "$work/ajeno" "$icon.nuevo"
+install || { cat "$work/salida"; die "no instala con un lanzador ajeno en el menú"; }
+grep -qx 'Exec=otro' "$menu" || die "ha pisado un lanzador ajeno"
+[ "$(cat "$work/ajeno")" = mío ] || die "ha escrito a través de un enlace"
+install --quitar || die "no desinstala"
+grep -qx 'Exec=otro' "$menu" || die "ha borrado un lanzador ajeno"
+rm "$menu" "$icon.nuevo"
+
+# Dos a la vez: acaba instalado, entero y sin restos.
+install & pids+=($!)
+sh "$installer" > "$work/salida2" 2>&1 || true
+wait "${pids[0]}" || true
+pids=()
+"$dest/bin/libros-cli" --version > /dev/null || die "dos a la vez lo dejan roto"
+[ ! -e "$dest/$(basename "$dest")" ] && no_leftovers
+install --quitar || die "no desinstala"
+[ ! -e "$dest" ] || die "queda algo al desinstalar"
 
 # Sin carpeta de escritorio, se instala igual; y nunca se pone en la carpeta personal.
 for setting in '$HOME/' '$HOME/No existe'; do

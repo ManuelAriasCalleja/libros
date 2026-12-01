@@ -2,7 +2,9 @@
 
 #include "libros/Backups.hpp"
 #include "libros/Errors.hpp"
+#include "libros/DirectoryWalker.hpp"
 #include "libros/Store.hpp"
+#include "libros/Values.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -29,27 +31,48 @@ bool isInside(const QString &path, const QString &folder)
     return path.compare(folder, pathCase) == 0 || path.startsWith(root, pathCase);
 }
 
+// La misma carpeta puede tener dos rutas: montada en otro sitio, o con otras mayúsculas en un disco de
+// Windows. Se mira qué carpeta es, subiendo desde `folder`.
+bool isSameOrInside(const QString &folder, const QString &root)
+{
+    const FolderIdentity wanted = folderIdentity(root);
+    if (wanted == FolderIdentity())
+        return false;
+    for (QString at = folder;;) {
+        if (folderIdentity(at) == wanted)
+            return true;
+        const QString parent = QFileInfo(at).path();
+        if (parent == at || parent.isEmpty())
+            return false;
+        at = parent;
+    }
+}
+
 // Las carpetas de libros no se tocan nunca, y el catálogo no se puede pisar.
 void checkDestination(Store &store, const QString &catalog, const QString &path)
 {
-    const QFileInfo info(path);
+    // Y el propio fichero, un enlace: lo que se escribe es aquello a lo que apunta, aunque aún no exista.
+    QFileInfo info(path);
+    for (int i = 0; i < 40 && info.isSymLink(); ++i)
+        info = QFileInfo(info.symLinkTarget());
     // La carpeta puede ser un enlace a una colección.
     const QString real = QFileInfo(info.absolutePath()).canonicalFilePath();
-    if (real.isEmpty())
+    if (real.isEmpty() || info.isSymLink())
         throw Error(QCoreApplication::translate("Export", "La carpeta en la que quieres guardar no existe."), path);
-    // Y el propio fichero, un enlace a un libro.
     const QString linked = info.canonicalFilePath();
     const QString target = linked.isEmpty() ? real + QLatin1Char('/') + info.fileName() : linked;
     const QList<Collection> collections = store.collections();
     for (const Collection &c : collections) {
         const QString root = QFileInfo(c.root).canonicalFilePath();
-        if (isInside(target, QDir::cleanPath(c.root)) || (!root.isEmpty() && isInside(target, root)))
+        if (isInside(target, QDir::cleanPath(c.root)) || (!root.isEmpty() && (isInside(target, root) || isSameOrInside(real, root))))
             throw Error(QCoreApplication::translate("Export", "Ahí están los libros de «%1», y el programa no escribe en las carpetas de libros. Elige otra "
                            "carpeta.").arg(c.name), target);
     }
     const QString own = QFileInfo(catalog).canonicalFilePath();
     const QString backups = QFileInfo(Backups(catalog).folder()).canonicalFilePath();
-    const bool isCatalog = !own.isEmpty() && target.startsWith(own, pathCase);
+    const FolderIdentity catalogFile = folderIdentity(catalog);
+    const bool isCatalog = !own.isEmpty()
+        && (target.startsWith(own, pathCase) || (!linked.isEmpty() && catalogFile != FolderIdentity() && folderIdentity(target) == catalogFile));
     if (isCatalog || (!backups.isEmpty() && isInside(target, backups)))
         throw Error(QCoreApplication::translate("Export", "Ahí está el catálogo del programa. Elige otra carpeta."), target);
 }
@@ -60,8 +83,9 @@ QString csvField(QString value, QChar separator, bool written)
     static const QString dangerous = QStringLiteral("=+-@\t\r");
     if (written && !value.isEmpty() && dangerous.contains(value.front()))
         value.prepend(QLatin1Char('\''));
-    if (value.contains(separator) || value.contains(QLatin1Char('"')) || value.contains(QLatin1Char('\n'))
-        || value.contains(QLatin1Char('\r'))) {
+    value.removeIf([](QChar c) { return c.category() == QChar::Other_Control && c != QLatin1Char('\n') && c != QLatin1Char('\t') && c != QLatin1Char('\r'); });
+    // Las comillas, también donde no hacen falta: hay programas que parten por otros separadores.
+    if (written || value.contains(separator)) {
         value.replace(QLatin1Char('"'), QStringLiteral("\"\""));
         value = QLatin1Char('"') + value + QLatin1Char('"');
     }
@@ -73,7 +97,7 @@ QString number(std::optional<double> n, QChar separator)
 {
     if (!n)
         return {};
-    QString s = QString::number(*n);
+    QString s = plainNumber(*n);
     if (separator == QLatin1Char(';'))
         s.replace(QLatin1Char('.'), QLatin1Char(','));
     return s;

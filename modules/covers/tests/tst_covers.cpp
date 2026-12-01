@@ -228,7 +228,8 @@ private slots:
     {
         Fixture f;
         const QStringList others { QStringLiteral("playa.jpg"), QStringLiteral("Vacaciones/playa.JPG"), QStringLiteral("ab/playa.jpg"),
-            QStringLiteral("ab/cd/ab0123456789abcd.jpg"), QStringLiteral("cd/ab0123456789abcd.jpg"), QStringLiteral("ab/AB0123456789ABCD.jpg") };
+            QStringLiteral("ab/cd/ab0123456789abcd.jpg"), QStringLiteral("cd/ab0123456789abcd.jpg"), QStringLiteral("ab/AB0123456789ABCD.jpg"),
+            QStringLiteral("ab/abuela.jpg"), QStringLiteral("ab0/ab0123456789abcd.jpg") };
         for (const QString &name : others) {
             const QString path = f.cache() + QLatin1Char('/') + name;
             QDir().mkpath(QFileInfo(path).absolutePath());

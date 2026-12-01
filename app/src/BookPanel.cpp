@@ -1,5 +1,7 @@
 #include "BookPanel.hpp"
 
+#include "libros/Values.hpp"
+
 #include "CoverPainter.hpp"
 #include "LanguageNames.hpp"
 
@@ -269,7 +271,7 @@ QString BookPanel::details() const
     if (b.seriesId) {
         QString text = link(QStringLiteral("serie"), *b.seriesId, b.series);
         if (b.seriesIndex)
-            text += tr(", n.º %1").arg(*b.seriesIndex).toHtmlEscaped();
+            text += tr(", n.º %1").arg(plainNumber(*b.seriesIndex)).toHtmlEscaped();
         line(tr("Serie:"), text);
     }
     if (!b.language.isEmpty())

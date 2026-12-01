@@ -70,6 +70,12 @@ for lib in "$root"/lib/*; do
     cp -L "/usr/share/doc/$package/copyright" "$root/licencias/$package.txt"
 done
 
+# Esos textos remiten a las licencias que Debian guarda en un solo sitio: van también.
+mkdir "$root/licencias/textos"
+grep -rhoE '/usr/share/common-licenses/[A-Za-z0-9.+-]*[A-Za-z0-9]' "$root/licencias" | sort -u | while read -r text; do
+    if [ -e "$text" ]; then cp -L "$text" "$root/licencias/textos/$(basename "$text").txt"; fi
+done
+
 for file in "$root"/bin/*; do patchelf --set-rpath '$ORIGIN/../lib' "$file"; done
 for file in "$root"/lib/*; do patchelf --set-rpath '$ORIGIN' "$file"; done
 find "$root/plugins" -name '*.so' -exec patchelf --set-rpath '$ORIGIN/../../lib' {} \;

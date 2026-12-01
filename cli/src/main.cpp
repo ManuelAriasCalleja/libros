@@ -7,6 +7,7 @@
 #include "libros/Search.hpp"
 #include "libros/Store.hpp"
 #include "libros/Text.hpp"
+#include "libros/Values.hpp"
 #include "libros/formats/Formats.hpp"
 
 #include <QCommandLineParser>
@@ -15,6 +16,7 @@
 #include <QFileInfo>
 #include <QTextStream>
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <cstdio>
@@ -33,7 +35,26 @@ namespace {
 // El manejador de Ctrl+C solo puede tocar esto: pide parar, y el escáner guarda lo leído.
 std::atomic<bool> cancelRequested { false };
 
-void onInterrupt(int) { cancelRequested = true; }
+void onInterrupt(int signal)
+{
+    cancelRequested = true;
+    std::signal(signal, SIG_DFL); // a la segunda, se acaba
+}
+
+// Lo que devuelve el programa.
+constexpr int exitFailed = 1;
+constexpr int exitUnavailable = 2; // no se ha podido mirar alguna colección
+constexpr int exitInterrupted = 3;
+
+// Lo que viene de los ficheros no manda órdenes a la consola.
+QString shown(QString text)
+{
+    for (QChar &c : text) {
+        if (c.category() == QChar::Other_Control)
+            c = QLatin1Char(' ');
+    }
+    return text;
+}
 
 QTextStream &out()
 {
@@ -84,7 +105,7 @@ const char usage[] = R"(Órdenes:
 int fail(const QString &message)
 {
     err() << message << Qt::endl;
-    return 1;
+    return exitFailed;
 }
 
 qint64 toId(const QString &text)
@@ -96,9 +117,12 @@ qint64 toId(const QString &text)
     return id;
 }
 
+// «añadir» y «anadir»: sin tildes ni eñes, para que dé igual cómo las escriba la consola.
+QString actionOf(const QStringList &args) { return fold(args.value(1)); }
+
 int scanOne(Store &store, const ReaderRegistry &readers, const Collection &collection)
 {
-    out() << QStringLiteral("«%1» (%2)").arg(collection.name, collection.root) << Qt::endl;
+    out() << QStringLiteral("«%1» (%2)").arg(shown(collection.name), shown(collection.root)) << Qt::endl;
     const bool showProgress = errIsTerminal();
     const auto progress = [&](const ScanProgress &p) {
         if (!showProgress)
@@ -125,9 +149,13 @@ int scanOne(Store &store, const ReaderRegistry &readers, const Collection &colle
     if (showProgress)
         err() << "\r\x1b[K" << Qt::flush;
 
+    if (s.busy) {
+        out() << QStringLiteral("  Otro programa está poniendo al día esta colección.") << Qt::endl;
+        return exitUnavailable;
+    }
     if (!s.available) {
         out() << QStringLiteral("  No se encuentra la carpeta. Sus libros siguen en el catálogo.") << Qt::endl;
-        return 2;
+        return exitUnavailable;
     }
     out() << QStringLiteral("  %1 libros en la carpeta: %2 nuevos, %3 cambiados, %4 movidos, %5 desaparecidos")
                  .arg(s.seen)
@@ -148,7 +176,7 @@ int scanOne(Store &store, const ReaderRegistry &readers, const Collection &colle
     if (s.cancelled)
         out() << QStringLiteral("  Escaneo interrumpido: lo leído está guardado y el próximo seguirá desde aquí.")
               << Qt::endl;
-    return 0;
+    return s.cancelled ? exitInterrupted : 0;
 }
 
 Collection needCollection(Store &store, const QString &text)
@@ -159,37 +187,65 @@ Collection needCollection(Store &store, const QString &text)
     return *collection;
 }
 
+// Qué se puede pedir, y con cuántos argumentos: se mira antes de abrir nada.
+bool isValidCommand(const QStringList &args)
+{
+    struct Command {
+        const char *name;
+        const char *action; // nulo: no tiene
+        qsizetype least, most; // argumentos, sin contar la orden ni la acción
+    };
+    static const Command commands[] {
+        { "coleccion", "anadir", 1, 2 },
+        { "coleccion", "listar", 0, 0 },
+        { "coleccion", "mover", 2, 2 },
+        { "coleccion", "quitar", 1, 1 },
+        { "escanear", nullptr, 0, 1 },
+        { "buscar", nullptr, 0, 1000 },
+        { "ficha", nullptr, 1, 1 },
+        { "incidencias", nullptr, 0, 1 },
+        { "duplicados", nullptr, 0, 0 },
+        { "estado", nullptr, 0, 0 },
+        { "comprobar", nullptr, 0, 0 },
+        { "exportar", nullptr, 1, 1000 },
+        { "copias", "hacer", 0, 0 },
+        { "copias", "recuperar", 1, 1 },
+        { "copias", "", 0, 0 },
+    };
+    return std::any_of(std::begin(commands), std::end(commands), [&](const Command &c) {
+        const bool hasAction = c.action && *c.action;
+        if (args.value(0) != QLatin1String(c.name) || (hasAction && actionOf(args) != QLatin1String(c.action)))
+            return false;
+        const qsizetype count = args.size() - (hasAction ? 2 : 1);
+        return count >= c.least && count <= c.most;
+    });
+}
+
 int collectionCommand(Store &store, const ReaderRegistry &readers, const QStringList &args, bool scan)
 {
-    // Sin tildes ni eñes, para que dé igual cómo las escriba la consola.
-    const QString action = fold(args.value(1));
-    if (action == QLatin1String("anadir") && args.size() >= 3) {
+    const QString action = actionOf(args);
+    if (action == QLatin1String("anadir")) {
         const Collection c = store.addCollection(args.value(3), args[2]);
         return scan ? scanOne(store, readers, c) : 0;
     }
-    if (action == QLatin1String("listar")) {
-        const QList<Collection> all = store.collections();
-        for (const Collection &c : all) {
-            out() << QStringLiteral("%1  %2  %3%4")
-                         .arg(c.id, 4)
-                         .arg(c.name, c.root, c.available ? QString() : QStringLiteral("  (no disponible)"))
-                  << Qt::endl;
-        }
-        return 0;
-    }
-    if (action == QLatin1String("mover") && args.size() == 4) {
+    if (action == QLatin1String("mover")) {
         const Collection c = needCollection(store, args[2]);
         store.setCollectionRoot(c.id, args[3]);
         return scan ? scanOne(store, readers, *store.collection(c.id)) : 0;
     }
-    if (action == QLatin1String("quitar") && args.size() == 3) {
+    if (action == QLatin1String("quitar")) {
         const Collection c = needCollection(store, args[2]);
         store.removeCollection(c.id);
-        out() << QStringLiteral("«%1» ya no está en el catálogo. Los ficheros siguen donde estaban.").arg(c.name)
+        out() << QStringLiteral("«%1» ya no está en el catálogo. Los ficheros siguen donde estaban.").arg(shown(c.name))
               << Qt::endl;
         return 0;
     }
-    return fail(QString::fromUtf8(usage));
+    const QList<Collection> all = store.collections();
+    for (const Collection &c : all) {
+        out() << QStringLiteral("%1").arg(c.id, 4) << QStringLiteral("  ") << shown(c.name) << QStringLiteral("  ") << shown(c.root)
+              << (c.available ? QString() : QStringLiteral("  (no disponible)")) << Qt::endl;
+    }
+    return 0;
 }
 
 int searchCommand(Store &store, const QString &text, SortOrder order, int limit)
@@ -203,15 +259,15 @@ int searchCommand(Store &store, const QString &text, SortOrder order, int limit)
     const SearchResult result = search(store, query);
     const double ms = double(timer.nsecsElapsed()) / 1e6;
     for (const SearchRow &row : result.rows) {
-        QString line = QStringLiteral("%1  %2").arg(row.workId, 6).arg(row.title);
+        QString line = QStringLiteral("%1").arg(row.workId, 6) + QStringLiteral("  ") + row.title;
         if (!row.authors.isEmpty())
-            line += QStringLiteral(" — %1").arg(row.authors);
+            line += QStringLiteral(" — ") + row.authors;
         if (!row.series.isEmpty()) {
-            line += QStringLiteral(" [%1%2]").arg(
-                row.series, row.seriesIndex ? QStringLiteral(" %1").arg(*row.seriesIndex) : QString());
+            line += QStringLiteral(" [") + row.series
+                + (row.seriesIndex ? QLatin1Char(' ') + plainNumber(*row.seriesIndex) : QString()) + QLatin1Char(']');
         }
         line += QStringLiteral("  (%1)").arg(row.formats);
-        out() << line << Qt::endl << QStringLiteral("          en %1").arg(row.location);
+        out() << shown(line) << Qt::endl << QStringLiteral("          en ") << shown(row.location);
         if (row.copies > 1)
             out() << QStringLiteral(" y %1 sitios más").arg(row.copies - 1);
         out() << Qt::endl;
@@ -227,14 +283,13 @@ int bookCommand(Store &store, qint64 id)
         return fail(QStringLiteral("No hay ningún libro con ese número."));
     const auto line = [](const char *label, const QString &value) {
         if (!value.isEmpty())
-            out() << QString::fromUtf8(label) << ": " << value << Qt::endl;
+            out() << QString::fromUtf8(label) << ": " << shown(value) << Qt::endl;
     };
     line("Título", book->title);
     line("Autores", book->authors.join(QStringLiteral(", ")));
     if (!book->series.isEmpty())
         line("Serie",
-            book->seriesIndex ? QStringLiteral("%1, n.º %2").arg(book->series).arg(*book->seriesIndex)
-                              : book->series);
+            book->series + (book->seriesIndex ? QStringLiteral(", n.º ") + plainNumber(*book->seriesIndex) : QString()));
     line("Idioma", book->language);
     line("Editorial", book->publisher);
     line("Fecha", book->date);
@@ -247,9 +302,25 @@ int bookCommand(Store &store, qint64 id)
         line("Datos", QStringLiteral("incompletos (deducidos del nombre del fichero)"));
     line("Descripción", book->description);
     for (const FileView &f : std::as_const(book->files))
-        out() << QStringLiteral("  %1  %2  %3  %4: %5").arg(f.format, size(f.size), f.state, f.collection, f.path)
-              << Qt::endl;
+        out() << QStringLiteral("  ") << f.format << QStringLiteral("  ") << size(f.size) << QStringLiteral("  ") << f.state
+              << QStringLiteral("  ") << shown(f.collection) << QStringLiteral(": ") << shown(f.path) << Qt::endl;
     return 0;
+}
+
+std::optional<SortOrder> orderFrom(const QString &name)
+{
+    static const QHash<QString, SortOrder> orders { { QStringLiteral("titulo"), SortOrder::Title },
+        { QStringLiteral("autor"), SortOrder::Author }, { QStringLiteral("serie"), SortOrder::Series },
+        { QStringLiteral("fecha"), SortOrder::Published }, { QStringLiteral("alta"), SortOrder::Added } };
+    const auto it = orders.constFind(name);
+    return it == orders.constEnd() ? std::nullopt : std::optional(*it);
+}
+
+std::optional<int> limitFrom(const QString &text)
+{
+    bool ok = false;
+    const int limit = text.toInt(&ok);
+    return ok && limit >= 0 ? std::optional(limit) : std::nullopt;
 }
 
 int runCommand(Store &store, const ReaderRegistry &readers, const QStringList &args, const QCommandLineParser &parser)
@@ -270,22 +341,16 @@ int runCommand(Store &store, const ReaderRegistry &readers, const QStringList &a
         return code;
     }
     if (command == QLatin1String("buscar")) {
-        static const QHash<QString, SortOrder> orders { { QStringLiteral("titulo"), SortOrder::Title },
-            { QStringLiteral("autor"), SortOrder::Author }, { QStringLiteral("serie"), SortOrder::Series },
-            { QStringLiteral("fecha"), SortOrder::Published }, { QStringLiteral("alta"), SortOrder::Added } };
-        const QString order = parser.value(QStringLiteral("orden"));
-        if (!orders.contains(order))
-            return fail(QStringLiteral("El orden puede ser: titulo, autor, serie, fecha o alta."));
-        return searchCommand(
-            store, args.mid(1).join(QLatin1Char(' ')), orders.value(order), parser.value(QStringLiteral("limite")).toInt());
+        return searchCommand(store, args.mid(1).join(QLatin1Char(' ')), *orderFrom(parser.value(QStringLiteral("orden"))),
+            *limitFrom(parser.value(QStringLiteral("limite"))));
     }
-    if (command == QLatin1String("ficha") && args.size() == 2)
+    if (command == QLatin1String("ficha"))
         return bookCommand(store, toId(args[1]));
     if (command == QLatin1String("incidencias")) {
-        const QList<Issue> issues = store.issues(args.size() > 1 ? std::optional(toId(args[1])) : std::nullopt);
+        const QList<Issue> issues = store.issues(args.size() > 1 ? std::optional(needCollection(store, args[1]).id) : std::nullopt);
         for (const Issue &issue : issues)
-            out() << QStringLiteral("%1: %2").arg(issueText(issue.type), issue.path)
-                  << (issue.details.isEmpty() ? QString() : QStringLiteral("  [%1]").arg(issue.details)) << Qt::endl;
+            out() << issueText(issue.type) << QStringLiteral(": ") << shown(issue.path)
+                  << (issue.details.isEmpty() ? QString() : QStringLiteral("  [") + shown(issue.details) + QLatin1Char(']')) << Qt::endl;
         out() << QStringLiteral("%1 incidencias").arg(issues.size()) << Qt::endl;
         return 0;
     }
@@ -293,7 +358,7 @@ int runCommand(Store &store, const ReaderRegistry &readers, const QStringList &a
         const QList<QList<FileView>> groups = store.exactDuplicates();
         for (const QList<FileView> &group : groups) {
             for (const FileView &f : group)
-                out() << QStringLiteral("%1: %2").arg(f.collection, f.path) << Qt::endl;
+                out() << shown(f.collection) << QStringLiteral(": ") << shown(f.path) << Qt::endl;
             out() << Qt::endl;
         }
         out() << QStringLiteral("%1 grupos de ficheros idénticos").arg(groups.size()) << Qt::endl;
@@ -322,7 +387,7 @@ int runCommand(Store &store, const ReaderRegistry &readers, const QStringList &a
               << Qt::endl;
         return problems.isEmpty() ? 0 : 1;
     }
-    if (command == QLatin1String("exportar") && args.size() >= 2) {
+    if (command == QLatin1String("exportar")) {
         const bool json = args[1].endsWith(QLatin1String(".json"), Qt::CaseInsensitive);
         SearchQuery query;
         query.text = args.mid(2).join(QLatin1Char(' '));
@@ -333,26 +398,42 @@ int runCommand(Store &store, const ReaderRegistry &readers, const QStringList &a
         out() << QStringLiteral("%1 libros exportados").arg(*books) << Qt::endl;
         return 0;
     }
-    if (command == QLatin1String("copias") && args.size() <= 2) {
-        Backups backups(store.path());
-        if (args.size() == 2 && args[1] == QLatin1String("hacer")) {
-            const QString path = backups.make(store, QDateTime::currentDateTimeUtc(), &cancelRequested);
-            if (path.isEmpty())
-                return fail(QStringLiteral("No se ha hecho: se ha cancelado, o la está haciendo otro programa."));
-            out() << path << Qt::endl;
-            return 0;
-        }
-        if (args.size() == 1) {
-            const QList<Backup> all = backups.list();
-            for (const Backup &b : all)
-                out() << QLocale().toString(b.when.toLocalTime(), QLocale::ShortFormat) << QStringLiteral("  ") << size(b.bytes)
-                      << QStringLiteral("  ") << b.path << Qt::endl;
-            out() << QStringLiteral("%1 copias").arg(all.size()) << Qt::endl;
-            return 0;
-        }
+    Backups backups(store.path());
+    if (actionOf(args) == QLatin1String("hacer")) {
+        const QString path = backups.make(store, QDateTime::currentDateTimeUtc(), &cancelRequested);
+        if (path.isEmpty())
+            return fail(QStringLiteral("No se ha hecho: se ha cancelado, o la está haciendo otro programa."));
+        out() << path << Qt::endl;
+        return 0;
     }
-    return fail(QString::fromUtf8(usage));
+    const QList<Backup> all = backups.list();
+    for (const Backup &b : all)
+        out() << QLocale().toString(b.when.toLocalTime(), QLocale::ShortFormat) << QStringLiteral("  ") << size(b.bytes)
+              << QStringLiteral("  ") << b.path << Qt::endl;
+    out() << QStringLiteral("%1 copias").arg(all.size()) << Qt::endl;
+    return 0;
 }
+
+// Lo escrito ha llegado: con el disco lleno, o si quien lo leía se ha ido, no.
+bool outputWritten()
+{
+    out().flush();
+    return out().status() == QTextStream::Ok && std::fflush(stdout) == 0 && !std::ferror(stdout);
+}
+
+#ifdef Q_OS_WIN
+// La consola, como estaba al acabar.
+struct Utf8Console {
+    const UINT before = GetConsoleOutputCP();
+    Utf8Console() { SetConsoleOutputCP(CP_UTF8); }
+    ~Utf8Console()
+    {
+        out().flush();
+        err().flush();
+        SetConsoleOutputCP(before);
+    }
+};
+#endif
 
 } // namespace
 
@@ -362,7 +443,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(QStringLiteral("libros"));
     QCoreApplication::setApplicationVersion(QStringLiteral(LIBROS_VERSION));
 #ifdef Q_OS_WIN
-    SetConsoleOutputCP(CP_UTF8);
+    const Utf8Console console;
 #endif
     std::signal(SIGINT, onInterrupt);
     std::signal(SIGTERM, onInterrupt);
@@ -383,26 +464,38 @@ int main(int argc, char *argv[])
     parser.addPositionalArgument(QStringLiteral("orden"), QStringLiteral("Lo que hay que hacer."));
     parser.process(app);
     const QStringList args = parser.positionalArguments();
-    if (args.isEmpty())
+    if (!isValidCommand(args))
         return fail(QString::fromUtf8(usage));
+    if (!orderFrom(parser.value(QStringLiteral("orden"))))
+        return fail(QStringLiteral("El orden puede ser: titulo, autor, serie, fecha o alta."));
+    if (!limitFrom(parser.value(QStringLiteral("limite"))))
+        return fail(QStringLiteral("«limite» tiene que ser un número."));
+    const QString catalog = parser.value(QStringLiteral("catalogo"));
 
     try {
         ReaderRegistry readers;
         formats::registerAllFormats(readers);
         // Con el catálogo cerrado, que es el que se va a cambiar.
-        if (args.size() == 3 && args[0] == QLatin1String("copias") && args[1] == QLatin1String("recuperar")) {
-            const QString aside = Backups(parser.value(QStringLiteral("catalogo"))).restore(args[2]);
+        if (args[0] == QLatin1String("copias") && actionOf(args) == QLatin1String("recuperar")) {
+            const QString aside = Backups(catalog).restore(args[2]);
             out() << QStringLiteral("Copia recuperada.") << Qt::endl;
             if (!aside.isEmpty())
                 out() << QStringLiteral("El catálogo de antes está en %1").arg(aside) << Qt::endl;
             return 0;
         }
-        const auto store = Store::open(parser.value(QStringLiteral("catalogo")));
-        return runCommand(*store, readers, args, parser);
+        // Un catálogo nuevo se hace al añadir la primera colección, no por equivocarse de ruta.
+        const bool creates = args[0] == QLatin1String("coleccion") && actionOf(args) == QLatin1String("anadir");
+        if (!creates && !QFileInfo::exists(catalog))
+            return fail(QStringLiteral("No hay ningún catálogo en «%1».").arg(catalog));
+        const auto store = Store::open(catalog);
+        const int code = runCommand(*store, readers, args, parser);
+        if (code == 0 && !outputWritten())
+            return fail(QStringLiteral("No se ha podido escribir todo el resultado."));
+        return code;
     } catch (const Error &e) {
         err() << e.message() << Qt::endl;
         if (!e.details().isEmpty() && qEnvironmentVariableIsSet("LIBROS_DETALLES"))
             err() << e.details() << Qt::endl;
-        return 1;
+        return exitFailed;
     }
 }

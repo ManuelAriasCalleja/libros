@@ -35,7 +35,7 @@ QStringList splitTags(const QString &text)
     return tags;
 }
 
-QString indexText(const BookView &book) { return book.seriesIndex ? QLocale::c().toString(*book.seriesIndex) : QString(); }
+QString indexText(const BookView &book) { return book.seriesIndex ? plainNumber(*book.seriesIndex) : QString(); }
 
 } // namespace
 

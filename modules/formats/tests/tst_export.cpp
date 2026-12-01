@@ -16,6 +16,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
+
 using namespace libros;
 using namespace libros::test;
 
@@ -197,12 +201,41 @@ private slots:
         // Un enlace con otro nombre a un libro tampoco sirve para pisarlo.
         QVERIFY(QFile::link(f.dir.filePath(QStringLiteral("a/uno.epub")), f.out(QStringLiteral("trampa.csv"))));
         QVERIFY(fails(f, f.out(QStringLiteral("trampa.csv"))));
+        // Ni un enlace a algo que todavía no existe, ni uno que no acaba.
+        QVERIFY(QFile::link(f.dir.filePath(QStringLiteral("a/nuevo.csv")), f.out(QStringLiteral("colgante.csv"))));
+        QVERIFY(fails(f, f.out(QStringLiteral("colgante.csv"))));
+        QVERIFY(QFile::link(f.out(QStringLiteral("bucle.csv")), f.out(QStringLiteral("bucle.csv"))));
+        QVERIFY(fails(f, f.out(QStringLiteral("bucle.csv"))));
+        // Ni el catálogo, por un enlace que no se ve.
+        QCOMPARE(::link(QFile::encodeName(f.store->path()).constData(), QFile::encodeName(f.out(QStringLiteral("duro.csv"))).constData()), 0);
+        QVERIFY(fails(f, f.out(QStringLiteral("duro.csv"))));
 #endif
         QCOMPARE(contents(f.dir.filePath(QStringLiteral("a/uno.epub"))), before);
         QCOMPARE(QDir(f.dir.filePath(QStringLiteral("a"))).entryList(QDir::Files).size(), 1);
         // Una carpeta que solo empieza igual no es la colección.
         QDir(f.dir.path()).mkpath(QStringLiteral("abc"));
         QVERIFY(!fails(f, f.dir.filePath(QStringLiteral("abc/lista.csv"))));
+    }
+
+    // Los números, con todas sus cifras; y ninguna letra de control.
+    void numbersAndControlCharacters()
+    {
+        Fixture f;
+        f.write(QStringLiteral("uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
+        f.scan();
+        for (const double number : { 1234567.0, 2.5, 1000000.0, 0.125 }) {
+            BookEdit edit;
+            edit.seriesIndex = std::optional(number);
+            edit.series = QStringLiteral("Faros");
+            edit.title = QStringLiteral("a\x1B[31mb");
+            f.store->editBooks(f.all(), edit);
+            const QString path = f.out(QStringLiteral("n.csv"));
+            exportBooks(*f.store, f.all(), path, ExportFormat::Csv, QLatin1Char(';'));
+            const QList<QStringList> rows = parseCsv(QString::fromUtf8(contents(path).mid(3)), QLatin1Char(';'));
+            QCOMPARE(QString(rows[1][3]).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(), number);
+            QVERIFY(!rows[1][3].contains(QLatin1Char('e')));
+            QVERIFY(!contents(path).contains('\x1B'));
+        }
     }
 
     // Si se cancela, lo que hubiera sigue como estaba.

@@ -19,8 +19,11 @@ bool DesktopOpener::open(const QString &path) { return QDesktopServices::openUrl
 bool DesktopOpener::showInFolder(const QString &path)
 {
 #ifdef Q_OS_WIN
-    if (QProcess::startDetached(
-            QStringLiteral("explorer.exe"), { QStringLiteral("/select,"), QDir::toNativeSeparators(path) }))
+    // Con las comillas donde las quiere el Explorador: puestas por Qt, una ruta con comas no la entiende.
+    QProcess explorer;
+    explorer.setProgram(QStringLiteral("explorer.exe"));
+    explorer.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(path)));
+    if (explorer.startDetached())
         return true;
 #endif
 #ifdef LIBROS_HAVE_DBUS

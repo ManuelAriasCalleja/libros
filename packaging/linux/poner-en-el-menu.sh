@@ -31,20 +31,24 @@ desktop_folder() {
     if [ -d "$dir" ] && [ "$(readlink -f "$dir")" != "$(readlink -f "$HOME")" ]; then printf '%s\n' "$dir"; fi
 }
 
+# ¿Hay ahí un lanzador que no es de este programa?
+is_foreign() { [ -e "$1" ] && ! grep -qx 'StartupWMClass=libros' "$1"; }
+
 is_ours() { [ -f "$1" ] && grep -qxF -- "$exec_line" "$1"; }
 
 write_launcher() {
-    local line
+    local line new
     # A un fichero nuevo: si el que hay es un enlace, se sustituye el enlace y no a lo que apunta.
+    new=$(mktemp "$1.XXXXXX")
     while IFS= read -r line; do
         case $line in
         Exec=*) printf '%s\n' "$exec_line" ;;
         Icon=*) printf '%s\n' "$icon_line" ;;
         *) printf '%s\n' "$line" ;;
         esac
-    done < "$here/libros.desktop" > "$1.nuevo"
-    chmod 755 "$1.nuevo"
-    mv -f "$1.nuevo" "$1"
+    done < "$here/libros.desktop" > "$new"
+    chmod 755 "$new"
+    mv -f "$new" "$1"
 }
 
 # Cada escritorio decide a su manera si se fía de un icono que abre un programa; además de que sea
@@ -64,13 +68,17 @@ case ${1:-} in
     ;;
 '' | --escritorio)
     mkdir -p "$menu"
-    write_launcher "$menu/libros.desktop"
-    echo "Libros ya está en el menú."
+    if is_foreign "$menu/libros.desktop"; then
+        echo "En el menú ya hay un «libros.desktop» que no es de este programa. No se ha tocado."
+    else
+        write_launcher "$menu/libros.desktop"
+        echo "Libros ya está en el menú."
+    fi
     if [ "${1:-}" = --escritorio ]; then
         icon=$desktop/libros.desktop
         if [ -z "$desktop" ]; then
             echo "No hay carpeta de escritorio donde poner el icono."
-        elif [ -e "$icon" ] && ! grep -qx 'StartupWMClass=libros' "$icon"; then
+        elif is_foreign "$icon"; then
             echo "En el escritorio ya hay un «libros.desktop» que no es de este programa. No se ha tocado."
         else
             write_launcher "$icon"

@@ -1,5 +1,7 @@
 #include "BookModel.hpp"
 
+#include "libros/Values.hpp"
+
 #include "LanguageNames.hpp"
 
 #include <algorithm>
@@ -163,7 +165,7 @@ QVariant BookModel::data(const QModelIndex &index, int role) const
         return row->authors;
     case SeriesColumn:
         return row->seriesIndex && !row->series.isEmpty()
-            ? QStringLiteral("%1 %2").arg(row->series).arg(*row->seriesIndex)
+            ? QStringLiteral("%1 %2").arg(row->series, plainNumber(*row->seriesIndex))
             : row->series;
     case FormatColumn:
         return formatName(row->formats);
