@@ -22,6 +22,7 @@ struct ScanProgress {
 struct ScanSummary {
     bool available = true;  // false: la carpeta no está accesible y no se ha tocado nada (E-9)
     bool cancelled = false; // lo ya leído queda guardado y el siguiente escaneo sigue (E-7)
+    bool busy = false;      // otro programa está escaneando, y no se ha tocado nada
     qint64 seen = 0;        // ficheros de libro encontrados
     qint64 added = 0;
     qint64 updated = 0;
@@ -37,6 +38,8 @@ public:
     struct Options {
         int threads = 0;      // 0: los que convengan a este ordenador
         int batchSize = 200;  // ficheros por transacción
+        // ¿Hay alguien esperando para escribir? Entre transacción y transacción se le deja pasar.
+        std::function<bool()> othersWaiting = {};
     };
 
     Scanner(Store &store, const ReaderRegistry &readers, const Options &options);

@@ -8,6 +8,7 @@
 #include "libros/Resolve.hpp"
 #include "libros/Text.hpp"
 
+#include "CatalogFile.hpp"
 #include "NativePath.hpp"
 
 #include <QDir>
@@ -39,6 +40,27 @@ struct Job {
     WalkEntry entry;
     std::optional<KnownFile> known; // el registro que hay que poner al día, si ya existe
     std::optional<quint64> quickHash;
+    bool hashTried = false; // sin huella, porque no se puede leer o porque está vacío
+    bool moved = false;     // se relee porque ha cambiado de sitio: no cuenta como cambiado
+    // El registro que se dio de alta en esta ruta sin haber podido leer el fichero. Ahora se puede: si
+    // resulta ser un libro movido, sobra.
+    std::optional<KnownFile> placeholder = std::nullopt;
+};
+
+// Un fichero que se acuerda de si ha fallado al leer: los lectores lo toman por el final, y un disco
+// que falla no es un libro estropeado.
+class WatchedFile : public QFile {
+public:
+    using QFile::QFile;
+    bool failed = false;
+
+protected:
+    qint64 readData(char *data, qint64 size) override
+    {
+        const qint64 n = QFile::readData(data, size);
+        failed = failed || n < 0;
+        return n;
+    }
 };
 
 struct Processed {
@@ -48,6 +70,7 @@ struct Processed {
     std::optional<BookMetadata> external;
     std::optional<IssueType> issue;
     QString issueDetails;
+    bool vanished = false; // ya no está: se ha borrado, o ha cambiado de nombre, durante el escaneo
 };
 
 // Lo que dicen las fuentes externas de una colección: manda la primera que conozca el libro.
@@ -98,6 +121,14 @@ private:
     std::vector<std::pair<QString, std::unique_ptr<ExternalMetadata>>> list_;
 };
 
+// El sistema asegura que no existe. Si no deja mirar (permisos, red), no se sabe, y no
+// cuenta como que falte.
+bool definitelyMissing(const QString &path)
+{
+    std::error_code error;
+    return std::filesystem::status(toNativePath(path), error).type() == std::filesystem::file_type::not_found;
+}
+
 // Abre, saca la huella y lee los metadatos. Se ejecuta en los hilos de lectura: no toca el
 // catálogo.
 Processed processFile(const QString &root, Job job, const ReaderRegistry &readers, const Externals &externals)
@@ -122,17 +153,25 @@ Processed processFile(const QString &root, Job job, const ReaderRegistry &reader
         out.file.retry = isTransient(type);
     };
 
-    QFile device(root + QLatin1Char('/') + job.entry.path);
-    if (!device.open(QIODevice::ReadOnly)) {
-        fail(device.error() == QFileDevice::PermissionsError ? IssueType::NoPermission : IssueType::ReadError,
-            device.errorString());
+    const QString path = root + QLatin1Char('/') + job.entry.path;
+    WatchedFile device(path);
+    const auto finish = [&] {
         out.job = std::move(job);
-        return out;
+        return std::move(out);
+    };
+    if (!device.open(QIODevice::ReadOnly)) {
+        // Qt no siempre dice que es por los permisos.
+        const bool permission
+            = device.error() == QFileDevice::PermissionsError || (QFileInfo::exists(path) && !QFileInfo(path).isReadable());
+        out.vanished = definitelyMissing(path);
+        fail(permission ? IssueType::NoPermission : IssueType::ReadError, device.errorString());
+        return finish();
     }
     if (device.size() == 0) {
+        // Un fichero vacío no tiene nada que lo identifique: dos descargas fallidas no son el mismo libro.
+        out.file.quickHash.reset();
         fail(IssueType::Empty);
-        out.job = std::move(job);
-        return out;
+        return finish();
     }
     // El fichero puede haber crecido desde que se recorrió la carpeta; vale el de ahora.
     out.file.size = device.size();
@@ -140,16 +179,18 @@ Processed processFile(const QString &root, Job job, const ReaderRegistry &reader
         out.file.quickHash = quickHash(device);
     if (!out.file.quickHash || !device.seek(0)) {
         fail(IssueType::ReadError, device.errorString());
-        out.job = std::move(job);
-        return out;
+        return finish();
     }
 
     const QByteArray head = device.read(signatureSize);
+    if (device.failed) {
+        fail(IssueType::ReadError, device.errorString());
+        return finish();
+    }
     const FormatReader *reader = readers.find(extension, head);
     if (!reader) {
         fail(IssueType::WrongFormat);
-        out.job = std::move(job);
-        return out;
+        return finish();
     }
     if (reader != expected)
         out.issue = IssueType::WrongFormat;
@@ -172,40 +213,46 @@ Processed processFile(const QString &root, Job job, const ReaderRegistry &reader
         // Un fichero estropeado nunca detiene el escaneo (E-8).
         fail(IssueType::Corrupt, QString::fromUtf8(e.what()));
     }
-    out.job = std::move(job);
-    return out;
-}
-
-// El sistema asegura que no existe. Si no deja mirar (permisos, red), no se sabe, y no
-// cuenta como que falte.
-bool definitelyMissing(const QString &path)
-{
-    std::error_code error;
-    return std::filesystem::status(toNativePath(path), error).type() == std::filesystem::file_type::not_found;
+    // Lo que ha fallado es el disco, o la red: se volverá a intentar.
+    if (device.failed)
+        fail(IssueType::ReadError, device.errorString());
+    return finish();
 }
 
 // «Título.part1.rar», «Título.part2.rar»...: son un solo libro. Se deja el primer volumen que
 // haya, que no siempre es el 1: a veces falta, o es un .exe que se descomprime solo.
-void keepFirstVolumes(QList<WalkEntry> &files)
+// Devuelve, de los que se quitan (por su clave), cuál es el primero.
+QHash<QString, QString> keepFirstVolumes(QList<WalkEntry> &files)
 {
     static const QRegularExpression re(QStringLiteral("^(.*)\\.part(\\d{1,6})\\.rar$"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
     QHash<QString, int> first;
+    QHash<QString, QString> firstPath;
     for (const WalkEntry &entry : std::as_const(files)) {
         const auto m = re.match(entry.path);
         if (!m.hasMatch())
             continue;
         const QString book = pathKey(m.captured(1));
         const int volume = m.captured(2).toInt();
-        if (!first.contains(book) || volume < first.value(book))
+        if (!first.contains(book) || volume < first.value(book)) {
             first.insert(book, volume);
+            firstPath.insert(book, entry.path);
+        }
     }
+    QHash<QString, QString> removed;
     if (first.isEmpty())
-        return;
+        return removed;
     files.removeIf([&](const WalkEntry &entry) {
         const auto m = re.match(entry.path);
-        return m.hasMatch() && m.captured(2).toInt() > first.value(pathKey(m.captured(1)));
+        if (!m.hasMatch())
+            return false;
+        const QString book = pathKey(m.captured(1));
+        if (m.captured(2).toInt() <= first.value(book))
+            return false;
+        removed.insert(pathKey(entry.path), firstPath.value(book));
+        return true;
     });
+    return removed;
 }
 
 // Reparte trabajos entre hilos y entrega los resultados, en el hilo que llama, por tandas.
@@ -344,6 +391,7 @@ private:
     void scan()
     {
         report(ScanProgress::Stage::Walking, 0, 0);
+        root_ = folderIdentity(collection_.root);
         WalkResult walk = walkCollection(
             collection_.root, [this](const QString &name) { return kindOf(name); },
             cancel_, [this](qint64 found) { report(ScanProgress::Stage::Walking, found, 0); });
@@ -356,29 +404,74 @@ private:
         // Una raíz accesible pero vacía, cuando antes tenía libros, es casi siempre el punto
         // de montaje de un disco que no está conectado (E-9).
         if (!walk.rootAccessible || (walk.entriesSeen == 0 && hadFiles)) {
-            summary_.available = false;
-            store_.setCollectionAvailable(collection_.id, false);
+            notAvailable();
             return;
         }
         store_.setCollectionAvailable(collection_.id, true);
-        keepFirstVolumes(walk.files);
+        laterVolumes_ = keepFirstVolumes(walk.files);
         summary_.seen = walk.files.size();
+        for (const QString &dir : std::as_const(walk.unreadableDirs)) {
+            if (dir.isEmpty())
+                rootUnknown_ = true;
+            else
+                unknownDirs_.insert(pathKey(dir));
+        }
+        for (const QString &file : std::as_const(walk.unreadableFiles))
+            unknownFiles_.insert(pathKey(file));
         externals_ = std::make_unique<Externals>(readers_, collection_.root, walk);
 
+        // Antes de sacar conclusiones de lo que falta o no se puede leer, se mira si la carpeta sigue
+        // ahí: si se ha ido el disco, nada de eso significa nada.
         classify(walk, known);
-        if (cancelled())
+        if (cancelled() || lost())
             return;
-        if (!orphans_.isEmpty() && !jobs_.isEmpty() && !matchMoves())
-            return;
-        if (cancelled())
+        if (!matchMoves() || cancelled() || lost())
             return;
         readAll();
-        if (cancelled())
+        if (cancelled() || lost())
             return;
         finish(walk);
         if (cancelled())
             return;
         computeFullHashes();
+    }
+
+    void notAvailable()
+    {
+        summary_.available = false;
+        store_.setCollectionAvailable(collection_.id, false);
+    }
+
+    bool rootIsThere() const
+    {
+        return QFileInfo(collection_.root).isDir() && folderIdentity(collection_.root) == root_
+            && !(summary_.seen > 0
+                && QDir(collection_.root).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System));
+    }
+
+    // El disco se ha ido a mitad del escaneo.
+    bool lost()
+    {
+        if (rootIsThere())
+            return false;
+        notAvailable();
+        return true;
+    }
+
+    // ¿No se ha podido mirar si esto está?
+    bool isUnknown(const QString &key) const
+    {
+        if (rootUnknown_ || unknownFiles_.contains(key))
+            return true;
+        if (unknownDirs_.isEmpty())
+            return false;
+        QString dir = key;
+        for (qsizetype at = dir.lastIndexOf(QLatin1Char('/')); at > 0; at = dir.lastIndexOf(QLatin1Char('/'))) {
+            dir.truncate(at);
+            if (unknownDirs_.contains(dir))
+                return true;
+        }
+        return false;
     }
 
     FileKind kindOf(const QString &name) const
@@ -401,21 +494,33 @@ private:
         for (const KnownFile &f : known)
             byKey.insert(f.pathKey, f);
 
-        QSet<QString> seenKeys;
-        seenKeys.reserve(walk.files.size());
-        QSet<qint64> seenIds;
-        Store::Transaction transaction(store_);
-        // En orden fijo, para que, si dos rutas chocan, gane siempre la misma.
+        // En orden fijo, para que, si dos rutas chocan, gane siempre la misma; pero si una es la que
+        // ya se conocía, es esa.
         QList<WalkEntry> entries = walk.files;
         std::sort(entries.begin(), entries.end(),
             [](const WalkEntry &a, const WalkEntry &b) { return a.path < b.path; });
+        QHash<QString, QString> winners;
+        winners.reserve(entries.size());
         for (const WalkEntry &entry : std::as_const(entries)) {
             const QString key = pathKey(entry.path);
-            if (seenKeys.contains(key)) {
+            const auto it = winners.find(key);
+            if (it == winners.end()) {
+                winners.insert(key, entry.path);
+                continue;
+            }
+            const auto record = byKey.constFind(key);
+            if (record != byKey.constEnd() && record->path == entry.path)
+                *it = entry.path;
+        }
+
+        QSet<qint64> seenIds;
+        Store::Transaction transaction(store_);
+        for (const WalkEntry &entry : std::as_const(entries)) {
+            const QString key = pathKey(entry.path);
+            if (winners.value(key) != entry.path) {
                 clashes_ << entry.path;
                 continue;
             }
-            seenKeys.insert(key);
 
             const auto it = byKey.constFind(key);
             if (it == byKey.constEnd()) {
@@ -427,10 +532,11 @@ private:
             const FormatReader *reader = readers_.byFormat(file.format);
             const bool sameContent = file.size == entry.size && file.mtimeMs == entry.mtimeMs;
             const bool oldReader = reader && reader->version() > file.readerVersion;
-            if (!sameContent) {
-                // Puede ser otro fichero con el mismo nombre: se decide por la huella.
+            if (!sameContent || file.retry) {
+                // Puede ser otro fichero con el mismo nombre, o uno que no se había podido leer: se
+                // decide por la huella.
                 changed_.append({ entry, file, std::nullopt });
-            } else if (file.retry || oldReader || file.externalSignature != externals_->signature(entry.path)) {
+            } else if (oldReader || file.externalSignature != externals_->signature(entry.path)) {
                 jobs_.append({ entry, file, file.quickHash });
             } else {
                 // Igual que estaba. Si el registro es de otra forma Unicode de la misma
@@ -462,22 +568,38 @@ private:
         if (cancelled())
             return;
         Store::Transaction transaction(store_);
-        for (const Job &job : hashed) {
-            const KnownFile &file = *job.known;
-            const bool same = job.quickHash && file.quickHash == job.quickHash && file.size == job.entry.size;
-            if (same && !file.retry) {
+        for (Job job : hashed) {
+            const KnownFile file = *job.known;
+            const bool touched = file.size != job.entry.size || file.mtimeMs != job.entry.mtimeMs;
+            if (!job.quickHash && !touched) {
+                jobs_.append(job); // lo de siempre, que sigue sin poderse leer
+                continue;
+            }
+            if (job.quickHash && file.quickHash == job.quickHash && file.size == job.entry.size) {
+                const bool fine = file.state == QLatin1String("presente")
+                    || (file.state == QLatin1String("desaparecido") && !file.retry);
+                if (!fine) {
+                    jobs_.append(job);
+                    continue;
+                }
                 store_.relocateFile(file.id, collection_.id, job.entry.path, job.entry.mtimeMs);
                 if (file.externalSignature != externals_->signature(job.entry.path))
                     jobs_.append(job);
                 continue;
             }
-            if (!job.quickHash) {
-                jobs_.append(job); // no se puede leer: se anotará la incidencia en su sitio
-                continue;
+            job.known.reset();
+            if (!file.quickHash) {
+                // Nunca se había podido leer: puede ser un libro que se movió mientras tanto.
+                job.placeholder = file;
+                if (!job.quickHash)
+                    job.known = file;
+            } else {
+                // Su contenido puede estar ahora en otro sitio. Si nadie lo reclama, es que se ha
+                // modificado: lo resuelve `readAll`.
+                replaced_.insert(pathKey(job.entry.path), file.id);
+                orphans_.append(file);
             }
-            orphans_.append(file);
-            replaced_.insert(pathKey(job.entry.path), file);
-            jobs_.append({ job.entry, std::nullopt, job.quickHash });
+            jobs_.append(job);
         }
         transaction.commit();
     }
@@ -487,10 +609,16 @@ private:
         Pipeline<Job, Job> pipeline(
             jobs, threads_,
             [this](Job job) {
+                job.hashTried = true;
                 QFile device(collection_.root + QLatin1Char('/') + job.entry.path);
+                // Los vacíos no tienen huella: no hay nada que los identifique.
                 if (device.open(QIODevice::ReadOnly)) {
-                    job.entry.size = device.size();
-                    job.quickHash = quickHash(device);
+                    const qint64 size = device.size();
+                    if (size > 0) {
+                        job.quickHash = quickHash(device);
+                        if (job.quickHash)
+                            job.entry.size = size;
+                    }
                 }
                 return job;
             },
@@ -506,16 +634,91 @@ private:
         return out;
     }
 
+    // Los huérfanos que tienen un contenido, en el orden en que se prefieren.
+    struct Candidates {
+        QHash<QString, QList<qsizetype>> recentByName;
+        QList<qsizetype> recent; // los que estaban hasta ahora
+        QHash<QString, QList<qsizetype>> oldByName;
+        QList<qsizetype> old; // los que ya constaban como desaparecidos
+
+        static qsizetype take(QList<qsizetype> &list, const QSet<qsizetype> &used)
+        {
+            while (!list.isEmpty()) {
+                const qsizetype i = list.takeLast();
+                if (!used.contains(i))
+                    return i;
+            }
+            return -1;
+        }
+        static qsizetype take(
+            QHash<QString, QList<qsizetype>> &byName, QList<qsizetype> &all, const QString &name, const QSet<qsizetype> &used)
+        {
+            // Entre varios iguales, mejor el que se llamaba así.
+            if (const auto it = byName.find(name); it != byName.end()) {
+                if (const qsizetype i = take(*it, used); i >= 0)
+                    return i;
+            }
+            return take(all, used);
+        }
+    };
+
+    // Un libro que salió de una carpeta cuando no se podía mirar en ella: entonces se tomó por una
+    // copia, y ahora se ve que no está. Es el que se dio de alta mientras tanto, si el usuario no lo ha
+    // tocado.
+    void matchLate()
+    {
+        QHash<std::pair<quint64, qint64>, qsizetype> late;
+        for (qsizetype i = 0; i < orphans_.size(); ++i) {
+            const KnownFile &file = orphans_[i];
+            if (!file.accessible && file.state != QLatin1String("desaparecido") && file.quickHash && !isUnknown(file.pathKey))
+                late.insert({ *file.quickHash, file.size }, i);
+        }
+        if (late.isEmpty())
+            return;
+        QSet<qint64> missing;
+        for (const KnownFile &file : std::as_const(orphans_))
+            missing.insert(file.id);
+        QSet<qsizetype> used;
+        Store::Transaction transaction(store_);
+        const QList<KnownFile> all = store_.knownFiles(collection_.id);
+        for (const KnownFile &twin : all) {
+            if (!twin.quickHash || twin.state != QLatin1String("presente") || missing.contains(twin.id))
+                continue;
+            const auto it = late.constFind({ *twin.quickHash, twin.size });
+            if (it == late.constEnd() || used.contains(*it) || twin.id < orphans_[*it].id
+                || !store_.discardUntouched(twin.id))
+                continue;
+            used.insert(*it);
+            store_.relocateFile(orphans_[*it].id, collection_.id, twin.path, twin.mtimeMs);
+            ++summary_.moved;
+        }
+        transaction.commit();
+        if (used.isEmpty())
+            return;
+        QList<KnownFile> remaining;
+        for (qsizetype i = 0; i < orphans_.size(); ++i) {
+            if (!used.contains(i))
+                remaining.append(orphans_[i]);
+        }
+        orphans_ = remaining;
+    }
+
     // Empareja los registros huérfanos con los ficheros nuevos por su huella (E-5): la
     // identidad sigue al contenido y no a la ruta, así que se resuelven también los cambios
     // de nombre en cadena («Tomo 1» → «Tomo 2», «Tomo 2» → «Tomo 3»). Se aplica todo en una
     // transacción: o se mueven todos o ninguno.
     bool matchMoves()
     {
+        matchLate();
+        const bool unread = std::any_of(
+            jobs_.cbegin(), jobs_.cend(), [](const Job &job) { return job.placeholder.has_value(); });
+        if (jobs_.isEmpty() || (orphans_.isEmpty() && !unread))
+            return true;
+
         QList<Job> needHash;
         QList<Job> ready;
         for (const Job &job : std::as_const(jobs_)) {
-            if (job.known || job.quickHash)
+            if (job.known || job.quickHash || job.hashTried || orphans_.isEmpty())
                 ready.append(job);
             else
                 needHash.append(job);
@@ -524,66 +727,122 @@ private:
             const QList<Job> hashed = hashJobs(needHash);
             if (cancelled())
                 return false;
+            if (lost())
+                return false;
             ready += hashed;
         }
 
-        QMultiHash<quint64, qsizetype> byHash;
+        QHash<std::pair<quint64, qint64>, Candidates> byContent;
+        QHash<QString, qsizetype> byPath;
         for (qsizetype i = 0; i < orphans_.size(); ++i) {
-            if (orphans_[i].quickHash)
-                byHash.insert(*orphans_[i].quickHash, i);
+            const KnownFile &file = orphans_[i];
+            // De los que no se ha podido mirar si están, no se sabe si se han movido.
+            if (isUnknown(file.pathKey))
+                continue;
+            byPath.insert(file.pathKey, i);
+            if (!file.quickHash)
+                continue;
+            Candidates &c = byContent[{ *file.quickHash, file.size }];
+            const QString name = file.pathKey.section(QLatin1Char('/'), -1);
+            const bool recent = file.state != QLatin1String("desaparecido");
+            (recent ? c.recent : c.old).append(i);
+            (recent ? c.recentByName : c.oldByName)[name].append(i);
+        }
+        // «Faro.part2.rar», que estaba catalogado, y ahora hay un «Faro.part1.rar»: es el mismo libro.
+        QHash<QString, qsizetype> byFirstVolume;
+        for (auto it = laterVolumes_.cbegin(); it != laterVolumes_.cend(); ++it) {
+            const auto orphan = byPath.constFind(it.key());
+            if (orphan != byPath.constEnd() && orphans_[*orphan].state != QLatin1String("desaparecido"))
+                byFirstVolume.insert(it.value(), *orphan);
         }
 
         struct Move {
             KnownFile file;
-            WalkEntry entry;
+            Job job;
+            bool newContent;
         };
         QList<Move> moves;
         QList<Job> rest;
         QSet<qsizetype> used;
         for (const Job &job : std::as_const(ready)) {
-            qsizetype best = -1;
-            if (!job.known && job.quickHash) {
-                const QString name = pathKey(job.entry.path.section(QLatin1Char('/'), -1));
-                const QList<qsizetype> candidates = byHash.values(*job.quickHash);
-                for (const qsizetype i : candidates) {
-                    if (used.contains(i) || orphans_[i].size != job.entry.size)
-                        continue;
-                    // Entre varios iguales, mejor el que se llamaba así.
-                    if (best < 0 || orphans_[i].pathKey.section(QLatin1Char('/'), -1) == name)
-                        best = i;
-                }
-            }
-            if (best < 0) {
+            if (job.known) {
                 rest.append(job);
                 continue;
             }
-            used.insert(best);
-            moves.append({ orphans_[best], job.entry });
+            qsizetype best = -1;
+            std::optional<KnownFile> elsewhere;
+            if (job.quickHash) {
+                const QString name = pathKey(job.entry.path.section(QLatin1Char('/'), -1));
+                const auto it = byContent.find({ *job.quickHash, job.entry.size });
+                // Primero, los que estaban hasta ahora, de esta colección y de las demás; y solo después,
+                // los que hace tiempo que faltan.
+                if (it != byContent.end())
+                    best = Candidates::take(it->recentByName, it->recent, name, used);
+                if (best < 0)
+                    elsewhere = moveSource(*job.quickHash, job.entry.size, true);
+                if (best < 0 && !elsewhere && it != byContent.end())
+                    best = Candidates::take(it->oldByName, it->old, name, used);
+                if (best < 0 && !elsewhere)
+                    elsewhere = moveSource(*job.quickHash, job.entry.size, false);
+            }
+            if (best < 0 && !elsewhere) {
+                const auto volume = byFirstVolume.constFind(job.entry.path);
+                if (volume != byFirstVolume.constEnd() && !used.contains(*volume)) {
+                    used.insert(*volume);
+                    moves.append({ orphans_[*volume], job, true });
+                } else {
+                    rest.append(job);
+                }
+                continue;
+            }
+            if (best >= 0)
+                used.insert(best);
+            moves.append({ best >= 0 ? orphans_[best] : *elsewhere, job, false });
         }
 
         Store::Transaction transaction(store_);
+        QSet<QString> destinations;
+        QList<Move> accepted;
+        for (const Move &move : std::as_const(moves)) {
+            // El que se dio de alta sin poder leerlo sobra, salvo que el usuario haya hecho algo con él.
+            if (move.job.placeholder && !store_.discardUntouched(move.job.placeholder->id)) {
+                Job job = move.job;
+                job.known = job.placeholder;
+                rest.append(job);
+                for (qsizetype i = 0; i < orphans_.size(); ++i) {
+                    if (orphans_[i].id == move.file.id)
+                        used.remove(i);
+                }
+                continue;
+            }
+            accepted.append(move);
+            destinations.insert(pathKey(move.job.entry.path));
+        }
         // Se sueltan todas las rutas antes de asignar las nuevas, para que no choquen entre sí.
-        for (const Move &move : std::as_const(moves))
+        for (const Move &move : std::as_const(accepted))
             store_.detachPath(move.file.id);
         // Un registro cuyo sitio ocupa ahora otro contenido, y que no se ha movido a ningún
         // lado, es una modificación del mismo fichero... salvo que su sitio lo haya ocupado
         // un libro movido: entonces ha desaparecido de verdad.
         for (qsizetype i = 0; i < orphans_.size(); ++i) {
-            if (used.contains(i))
-                continue;
-            const bool takenByMove = std::any_of(moves.cbegin(), moves.cend(),
-                [&](const Move &m) { return pathKey(m.entry.path) == orphans_[i].pathKey; });
-            if (takenByMove)
+            if (!used.contains(i) && destinations.contains(orphans_[i].pathKey))
                 store_.detachPath(orphans_[i].id);
         }
-        for (const Move &move : std::as_const(moves)) {
-            store_.relocateFile(move.file.id, collection_.id, move.entry.path, move.entry.mtimeMs);
-            replaced_.remove(pathKey(move.entry.path));
-            // Puede haber llegado a una biblioteca de Calibre, o haber salido de ella.
-            if (move.file.externalSignature != externals_->signature(move.entry.path))
-                rest.append({ move.entry, move.file, move.file.quickHash });
+        for (const Move &move : std::as_const(accepted)) {
+            const WalkEntry &entry = move.job.entry;
+            store_.relocateFile(move.file.id, collection_.id, entry.path, entry.mtimeMs);
+            replaced_.remove(pathKey(entry.path));
+            // Puede haber llegado a una biblioteca de Calibre, o haber salido de ella; y lo que se
+            // dedujo de su nombre hay que deducirlo del nuevo.
+            if (move.newContent || move.file.incomplete || move.file.state == QLatin1String("ilegible") || move.file.retry
+                || move.file.externalSignature != externals_->signature(entry.path)) {
+                Job job { entry, move.file, move.newContent ? std::nullopt : move.file.quickHash };
+                job.moved = true;
+                rest.append(job);
+            }
         }
-        summary_.moved += moves.size();
+        transaction.commit();
+        summary_.moved += accepted.size();
 
         QList<KnownFile> remaining;
         for (qsizetype i = 0; i < orphans_.size(); ++i) {
@@ -592,24 +851,38 @@ private:
         }
         orphans_ = remaining;
         jobs_ = rest;
-        transaction.commit();
         return true;
     }
 
     void readAll()
     {
         // Lo que queda en una ruta que ya existía es el mismo fichero modificado (M-3).
+        QHash<qint64, qsizetype> orphanAt;
+        for (qsizetype i = 0; i < orphans_.size(); ++i)
+            orphanAt.insert(orphans_[i].id, i);
+        QSet<qsizetype> adopted;
         for (Job &job : jobs_) {
             if (job.known)
                 continue;
-            const auto it = replaced_.constFind(pathKey(job.entry.path));
-            if (it == replaced_.constEnd())
+            if (job.placeholder) {
+                job.known = job.placeholder;
                 continue;
-            const qsizetype i = orphanIndex(it->id);
-            if (i < 0)
+            }
+            const auto replaced = replaced_.constFind(pathKey(job.entry.path));
+            if (replaced == replaced_.constEnd())
                 continue;
-            job.known = orphans_.takeAt(i);
+            const auto at = orphanAt.constFind(*replaced);
+            if (at == orphanAt.constEnd() || adopted.contains(*at))
+                continue;
+            job.known = orphans_[*at];
+            adopted.insert(*at);
         }
+        QList<KnownFile> remaining;
+        for (qsizetype i = 0; i < orphans_.size(); ++i) {
+            if (!adopted.contains(i))
+                remaining.append(orphans_[i]);
+        }
+        orphans_ = remaining;
 
         // Primero los formatos que traen metadatos: con los autores que se aprenden de
         // ellos se interpreta mejor el nombre de los que no los traen.
@@ -620,17 +893,8 @@ private:
         }
         total_ = rich.size() + plain.size();
         readBatch(rich);
-        if (!cancelled())
+        if (!cancelled() && rootIsThere())
             readBatch(plain);
-    }
-
-    qsizetype orphanIndex(qint64 id) const
-    {
-        for (qsizetype i = 0; i < orphans_.size(); ++i) {
-            if (orphans_[i].id == id)
-                return i;
-        }
-        return -1;
     }
 
     void readBatch(const QList<Job> &jobs)
@@ -644,17 +908,45 @@ private:
             const QList<Processed> batch = pipeline.take(options_.batchSize);
             if (batch.isEmpty())
                 break;
+            // Si se ha ido el disco, que no se puedan leer no quiere decir nada.
+            const bool trouble = std::any_of(batch.cbegin(), batch.cend(),
+                [](const Processed &p) { return p.vanished || (p.file.unreadable && p.file.retry); });
+            if (trouble && !rootIsThere())
+                break;
+            // Esto mira en otros discos, que pueden ser lentos: antes de empezar a escribir.
+            QList<std::optional<KnownFile>> sources;
+            for (const Processed &p : batch) {
+                std::optional<KnownFile> source;
+                if (!p.job.known && !p.vanished && p.file.quickHash) {
+                    source = moveSource(*p.file.quickHash, p.file.size, true);
+                    if (!source)
+                        source = moveSource(*p.file.quickHash, p.file.size, false);
+                }
+                sources.append(source);
+            }
             Store::Transaction transaction(store_);
-            for (const Processed &p : batch)
-                store(p);
+            for (qsizetype i = 0; i < batch.size(); ++i)
+                store(batch[i], sources[i]);
             transaction.commit();
             done_ += batch.size();
             report(ScanProgress::Stage::Reading, done_, total_);
+            giveWay();
         }
     }
 
-    void store(const Processed &p)
+    // SQLite no reparte los turnos: quien espera para escribir se duerme un rato entre intento e intento,
+    // y con transacciones seguidas no encontraría nunca el hueco.
+    void giveWay() const
     {
+        for (int waited = 0; waited < 400 && options_.othersWaiting && options_.othersWaiting() && !cancelled(); waited += 10)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    void store(const Processed &p, const std::optional<KnownFile> &source)
+    {
+        // Se ha borrado, o ha cambiado de nombre, mientras se escaneaba: lo dirá el siguiente escaneo.
+        if (p.vanished)
+            return;
         if (p.job.known) {
             const KnownFile &file = *p.job.known;
             store_.clearFileIssues(file.id);
@@ -662,22 +954,22 @@ private:
                 store_.markUnreadable(file.id, p.file);
             else
                 store_.updateBook(file.id, p.file, resolveProcessed(p));
-            ++summary_.updated;
+            // Que lo ilegible siga ilegible no es un cambio.
+            if (!p.job.moved && !(p.file.unreadable && file.state == QLatin1String("ilegible")))
+                ++summary_.updated;
             if (p.issue)
                 recordIssue(file.id, p);
             return;
         }
 
         // Un fichero nuevo puede venir de otra colección (E-5).
-        if (p.file.quickHash) {
-            if (const auto source = moveSource(*p.file.quickHash, p.file.size)) {
-                store_.relocateFile(source->id, collection_.id, p.file.path, p.file.mtimeMs);
-                // Los metadatos externos son los de su sitio nuevo; las correcciones se conservan.
-                if (!p.file.unreadable)
-                    store_.updateBook(source->id, p.file, resolveProcessed(p));
-                ++summary_.moved;
-                return;
-            }
+        if (source) {
+            store_.relocateFile(source->id, collection_.id, p.file.path, p.file.mtimeMs);
+            // Los metadatos externos son los de su sitio nuevo; las correcciones se conservan.
+            if (!p.file.unreadable)
+                store_.updateBook(source->id, p.file, resolveProcessed(p));
+            ++summary_.moved;
+            return;
         }
         const ResolvedBook book = resolveProcessed(p);
         const qint64 id = store_.insertBook(collection_.id, p.file, book);
@@ -705,9 +997,9 @@ private:
             ++summary_.unreadable;
     }
 
-    // Un registro de otra colección con el mismo contenido y que ya no está en su sitio. Si
-    // su colección no está accesible no se puede saber, y se trata como una copia.
-    std::optional<KnownFile> moveSource(quint64 hash, qint64 size)
+    // Un registro de otra colección con el mismo contenido y que ya no está en su sitio: `recent`, uno
+    // que estaba hasta ahora; si no, uno que ya constaba como desaparecido.
+    std::optional<KnownFile> moveSource(quint64 hash, qint64 size, bool recent)
     {
         // Se buscan una vez: con muchos ficheros idénticos, mirarlos todos por cada uno sería eterno.
         const auto key = std::make_pair(hash, size);
@@ -717,12 +1009,13 @@ private:
             const QList<KnownFile> candidates = store_.filesByQuickHash(hash, size, collection_.id);
             for (const KnownFile &file : candidates) {
                 if (isGone(file))
-                    it->append(file.id);
+                    (file.state == QLatin1String("desaparecido") ? it->second : it->first).append(file.id);
             }
         }
         // Desde entonces puede haber vuelto, o haber cambiado su registro: se mira otra vez al usarlo.
-        while (!it->isEmpty()) {
-            const std::optional<KnownFile> file = store_.knownFile(it->takeFirst());
+        QList<qint64> &ids = recent ? it->first : it->second;
+        while (!ids.isEmpty()) {
+            const std::optional<KnownFile> file = store_.knownFile(ids.takeFirst());
             if (file && file->collectionId != collection_.id && file->quickHash == hash && file->size == size
                 && isGone(*file))
                 return file;
@@ -730,32 +1023,52 @@ private:
         return std::nullopt;
     }
 
+    // Se mira ahora, y no se hace caso de si se podía mirar la última vez: el disco puede haber vuelto.
     bool isGone(const KnownFile &file)
     {
-        if (file.state == QLatin1String("desaparecido"))
-            return true;
-        const std::optional<Collection> other = store_.collection(file.collectionId);
+        const std::optional<Collection> other = otherCollection(file.collectionId);
+        // Una raíz vacía puede ser un disco sin montar. Si no se puede mirar, se cree lo que se sabía.
         if (!other)
+            return file.state == QLatin1String("desaparecido");
+        const QString path = other->root + QLatin1Char('/') + file.path;
+        if (definitelyMissing(path))
+            return true;
+        // En su sitio hay algo; pero puede ser otro libro, que se ha guardado encima.
+        const QFileInfo info(path);
+        if (!info.isFile() || (info.size() == file.size && info.lastModified().toMSecsSinceEpoch() == file.mtimeMs))
             return false;
-        // Se mira ahora, y no se hace caso de si se podía mirar la última vez: el disco puede haber
-        // vuelto. Una raíz vacía puede ser un disco sin montar.
-        return QFileInfo(other->root).isDir() && !QDir(other->root).isEmpty()
-            && definitelyMissing(other->root + QLatin1Char('/') + file.path);
+        QFile device(path);
+        if (!device.open(QIODevice::ReadOnly))
+            return false;
+        if (device.size() != file.size)
+            return true;
+        const std::optional<quint64> now = quickHash(device);
+        return now && now != file.quickHash;
+    }
+
+    // La colección, si se puede mirar en ella. Se recuerda un momento: en una red lenta, preguntarlo por
+    // cada fichero sería eterno.
+    std::optional<Collection> otherCollection(qint64 id)
+    {
+        auto it = others_.find(id);
+        if (it == others_.end() || it->second.hasExpired(2000)) {
+            std::optional<Collection> other = store_.collection(id);
+            if (other && (!QFileInfo(other->root).isDir() || QDir(other->root).isEmpty()))
+                other.reset();
+            QElapsedTimer now;
+            now.start();
+            it = others_.insert(id, { other, now });
+        }
+        return it->first;
     }
 
     // Marca lo que ha desaparecido y anota los problemas de carpetas y nombres.
     void finish(const WalkResult &walk)
     {
-        QStringList blocked;
-        for (const QString &dir : walk.unreadableDirs)
-            blocked << pathKey(dir) + QLatin1Char('/');
-
         Store::Transaction transaction(store_);
         for (const KnownFile &file : std::as_const(orphans_)) {
             // Está en una carpeta que no se ha podido mirar: no se sabe si sigue ahí.
-            const bool unknown = std::any_of(blocked.cbegin(), blocked.cend(),
-                [&](const QString &dir) { return file.pathKey.startsWith(dir); });
-            if (unknown) {
+            if (isUnknown(file.pathKey)) {
                 if (file.accessible)
                     store_.setAccessible(file.id, false);
                 continue;
@@ -844,9 +1157,17 @@ private:
     QList<Job> jobs_;       // lo que hay que leer
     QList<Job> changed_;    // misma ruta, otro tamaño o fecha
     QList<KnownFile> orphans_; // registros sin fichero en el disco
-    // Por huella y tamaño, los registros de otras colecciones que ya no están en su sitio.
-    QHash<std::pair<quint64, qint64>, QList<qint64>> gone_;
-    QHash<QString, KnownFile> replaced_; // ruta → registro que la ocupaba con otro contenido
+    FolderIdentity root_;
+    // Lo que no se ha podido mirar, por su clave.
+    bool rootUnknown_ = false;
+    QSet<QString> unknownDirs_;
+    QSet<QString> unknownFiles_;
+    QHash<QString, QString> laterVolumes_; // clave de un volumen que no cuenta → el primero de los suyos
+    // Por huella y tamaño, los registros de otras colecciones que ya no están en su sitio: los que
+    // estaban hasta ahora, y los que ya constaban como desaparecidos.
+    QHash<std::pair<quint64, qint64>, std::pair<QList<qint64>, QList<qint64>>> gone_;
+    QHash<qint64, std::pair<std::optional<Collection>, QElapsedTimer>> others_;
+    QHash<QString, qint64> replaced_; // ruta → registro que la ocupaba con otro contenido
     QStringList clashes_;
     qint64 done_ = 0;
     qint64 total_ = 0;
@@ -870,6 +1191,13 @@ ScanSummary Scanner::scan(qint64 collectionId, const std::atomic<bool> *cancel,
     const std::optional<Collection> collection = store_.collection(collectionId);
     if (!collection)
         throw Error(QStringLiteral("La colección no existe."));
+    // De uno en uno, también entre programas: cada uno parte de lo que sabía al empezar.
+    QLockFile lock(store_.scanLockPath());
+    if (!acquireLock(lock, 0) && lock.error() == QLockFile::LockFailedError) {
+        ScanSummary summary;
+        summary.busy = true;
+        return summary;
+    }
     return Run(*this, *collection, cancel, progress).execute();
 }
 

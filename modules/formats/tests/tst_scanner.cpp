@@ -1,6 +1,7 @@
 // El escáner sobre carpetas de verdad, con epubs hechos al vuelo.
 
 #include "EpubBuilder.hpp"
+#include "libros/Errors.hpp"
 #include "libros/Scanner.hpp"
 #include "libros/Search.hpp"
 #include "libros/formats/Formats.hpp"
@@ -15,6 +16,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <memory>
 #include <thread>
 
 using namespace libros;
@@ -111,6 +114,54 @@ public:
         return {};
     }
 };
+
+// Para hacer algo entre el recorrido de las carpetas y la lectura de los ficheros.
+class OpenHook : public MetadataSource {
+public:
+    explicit OpenHook(std::function<void()> action)
+        : action_(std::move(action))
+    {
+    }
+    QString id() const override { return QStringLiteral("gancho"); }
+    bool isSidecar(const QString &) const override { return false; }
+    std::unique_ptr<ExternalMetadata> open(const QString &, const WalkResult &) const override
+    {
+        class Nothing : public ExternalMetadata {
+            quint64 signature(const QString &) const override { return 0; }
+            std::optional<BookMetadata> metadata(const QString &) const override { return std::nullopt; }
+            QStringList unreadable() const override { return {}; }
+        };
+        action_();
+        return std::make_unique<Nothing>();
+    }
+
+private:
+    std::function<void()> action_;
+};
+
+// Deja un fichero o una carpeta sin permisos mientras dure. `worked` dice si aquí sirve de algo: ni en
+// Windows ni siendo el administrador lo hace.
+class Locked {
+public:
+    Locked(const QString &path, QFile::Permissions left = {})
+        : path_(path)
+        , before_(QFile::permissions(path))
+    {
+        QFile::setPermissions(path_, left);
+        worked = left == QFile::Permissions() ? !QFileInfo(path_).isReadable() : !QFileInfo(path_).isExecutable();
+    }
+    ~Locked() { QFile::setPermissions(path_, before_); }
+    bool worked = false;
+
+private:
+    QString path_;
+    QFile::Permissions before_;
+};
+
+#define LOCK(name, ...) \
+    auto name = std::make_unique<Locked>(__VA_ARGS__); \
+    if (!name->worked) \
+        QSKIP("Aquí los permisos no impiden leer.")
 
 // El contenido y las fechas de todo lo que hay en una carpeta.
 QMap<QString, QString> snapshot(const QString &root)
@@ -445,6 +496,619 @@ private slots:
         QCOMPARE(f.scan(b.id).moved, 1);
         QCOMPARE(f.titleAt(QStringLiteral("uno.epub")), QStringLiteral("Corregido"));
         QCOMPARE(f.scan().missing, 0);
+    }
+
+    // --- No poder mirar no es que falte ---
+
+    // Movido, y justo en ese escaneo no se puede abrir: al poder, es el de siempre.
+    void movedWhileItCouldNotBeRead()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        f.correct(QStringLiteral("Uno"), QStringLiteral("Corregido"));
+        f.rename(QStringLiteral("a/uno.epub"), QStringLiteral("a/x/uno.epub"));
+        {
+            LOCK(lock, f.path(QStringLiteral("a/x/uno.epub")));
+            f.scan();
+        }
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("x/uno.epub")), QStringLiteral("Corregido"));
+        QCOMPARE(f.works(), 2); // el que se dio de alta mientras tanto, sin nada que guardar, ya no está
+        QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    // Pero si mientras tanto se ha corregido el que no se podía leer, eso tampoco se pierde.
+    void correctedWhileItCouldNotBeRead()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        f.rename(QStringLiteral("a/uno.epub"), QStringLiteral("a/x/dos.epub"));
+        {
+            LOCK(lock, f.path(QStringLiteral("a/x/dos.epub")));
+            f.scan();
+        }
+        f.correct(QStringLiteral("dos"), QStringLiteral("Puesto a mano"));
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("x/dos.epub")), QStringLiteral("Puesto a mano"));
+    }
+
+    // El disco se va después de recorrerlo y antes de leer: no se toca nada.
+    void diskLostBeforeReading()
+    {
+        Fixture f;
+        for (int i = 0; i < 10; ++i)
+            f.write(QStringLiteral("a/vieja/%1.epub").arg(i), epub(QStringLiteral("T%1").arg(i)));
+        f.scan();
+        for (int i = 0; i < 10; ++i)
+            f.correct(QStringLiteral("T%1").arg(i), QStringLiteral("Corregido %1").arg(i));
+        f.rename(QStringLiteral("a/vieja"), QStringLiteral("a/nueva"));
+        bool on = true;
+        f.readers.addSource(std::make_unique<OpenHook>([&] {
+            if (on) {
+                f.rename(QStringLiteral("a"), QStringLiteral("desconectado"));
+                QDir(f.dir.path()).mkpath(QStringLiteral("a")); // el punto de montaje se queda
+            }
+        }));
+        QVERIFY(!f.scan().available);
+        on = false;
+        QVERIFY(QDir().rmdir(f.path(QStringLiteral("a"))));
+        f.rename(QStringLiteral("desconectado"), QStringLiteral("a"));
+        QCOMPARE(f.scan().moved, 10);
+        for (int i = 0; i < 10; ++i)
+            QCOMPARE(f.titleAt(QStringLiteral("nueva/%1.epub").arg(i)), QStringLiteral("Corregido %1").arg(i));
+        QCOMPARE(f.works(), 10);
+    }
+
+    // O mientras se recorre, y lo que queda en su sitio es una carpeta vacía o con otra cosa.
+    void diskLostWhileWalking_data()
+    {
+        QTest::addColumn<bool>("other");
+        QTest::newRow("queda vacía") << false;
+        QTest::newRow("queda otra cosa") << true;
+    }
+
+    void diskLostWhileWalking()
+    {
+        QFETCH(bool, other);
+        Fixture f;
+        for (int i = 0; i < 1200; ++i)
+            f.write(QStringLiteral("a/%1.txt").arg(i), QByteArray::number(i));
+        f.scan();
+        bool lost = false;
+        const ScanSummary s = Scanner(*f.store, f.readers).scan(f.a.id, nullptr, [&](const ScanProgress &p) {
+            if (p.stage == ScanProgress::Stage::Walking && p.done == 500 && !lost) {
+                lost = true;
+                f.rename(QStringLiteral("a"), QStringLiteral("disco"));
+                QDir(f.dir.path()).mkpath(QStringLiteral("a"));
+                if (other)
+                    f.write(QStringLiteral("a/otra cosa.txt"), "x");
+            }
+        });
+        QVERIFY(lost);
+        QVERIFY(!s.available);
+        QCOMPARE(s.missing, 0);
+        QCOMPARE(f.scalar(QStringLiteral("SELECT count(*) FROM fichero WHERE estado = 'desaparecido'")).toInt(), 0);
+    }
+
+    // Una carpeta que se deja listar pero no entrar: se ven los nombres, y nada más.
+    void listableButNotSearchable_data()
+    {
+        QTest::addColumn<QString>("folder");
+        QTest::newRow("una carpeta") << QStringLiteral("a/x");
+        QTest::newRow("la raíz") << QStringLiteral("a");
+    }
+
+    void listableButNotSearchable()
+    {
+        QFETCH(QString, folder);
+        Fixture f;
+        f.write(QStringLiteral("a/x/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/x/y/dos.epub"), epub(QStringLiteral("Dos")));
+        f.scan();
+        {
+            LOCK(lock, f.path(folder), QFile::ReadOwner | QFile::ReadUser);
+            QCOMPARE(f.scan().missing, 0);
+            QCOMPARE(f.stateOf(QStringLiteral("Uno")), QStringLiteral("no disponible"));
+            QCOMPARE(f.stateOf(QStringLiteral("Dos")), QStringLiteral("no disponible"));
+        }
+        f.scan();
+        QCOMPARE(f.stateOf(QStringLiteral("Uno")), QStringLiteral("presente"));
+    }
+
+#ifdef Q_OS_UNIX
+    // Un enlace a un libro de otro disco, que no está montado.
+    void linkToAnUnmountedDisk()
+    {
+        Fixture f;
+        f.write(QStringLiteral("disco/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/dos.epub"), epub(QStringLiteral("Dos")));
+        QVERIFY(QFile::link(f.path(QStringLiteral("disco/uno.epub")), f.path(QStringLiteral("a/uno.epub"))));
+        f.scan();
+        f.rename(QStringLiteral("disco"), QStringLiteral("fuera"));
+        QCOMPARE(f.scan().missing, 0);
+        QCOMPARE(f.stateOf(QStringLiteral("Uno")), QStringLiteral("no disponible"));
+        f.rename(QStringLiteral("fuera"), QStringLiteral("disco"));
+        f.scan();
+        QCOMPARE(f.stateOf(QStringLiteral("Uno")), QStringLiteral("presente"));
+    }
+#endif
+
+    // Con su carpeta sin poder mirarse, una copia no se queda con su identidad.
+    void aCopyWhileTheFolderCannotBeRead()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/x/uno.epub"), epub(QStringLiteral("Uno")));
+        f.scan();
+        f.correct(QStringLiteral("Uno"), QStringLiteral("Corregido"));
+        f.write(QStringLiteral("a/copia/uno.epub"), epub(QStringLiteral("Uno")));
+        {
+            LOCK(lock, f.path(QStringLiteral("a/x")));
+            const ScanSummary s = f.scan();
+            QCOMPARE(s.moved, 0);
+            QCOMPARE(s.added, 1);
+        }
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("x/uno.epub")), QStringLiteral("Corregido"));
+    }
+
+    // Sale de una carpeta cuando no se puede mirar en ella: al poder, se ve que es el mismo.
+    void movedOutOfAFolderThatCouldNotBeRead_data()
+    {
+        QTest::addColumn<bool>("touched");
+        QTest::newRow("sin tocar") << false;
+        QTest::newRow("corregido mientras tanto") << true;
+    }
+
+    void movedOutOfAFolderThatCouldNotBeRead()
+    {
+        QFETCH(bool, touched);
+        Fixture f;
+        f.write(QStringLiteral("a/x/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/x/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        f.correct(QStringLiteral("Uno"), QStringLiteral("Corregido"));
+        f.rename(QStringLiteral("a/x/uno.epub"), QStringLiteral("a/y/uno.epub"));
+        {
+            LOCK(lock, f.path(QStringLiteral("a/x")));
+            QCOMPARE(f.scan().added, 1);
+        }
+        if (touched)
+            f.correct(QStringLiteral("Uno"), QStringLiteral("Puesto después"));
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("y/uno.epub")), touched ? QStringLiteral("Puesto después") : QStringLiteral("Corregido"));
+        QCOMPARE(f.works(), touched ? 3 : 2);
+        QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    // Marcado como desaparecido por error: si está en su sitio, una copia en otra colección es una copia.
+    void missingByMistakeIsNotStolen()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        f.correct(QStringLiteral("Uno"), QStringLiteral("Corregido"));
+        f.rename(QStringLiteral("a/uno.epub"), QStringLiteral("fuera.epub"));
+        f.scan();
+        f.rename(QStringLiteral("fuera.epub"), QStringLiteral("a/uno.epub")); // ha vuelto, y no se ha escaneado
+        f.write(QStringLiteral("b/uno.epub"), epub(QStringLiteral("Uno")));
+        QCOMPARE(f.scan(b.id).moved, 0);
+        f.scan();
+        QCOMPARE(f.scalar(QStringLiteral("SELECT o.titulo FROM fichero f JOIN edicion e ON e.id = f.edicion JOIN obra o ON o.id = e.obra "
+                                         "WHERE f.coleccion = ? AND f.ruta = 'uno.epub' AND f.estado = 'presente'"),
+                     { f.a.id })
+                     .toString(),
+            QStringLiteral("Corregido"));
+    }
+
+    // --- La identidad es la huella ---
+
+    // Cambiado e ilegible en el mismo escaneo: la huella vieja no se queda como si fuera la nueva.
+    void changedWhileItCouldNotBeRead()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        f.correct(QStringLiteral("Uno"), QStringLiteral("Corregido"));
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno"), "versión nueva, más larga"));
+        {
+            LOCK(lock, f.path(QStringLiteral("a/uno.epub")));
+            f.scan();
+        }
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("uno.epub")), QStringLiteral("Corregido"));
+        f.rename(QStringLiteral("a/uno.epub"), QStringLiteral("a/otro nombre.epub"));
+        QCOMPARE(f.scan().moved, 1);
+        QCOMPARE(f.titleAt(QStringLiteral("otro nombre.epub")), QStringLiteral("Corregido"));
+    }
+
+    void chainOfRenamesWithOneUnreadable()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/tomo 1.epub"), epub(QStringLiteral("A")));
+        f.write(QStringLiteral("a/tomo 2.epub"), epub(QStringLiteral("B"), "xxxxxxxxxxxx"));
+        f.scan();
+        f.correct(QStringLiteral("A"), QStringLiteral("Corregido A"));
+        f.correct(QStringLiteral("B"), QStringLiteral("Corregido B"));
+        f.rename(QStringLiteral("a/tomo 2.epub"), QStringLiteral("a/tomo 3.epub"));
+        f.rename(QStringLiteral("a/tomo 1.epub"), QStringLiteral("a/tomo 2.epub"));
+        {
+            LOCK(lock, f.path(QStringLiteral("a/tomo 2.epub")));
+            f.scan();
+        }
+        f.scan();
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("tomo 2.epub")), QStringLiteral("Corregido A"));
+        QCOMPARE(f.titleAt(QStringLiteral("tomo 3.epub")), QStringLiteral("Corregido B"));
+    }
+
+    // Los vacíos no tienen contenido que los identifique: dos descargas fallidas no son el mismo libro.
+    void emptyFilesAreNotTheSameBook()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/queda.epub"), epub(QStringLiteral("Queda")));
+        f.write(QStringLiteral("a/faro.epub"), epub(QStringLiteral("Faro")));
+        f.scan();
+        f.correct(QStringLiteral("Faro"), QStringLiteral("Faro corregido"));
+        f.write(QStringLiteral("a/faro.epub"), "");
+        f.scan();
+        QVERIFY(QFile::remove(f.path(QStringLiteral("a/faro.epub"))));
+        f.write(QStringLiteral("a/niebla.epub"), "");
+        QCOMPARE(f.scan().moved, 0);
+        f.write(QStringLiteral("a/niebla.epub"), epub(QStringLiteral("Niebla")));
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("niebla.epub")), QStringLiteral("Niebla"));
+        // Y el de verdad, si vuelve, es el de siempre.
+        f.write(QStringLiteral("a/faro.epub"), epub(QStringLiteral("Faro")));
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("faro.epub")), QStringLiteral("Faro corregido"));
+    }
+
+    // Vacío un momento, y vuelve a tener lo suyo en el mismo sitio.
+    void emptiedAndBack()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/faro.epub"), epub(QStringLiteral("Faro")));
+        f.scan();
+        f.correct(QStringLiteral("Faro"), QStringLiteral("Faro corregido"));
+        f.write(QStringLiteral("a/faro.epub"), "");
+        f.scan();
+        QCOMPARE(f.stateOf(QStringLiteral("Faro corregido")), QStringLiteral("ilegible"));
+        QCOMPARE(f.scan().updated, 0); // y no se dice en cada escaneo que ha cambiado
+        f.write(QStringLiteral("a/faro.epub"), epub(QStringLiteral("Faro")));
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("faro.epub")), QStringLiteral("Faro corregido"));
+        QCOMPARE(f.stateOf(QStringLiteral("Faro corregido")), QStringLiteral("presente"));
+        QCOMPARE(f.store->issues().size(), 0);
+    }
+
+    // De dos que solo se distinguen en mayúsculas, el de siempre es el que se llama igual.
+    void theOneAlreadyKnownWinsAClash()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/el faro.epub"), epub(QStringLiteral("Faro")));
+        f.scan();
+        f.correct(QStringLiteral("Faro"), QStringLiteral("Faro corregido"));
+        f.write(QStringLiteral("a/EL FARO.epub"), epub(QStringLiteral("Otro distinto"), "relleno"));
+        if (QDir(f.path(QStringLiteral("a"))).entryList(QDir::Files).size() < 2)
+            QSKIP("Este sistema no distingue mayúsculas.");
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("el faro.epub")), QStringLiteral("Faro corregido"));
+        f.rename(QStringLiteral("a/EL FARO.epub"), QStringLiteral("a/otro.epub"));
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("el faro.epub")), QStringLiteral("Faro corregido"));
+        QCOMPARE(f.titleAt(QStringLiteral("otro.epub")), QStringLiteral("Otro distinto"));
+    }
+
+    // Entre varios registros con el mismo contenido, el que se acaba de mover es el que estaba hasta
+    // ahora, y no uno que desapareció hace tiempo.
+    void theRecentOneIsTheMovedOne_data()
+    {
+        QTest::addColumn<bool>("elsewhere");
+        QTest::newRow("en la misma colección") << false;
+        QTest::newRow("llega de otra") << true;
+    }
+
+    void theRecentOneIsTheMovedOne()
+    {
+        QFETCH(bool, elsewhere);
+        // Varias veces: antes dependía del orden de una tabla.
+        for (int round = 0; round < 8; ++round) {
+            Fixture f;
+            const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+            f.write(QStringLiteral("a/queda.epub"), epub(QStringLiteral("Queda")));
+            f.write(QStringLiteral("b/queda.epub"), epub(QStringLiteral("Queda B"), "b"));
+            const QString home = elsewhere ? QStringLiteral("b/") : QStringLiteral("a/");
+            for (int i = 0; i < 6; ++i)
+                f.write(QStringLiteral("a/copia %1.epub").arg(i), epub(QStringLiteral("Uno")));
+            f.write(home + QStringLiteral("bueno.epub"), epub(QStringLiteral("Uno")));
+            f.scan();
+            f.scan(b.id);
+            for (int i = 0; i < 6; ++i)
+                QVERIFY(QFile::remove(f.path(QStringLiteral("a/copia %1.epub").arg(i))));
+            f.scan();
+            const qint64 work = f.scalar(QStringLiteral("SELECT e.obra FROM fichero f JOIN edicion e ON e.id = f.edicion "
+                                                        "WHERE f.ruta = 'bueno.epub'"))
+                                    .toLongLong();
+            f.scalar(QStringLiteral("UPDATE obra SET titulo = 'Corregido' WHERE id = ?"), { work });
+            f.scalar(QStringLiteral("INSERT INTO correccion (obra, campo) VALUES (?, 'titulo')"), { work });
+            f.rename(home + QStringLiteral("bueno.epub"), QStringLiteral("a/x/otro nombre.epub"));
+            f.scan();
+            QCOMPARE(f.titleAt(QStringLiteral("x/otro nombre.epub")), QStringLiteral("Corregido"));
+        }
+    }
+
+    // --- Entre dos colecciones ---
+
+    void swappedBetweenCollections()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        f.write(QStringLiteral("a/libro.epub"), epub(QStringLiteral("Faro")));
+        f.write(QStringLiteral("b/libro.epub"), epub(QStringLiteral("Niebla"), "relleno"));
+        f.scan();
+        f.scan(b.id);
+        f.correct(QStringLiteral("Faro"), QStringLiteral("Faro corregido"));
+        f.correct(QStringLiteral("Niebla"), QStringLiteral("Niebla corregido"));
+        f.rename(QStringLiteral("a/libro.epub"), QStringLiteral("tmp"));
+        f.rename(QStringLiteral("b/libro.epub"), QStringLiteral("a/libro.epub"));
+        f.rename(QStringLiteral("tmp"), QStringLiteral("b/libro.epub"));
+        f.scan();
+        f.scan(b.id);
+        f.scan();
+        const auto in = [&](qint64 collection) {
+            return f.scalar(QStringLiteral("SELECT o.titulo FROM fichero f JOIN edicion e ON e.id = f.edicion "
+                                           "JOIN obra o ON o.id = e.obra WHERE f.coleccion = ? AND f.estado = 'presente'"),
+                               { collection })
+                .toString();
+        };
+        QCOMPARE(in(f.a.id), QStringLiteral("Niebla corregido"));
+        QCOMPARE(in(b.id), QStringLiteral("Faro corregido"));
+        QCOMPARE(f.works(), 2);
+        QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    void movedOverAnotherOfAnotherCollection_data()
+    {
+        QTest::addColumn<bool>("destinationFirst");
+        QTest::newRow("primero el origen") << false;
+        QTest::newRow("primero el destino") << true;
+    }
+
+    void movedOverAnotherOfAnotherCollection()
+    {
+        QFETCH(bool, destinationFirst);
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        f.write(QStringLiteral("a/libro.epub"), epub(QStringLiteral("Faro")));
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.write(QStringLiteral("b/libro.epub"), epub(QStringLiteral("Niebla"), "relleno relleno"));
+        f.scan();
+        f.scan(b.id);
+        f.correct(QStringLiteral("Faro"), QStringLiteral("Faro corregido"));
+        f.correct(QStringLiteral("Niebla"), QStringLiteral("Niebla corregido"));
+        QVERIFY(QFile::remove(f.path(QStringLiteral("b/libro.epub"))));
+        f.rename(QStringLiteral("a/libro.epub"), QStringLiteral("b/libro.epub"));
+        if (!destinationFirst)
+            f.scan();
+        f.scan(b.id);
+        f.scan();
+        f.scan(b.id);
+        QCOMPARE(f.titleAt(QStringLiteral("libro.epub")), QStringLiteral("Faro corregido"));
+        QCOMPARE(f.stateOf(QStringLiteral("Niebla corregido")), QStringLiteral("desaparecido"));
+    }
+
+    // Se mueve a B y en su sitio se guarda otro antes de escanear A.
+    void movedAndItsPlaceReused()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        f.write(QStringLiteral("a/libro.epub"), epub(QStringLiteral("Faro")));
+        f.scan();
+        f.correct(QStringLiteral("Faro"), QStringLiteral("Faro corregido"));
+        f.rename(QStringLiteral("a/libro.epub"), QStringLiteral("b/nuevo.epub"));
+        f.write(QStringLiteral("a/libro.epub"), epub(QStringLiteral("Niebla"), "otro libro"));
+        f.scan(b.id);
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("nuevo.epub")), QStringLiteral("Faro corregido"));
+        QCOMPARE(f.titleAt(QStringLiteral("libro.epub")), QStringLiteral("Niebla"));
+    }
+
+    // Moviendo a otro disco, el programa se abre a media copia.
+    void scannedWhileBeingCopied()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        const QByteArray whole = epub(QStringLiteral("Faro"), QByteArray(5000, 'z'));
+        f.write(QStringLiteral("a/libro.epub"), whole);
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        f.correct(QStringLiteral("Faro"), QStringLiteral("Faro corregido"));
+        f.write(QStringLiteral("b/libro.epub"), whole.left(whole.size() / 2));
+        f.scan(b.id);
+        f.write(QStringLiteral("b/libro.epub"), whole);
+        QVERIFY(QFile::remove(f.path(QStringLiteral("a/libro.epub"))));
+        f.scan(b.id);
+        f.scan();
+        QCOMPARE(f.titleAt(QStringLiteral("libro.epub")), QStringLiteral("Faro corregido"));
+    }
+
+    // --- Dos programas ---
+
+    void twoProgramsDoNotScanAtOnce()
+    {
+        Fixture f;
+        for (int i = 0; i < 60; ++i)
+            f.write(QStringLiteral("a/%1.epub").arg(i), epub(QStringLiteral("T%1").arg(i)));
+        bool tried = false;
+        Scanner::Options o;
+        o.batchSize = 10;
+        o.threads = 1;
+        const ScanSummary s = Scanner(*f.store, f.readers, o).scan(f.a.id, nullptr, [&](const ScanProgress &p) {
+            if (p.stage != ScanProgress::Stage::Reading || tried)
+                return;
+            tried = true;
+            auto other = Store::open(f.store->path());
+            QVERIFY(Scanner(*other, f.readers, o).scan(f.a.id).busy);
+            // Ni se le quita la colección de debajo.
+            bool refused = false;
+            try {
+                other->removeCollection(f.a.id);
+            } catch (const Error &e) {
+                refused = e.kind() == Error::Kind::Busy;
+            }
+            QVERIFY(refused);
+        });
+        QVERIFY(tried && !s.busy);
+        QCOMPARE(f.works(), 60);
+        QVERIFY(!f.scan().busy);
+    }
+
+    // --- Otras cosas que estaban mal ---
+
+    void fullHashForgottenWhenTheDateChanges()
+    {
+        Fixture f;
+        QByteArray t(300000, 'a');
+        f.write(QStringLiteral("a/uno.txt"), t);
+        f.write(QStringLiteral("a/dos.txt"), t);
+        f.scan();
+        QCOMPARE(f.store->exactDuplicates().size(), 1);
+        t[150000] = 'b'; // en el centro: ni el tamaño ni la huella rápida cambian
+        QTest::qSleep(20);
+        f.write(QStringLiteral("a/uno.txt"), t);
+        f.scan();
+        QCOMPARE(f.store->exactDuplicates().size(), 0);
+    }
+
+    void notReadAgainForever()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.mobi"), QByteArray(60, '\0') + "BOOKMOBI" + QByteArray(200, '\0'));
+        f.scan();
+        f.write(QStringLiteral("a/uno.mobi"), QByteArray("PK\x03\x04", 4) + QByteArray(26, '\0') + "mimetypeapplication/epub+zip" + QByteArray(400, 'x'));
+        f.scan();
+        QCOMPARE(f.scan().updated, 0);
+    }
+
+    void issuesGoWithTheirFiles()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/bueno.epub"), epub(QStringLiteral("Bueno")));
+        f.write(QStringLiteral("a/roto.epub"), "PK\x03\x04roto");
+        f.scan();
+        QCOMPARE(f.store->issues().size(), 1);
+        f.rename(QStringLiteral("a/roto.epub"), QStringLiteral("fuera.epub"));
+        f.scan();
+        QCOMPARE(f.store->issues().size(), 0);
+        QCOMPARE(f.store->facets().issues, 0);
+        // Al volver sigue estando estropeado.
+        f.rename(QStringLiteral("fuera.epub"), QStringLiteral("a/roto.epub"));
+        f.scan();
+        QCOMPARE(f.store->issues().size(), 1);
+        QCOMPARE(f.stateOf(QStringLiteral("roto")), QStringLiteral("ilegible"));
+    }
+
+    // Una descarga que acaba, y cambia de nombre, durante el escaneo.
+    void renamedWhileScanning()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/dos.epub"), epub(QStringLiteral("Dos")));
+        bool on = true;
+        f.readers.addSource(std::make_unique<OpenHook>([&] {
+            if (on)
+                f.rename(QStringLiteral("a/uno.epub"), QStringLiteral("a/final.epub"));
+        }));
+        f.scan();
+        on = false;
+        f.scan();
+        QCOMPARE(f.store->issues().size(), 0);
+        QCOMPARE(f.works(), 2);
+        QCOMPARE(f.titleAt(QStringLiteral("final.epub")), QStringLiteral("Uno"));
+    }
+
+    void noPermissionIsSaid()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        LOCK(lock, f.path(QStringLiteral("a/uno.epub")));
+        f.scan();
+        QCOMPARE(f.store->issues().size(), 1);
+        QCOMPARE(f.store->issues().first().type, IssueType::NoPermission);
+    }
+
+    // Renombrar el fichero para arreglar el título que salió de su nombre.
+    void renamingFixesADeducedTitle()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - niebl.txt"), "hola");
+        f.write(QStringLiteral("a/Nadal, Eva - corregido.txt"), "adiós");
+        f.scan();
+        f.correct(QStringLiteral("corregido"), QStringLiteral("Puesto a mano"));
+        f.rename(QStringLiteral("a/Nadal, Eva - niebl.txt"), QStringLiteral("a/Ferrán, Julio - El faro.txt"));
+        f.rename(QStringLiteral("a/Nadal, Eva - corregido.txt"), QStringLiteral("a/Nadal, Eva - Otro título.txt"));
+        QCOMPARE(f.scan().moved, 2);
+        QCOMPARE(f.titleAt(QStringLiteral("Ferrán, Julio - El faro.txt")), QStringLiteral("El faro"));
+        QCOMPARE(f.titleAt(QStringLiteral("Nadal, Eva - Otro título.txt")), QStringLiteral("Puesto a mano"));
+    }
+
+    // Un rar en volúmenes es un solo libro, el primer volumen que haya: si llega el 1, sigue siéndolo.
+    void theFirstVolumeArrivesLater()
+    {
+        Fixture f;
+        const QByteArray rar = QByteArray("Rar!\x1A\x07\x00", 7) + QByteArray("aaaa");
+        f.write(QStringLiteral("a/Faro.part2.rar"), rar + "dos");
+        f.write(QStringLiteral("a/Faro.part3.rar"), rar + "tres3");
+        f.scan();
+        QCOMPARE(f.works(), 1);
+        const qint64 work = f.scalar(QStringLiteral("SELECT id FROM obra")).toLongLong();
+        f.scalar(QStringLiteral("UPDATE obra SET titulo = 'Corregido' WHERE id = ?"), { work });
+        f.scalar(QStringLiteral("INSERT INTO correccion (obra, campo) VALUES (?, 'titulo')"), { work });
+        f.write(QStringLiteral("a/Faro.part1.rar"), rar + "uno uno");
+        f.scan();
+        QCOMPARE(f.works(), 1);
+        QCOMPARE(f.titleAt(QStringLiteral("Faro.part1.rar")), QStringLiteral("Corregido"));
+    }
+
+#ifdef Q_OS_LINUX
+    // Nombres que empiezan por un carácter que la base de datos guarda de otra forma.
+    void strangeFirstCharacter()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/\uFFFEuno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/dos.epub"), epub(QStringLiteral("Dos")));
+        f.scan();
+        const ScanSummary s = f.scan();
+        QCOMPARE(s.moved + s.added + s.updated, 0);
+    }
+#endif
+
+    // Mover o borrar miles de libros a la vez no deja el catálogo bloqueado.
+    void manyMovedAndMissing()
+    {
+        Fixture f;
+        for (int i = 0; i < 3000; ++i) {
+            f.write(QStringLiteral("a/m/%1.txt").arg(i), QByteArray("movido ") + QByteArray::number(i));
+            f.write(QStringLiteral("a/b/%1.txt").arg(i), QByteArray("borrado ") + QByteArray::number(i));
+            f.write(QStringLiteral("a/i/%1.txt").arg(i), "idéntico");
+        }
+        f.scan();
+        f.rename(QStringLiteral("a/m"), QStringLiteral("a/movidos"));
+        f.rename(QStringLiteral("a/i"), QStringLiteral("a/idénticos"));
+        QVERIFY(QDir(f.path(QStringLiteral("a/b"))).removeRecursively());
+        QElapsedTimer timer;
+        timer.start();
+        const ScanSummary s = f.scan();
+        QCOMPARE(s.moved, 6000);
+        QCOMPARE(s.missing, 3000);
+        QVERIFY2(timer.elapsed() < 6000, qPrintable(QString::number(timer.elapsed())));
     }
 
     // Si mientras se escanea vuelve uno que faltaba, ese ya no se ha movido.

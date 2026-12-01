@@ -47,6 +47,7 @@ struct KnownFile {
     bool retry = false;
     int readerVersion = 0;
     quint64 externalSignature = 0;
+    bool incomplete = false; // parte de lo que se sabe del libro ha salido del nombre del fichero
 };
 
 // Datos del fichero, aparte de los del libro que contiene.
@@ -268,6 +269,11 @@ public:
     // Para el escáner.
     QList<KnownFile> knownFiles(qint64 collectionId);
     // Los que tienen esa huella en las demás colecciones.
+    // Para que no escaneen dos programas a la vez, ni se quite una colección mientras se escanea.
+    QString scanLockPath() const;
+    // Borra un fichero que se dio de alta por no saber que era un libro que ya estaba, si el usuario no
+    // ha hecho nada con él. Falso si tiene algo que guardar, y entonces no se toca.
+    bool discardUntouched(qint64 fileId);
     QList<KnownFile> filesByQuickHash(quint64 quickHash, qint64 size, qint64 notInCollection);
     std::optional<KnownFile> knownFile(qint64 fileId);
     qint64 insertBook(qint64 collectionId, const FileData &file, const ResolvedBook &book);

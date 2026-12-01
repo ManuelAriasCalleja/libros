@@ -429,6 +429,11 @@ void Store::markCollectionScanned(qint64 id, const QDateTime &when)
 
 void Store::removeCollection(qint64 id)
 {
+    // Con un escaneo en marcha en otro programa, los números de lo que se borra acabarían en otros libros.
+    QLockFile lock(scanLockPath());
+    if (!acquireLock(lock, 3000) && lock.error() == QLockFile::LockFailedError)
+        throw Error(QCoreApplication::translate("Store", "El programa está ocupado con los libros. Inténtalo dentro de un momento."),
+            lock.fileName(), Error::Kind::Busy);
     Transaction transaction(*this);
     // Primero se sueltan los ficheros, y luego lo que se queda sin ninguno: una obra con
     // ficheros en otra colección se conserva.
@@ -472,13 +477,15 @@ KnownFile Store::knownFileFrom(QSqlQuery &q)
     f.retry = q.value(10).toBool();
     f.readerVersion = q.value(11).toInt();
     f.externalSignature = static_cast<quint64>(q.value(12).toLongLong());
+    f.incomplete = q.value(13).toBool();
     return f;
 }
 
 namespace {
 const QString fileColumns = QStringLiteral("f.id, f.coleccion, f.ruta, f.ruta_clave, f.formato, f.tamano, "
                                            "f.modificado, f.huella_rapida, f.estado, f.accesible, f.reintentar, "
-                                           "f.version_lector, f.firma_externa");
+                                           "f.version_lector, f.firma_externa, "
+                                           "(SELECT o.datos_incompletos FROM edicion e JOIN obra o ON o.id = e.obra WHERE e.id = f.edicion)");
 } // namespace
 
 QList<KnownFile> Store::knownFiles(qint64 collectionId)
@@ -506,6 +513,26 @@ std::optional<KnownFile> Store::knownFile(qint64 fileId)
     run(QStringLiteral("SELECT %1 FROM fichero f WHERE f.id = ?").arg(fileColumns), { fileId },
         [&](QSqlQuery &q) { found = knownFileFrom(q); });
     return found;
+}
+
+QString Store::scanLockPath() const { return realCatalogPath(path_) + QStringLiteral(".escaneo"); }
+
+bool Store::discardUntouched(qint64 fileId)
+{
+    const QVariant work = scalar(
+        QStringLiteral("SELECT o.id FROM fichero f JOIN edicion e ON e.id = f.edicion JOIN obra o ON o.id = e.obra "
+                       "WHERE f.id = ? AND o.principal IS NULL AND e.obra_previa IS NULL "
+                       "AND NOT EXISTS (SELECT 1 FROM correccion c WHERE c.obra = o.id OR c.edicion = e.id) "
+                       "AND (SELECT count(*) FROM edicion e2 WHERE e2.obra = o.id OR e2.obra_previa = o.id) = 1 "
+                       "AND (SELECT count(*) FROM fichero f2 WHERE f2.edicion = e.id) = 1 "
+                       "AND NOT EXISTS (SELECT 1 FROM distinto d WHERE o.id IN (d.menor, d.mayor))"),
+        { fileId });
+    if (!work.isValid())
+        return false;
+    run(QStringLiteral("DELETE FROM fichero WHERE id = ?"), { fileId });
+    run(QStringLiteral("DELETE FROM edicion WHERE obra = ?"), { work });
+    run(QStringLiteral("DELETE FROM obra WHERE id = ?"), { work });
+    return true;
 }
 
 qint64 Store::authorId(const AuthorName &name)
@@ -707,23 +734,33 @@ void Store::updateBook(qint64 fileId, const FileData &file, const ResolvedBook &
 
 void Store::relocateFile(qint64 fileId, qint64 collectionId, const QString &path, qint64 mtimeMs)
 {
-    run(QStringLiteral("UPDATE fichero SET coleccion = ?, ruta = ?, ruta_clave = ?, modificado = ?, "
+    // Con otra fecha el contenido puede haber cambiado por el centro, donde no mira la huella rápida.
+    run(QStringLiteral("UPDATE fichero SET coleccion = ?, ruta = ?, ruta_clave = ?, "
+                       "huella_completa = CASE WHEN modificado = ? THEN huella_completa END, modificado = ?, "
                        "estado = CASE WHEN estado = 'desaparecido' THEN 'presente' ELSE estado END, "
                        "accesible = 1, desaparecido_desde = NULL WHERE id = ?"),
-        { collectionId, path, pathKey(path), mtimeMs, fileId });
+        { collectionId, path, pathKey(path), mtimeMs, mtimeMs, fileId });
     run(QStringLiteral("UPDATE incidencia SET coleccion = ?, ruta = ? WHERE fichero = ?"),
         { collectionId, path, fileId });
 }
 
 void Store::markUnreadable(qint64 fileId, const FileData &file)
 {
-    run(QStringLiteral("UPDATE fichero SET tamano = ?, modificado = ?, "
+    // Si no se sabe qué contiene, lo que se sabía (huella, tamaño y fecha) se conserva: es su identidad,
+    // y al no encajar con el disco se volverá a mirar.
+    if (!file.quickHash) {
+        run(QStringLiteral("UPDATE fichero SET estado = 'ilegible', accesible = 1, desaparecido_desde = NULL, "
+                           "reintentar = 1 WHERE id = ?"),
+            { fileId });
+        return;
+    }
+    run(QStringLiteral("UPDATE fichero SET tamano = ?, modificado = ?, formato = ?, "
                        "huella_completa = CASE WHEN huella_rapida IS ? AND tamano = ? THEN huella_completa END, "
-                       "huella_rapida = coalesce(?, huella_rapida), estado = 'ilegible', accesible = 1, "
+                       "huella_rapida = ?, estado = 'ilegible', accesible = 1, "
                        "desaparecido_desde = NULL, reintentar = ?, version_lector = ?, firma_externa = ? "
                        "WHERE id = ?"),
-        { file.size, file.mtimeMs, integer(file.quickHash), file.size, integer(file.quickHash), file.retry ? 1 : 0,
-            file.readerVersion, static_cast<qint64>(file.externalSignature), fileId });
+        { file.size, file.mtimeMs, file.format, integer(file.quickHash), file.size, integer(file.quickHash),
+            file.retry ? 1 : 0, file.readerVersion, static_cast<qint64>(file.externalSignature), fileId });
 }
 
 void Store::detachPath(qint64 fileId)
@@ -741,9 +778,13 @@ void Store::markPresent(qint64 fileId)
 
 void Store::markMissing(qint64 fileId)
 {
-    run(QStringLiteral("UPDATE fichero SET estado = 'desaparecido', accesible = 1, desaparecido_desde = ? "
+    // Su incidencia se va con él, que si no se contaría para siempre; y si vuelve, se lee otra vez.
+    run(QStringLiteral("UPDATE fichero SET accesible = 1, desaparecido_desde = ?, "
+                       "reintentar = CASE WHEN estado = 'ilegible' OR EXISTS (SELECT 1 FROM incidencia i "
+                       "WHERE i.fichero = fichero.id) THEN 1 ELSE reintentar END, estado = 'desaparecido' "
                        "WHERE id = ? AND estado <> 'desaparecido'"),
         { now(), fileId });
+    run(QStringLiteral("DELETE FROM incidencia WHERE fichero = ?"), { fileId });
 }
 
 void Store::setAccessible(qint64 fileId, bool accessible)
