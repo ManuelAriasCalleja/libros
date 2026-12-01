@@ -735,9 +735,10 @@ private:
         if (file.state == QLatin1String("desaparecido"))
             return true;
         const std::optional<Collection> other = store_.collection(file.collectionId);
-        if (!other || !other->available || !file.accessible)
+        if (!other)
             return false;
-        // Una raíz vacía puede ser un disco sin montar.
+        // Se mira ahora, y no se hace caso de si se podía mirar la última vez: el disco puede haber
+        // vuelto. Una raíz vacía puede ser un disco sin montar.
         return QFileInfo(other->root).isDir() && !QDir(other->root).isEmpty()
             && definitelyMissing(other->root + QLatin1Char('/') + file.path);
     }

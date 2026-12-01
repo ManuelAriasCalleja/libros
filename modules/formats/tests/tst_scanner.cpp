@@ -409,6 +409,44 @@ private slots:
             3);
     }
 
+    // El disco de A no estaba la última vez que se miró, pero ahora sí: se mira, y no se recuerda.
+    void movedFromACollectionThatIsBack_data()
+    {
+        QTest::addColumn<bool>("folder");
+        QTest::newRow("toda la colección") << false;
+        QTest::newRow("una carpeta") << true;
+    }
+
+    void movedFromACollectionThatIsBack()
+    {
+        QFETCH(bool, folder);
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        f.write(QStringLiteral("a/x/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        f.correct(QStringLiteral("Uno"), QStringLiteral("Corregido"));
+        if (folder) {
+            const QFile::Permissions before = QFile::permissions(f.path(QStringLiteral("a/x")));
+            QFile::setPermissions(f.path(QStringLiteral("a/x")), {});
+            if (QDir(f.path(QStringLiteral("a/x"))).isReadable()) {
+                QFile::setPermissions(f.path(QStringLiteral("a/x")), before);
+                QSKIP("Aquí los permisos no impiden leer.");
+            }
+            f.scan();
+            QFile::setPermissions(f.path(QStringLiteral("a/x")), before);
+        } else {
+            f.rename(QStringLiteral("a"), QStringLiteral("disco"));
+            QVERIFY(!f.scan().available);
+            f.rename(QStringLiteral("disco"), QStringLiteral("a"));
+        }
+        QCOMPARE(f.stateOf(QStringLiteral("Corregido")), QStringLiteral("no disponible"));
+        f.rename(QStringLiteral("a/x/uno.epub"), QStringLiteral("b/uno.epub"));
+        QCOMPARE(f.scan(b.id).moved, 1);
+        QCOMPARE(f.titleAt(QStringLiteral("uno.epub")), QStringLiteral("Corregido"));
+        QCOMPARE(f.scan().missing, 0);
+    }
+
     // Si mientras se escanea vuelve uno que faltaba, ese ya no se ha movido.
     void identicalBookBackDuringTheScan()
     {
