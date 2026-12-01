@@ -443,13 +443,23 @@ QList<KnownFile> Store::knownFiles(qint64 collectionId)
     return list;
 }
 
-QList<KnownFile> Store::filesByQuickHash(quint64 quickHash, qint64 size)
+QList<KnownFile> Store::filesByQuickHash(quint64 quickHash, qint64 size, qint64 notInCollection)
 {
     QList<KnownFile> list;
-    run(QStringLiteral("SELECT %1 FROM fichero f WHERE f.huella_rapida = ? AND f.tamano = ? ORDER BY f.id")
+    run(QStringLiteral("SELECT %1 FROM fichero f WHERE f.huella_rapida = ? AND f.tamano = ? AND f.coleccion <> ? "
+                       "ORDER BY f.id")
             .arg(fileColumns),
-        { static_cast<qint64>(quickHash), size }, [&](QSqlQuery &q) { list.append(knownFileFrom(q)); });
+        { static_cast<qint64>(quickHash), size, notInCollection },
+        [&](QSqlQuery &q) { list.append(knownFileFrom(q)); });
     return list;
+}
+
+std::optional<KnownFile> Store::knownFile(qint64 fileId)
+{
+    std::optional<KnownFile> found;
+    run(QStringLiteral("SELECT %1 FROM fichero f WHERE f.id = ?").arg(fileColumns), { fileId },
+        [&](QSqlQuery &q) { found = knownFileFrom(q); });
+    return found;
 }
 
 qint64 Store::authorId(const AuthorName &name)

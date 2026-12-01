@@ -267,7 +267,9 @@ public:
 
     // Para el escáner.
     QList<KnownFile> knownFiles(qint64 collectionId);
-    QList<KnownFile> filesByQuickHash(quint64 quickHash, qint64 size);
+    // Los que tienen esa huella en las demás colecciones.
+    QList<KnownFile> filesByQuickHash(quint64 quickHash, qint64 size, qint64 notInCollection);
+    std::optional<KnownFile> knownFile(qint64 fileId);
     qint64 insertBook(qint64 collectionId, const FileData &file, const ResolvedBook &book);
     void updateBook(qint64 fileId, const FileData &file, const ResolvedBook &book);
     // El contenido es el mismo y solo ha cambiado dónde está o su fecha.

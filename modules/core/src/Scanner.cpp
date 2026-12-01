@@ -709,21 +709,37 @@ private:
     // su colección no está accesible no se puede saber, y se trata como una copia.
     std::optional<KnownFile> moveSource(quint64 hash, qint64 size)
     {
-        const QList<KnownFile> candidates = store_.filesByQuickHash(hash, size);
-        for (const KnownFile &file : candidates) {
-            if (file.collectionId == collection_.id)
-                continue;
-            if (file.state == QLatin1String("desaparecido"))
-                return file;
-            const std::optional<Collection> other = store_.collection(file.collectionId);
-            if (!other || !other->available || !file.accessible)
-                continue;
-            // Una raíz vacía puede ser un disco sin montar.
-            if (QFileInfo(other->root).isDir() && !QDir(other->root).isEmpty()
-                && definitelyMissing(other->root + QLatin1Char('/') + file.path))
+        // Se buscan una vez: con muchos ficheros idénticos, mirarlos todos por cada uno sería eterno.
+        const auto key = std::make_pair(hash, size);
+        auto it = gone_.find(key);
+        if (it == gone_.end()) {
+            it = gone_.insert(key, {});
+            const QList<KnownFile> candidates = store_.filesByQuickHash(hash, size, collection_.id);
+            for (const KnownFile &file : candidates) {
+                if (isGone(file))
+                    it->append(file.id);
+            }
+        }
+        // Desde entonces puede haber vuelto, o haber cambiado su registro: se mira otra vez al usarlo.
+        while (!it->isEmpty()) {
+            const std::optional<KnownFile> file = store_.knownFile(it->takeFirst());
+            if (file && file->collectionId != collection_.id && file->quickHash == hash && file->size == size
+                && isGone(*file))
                 return file;
         }
         return std::nullopt;
+    }
+
+    bool isGone(const KnownFile &file)
+    {
+        if (file.state == QLatin1String("desaparecido"))
+            return true;
+        const std::optional<Collection> other = store_.collection(file.collectionId);
+        if (!other || !other->available || !file.accessible)
+            return false;
+        // Una raíz vacía puede ser un disco sin montar.
+        return QFileInfo(other->root).isDir() && !QDir(other->root).isEmpty()
+            && definitelyMissing(other->root + QLatin1Char('/') + file.path);
     }
 
     // Marca lo que ha desaparecido y anota los problemas de carpetas y nombres.
@@ -827,6 +843,8 @@ private:
     QList<Job> jobs_;       // lo que hay que leer
     QList<Job> changed_;    // misma ruta, otro tamaño o fecha
     QList<KnownFile> orphans_; // registros sin fichero en el disco
+    // Por huella y tamaño, los registros de otras colecciones que ya no están en su sitio.
+    QHash<std::pair<quint64, qint64>, QList<qint64>> gone_;
     QHash<QString, KnownFile> replaced_; // ruta → registro que la ocupaba con otro contenido
     QStringList clashes_;
     qint64 done_ = 0;

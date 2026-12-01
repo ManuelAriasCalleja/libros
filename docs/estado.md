@@ -125,9 +125,8 @@ Falta:
 - Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
   las correcciones no se tocan.
 
-Límites conocidos: un escaneo con miles de ficheros idénticos es cuadrático (mil, 2 s; cuatro mil,
-38 s). Las portadas en memoria (96 MB) podrían no bastar para una pantalla 4K con las portadas al 50 %.
-Los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
+Límites conocidos: las portadas en memoria (96 MB) podrían no bastar para una pantalla 4K con las portadas
+al 50 %. Los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
 Un PDF cifrado se cataloga por el nombre. Si dos partes del nombre son posibles autores y nada lo
 aclara, se sigue suponiendo «Título - Autor».
 

@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -308,6 +309,149 @@ private slots:
         // Los dos se marcan como duplicados exactos (E-6).
         QCOMPARE(f.store->exactDuplicates().size(), 1);
         QCOMPARE(f.store->exactDuplicates().first().size(), 2);
+    }
+
+    // Varios libros idénticos en dos colecciones: cada registro se mueve una vez, y solo si falta.
+    void identicalBooksMovedToAnotherCollection()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        for (int i = 0; i < 5; ++i)
+            f.write(QStringLiteral("a/%1.epub").arg(i), epub(QStringLiteral("Uno")));
+        f.scan();
+        const QVariant before = f.scalar(QStringLiteral("SELECT group_concat(id) FROM (SELECT id FROM fichero ORDER BY id)"));
+        for (int i = 0; i < 3; ++i)
+            f.rename(QStringLiteral("a/%1.epub").arg(i), QStringLiteral("b/nuevo %1.epub").arg(i));
+        const ScanSummary s = f.scan(b.id);
+        QCOMPARE(s.moved, 3);
+        QCOMPARE(s.added, 0);
+        QCOMPARE(f.scan().missing, 0);
+        // Son los mismos registros, y los dos que no se han movido siguen donde estaban.
+        QCOMPARE(f.scalar(QStringLiteral("SELECT group_concat(id) FROM (SELECT id FROM fichero ORDER BY id)")), before);
+        QCOMPARE(f.scalar(QStringLiteral("SELECT count(*) FROM fichero WHERE coleccion = ? AND estado = 'presente' "
+                                         "AND ruta IN ('3.epub', '4.epub')"),
+                     { f.a.id })
+                     .toInt(),
+            2);
+        QCOMPARE(f.scalar(QStringLiteral("SELECT count(*) FROM fichero WHERE coleccion = ?"), { b.id }).toInt(), 3);
+    }
+
+    void identicalBooksMovedAndCopied()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        for (int i = 0; i < 2; ++i)
+            f.write(QStringLiteral("a/%1.epub").arg(i), epub(QStringLiteral("Uno")));
+        f.scan();
+        f.rename(QStringLiteral("a/0.epub"), QStringLiteral("b/0.epub"));
+        f.write(QStringLiteral("b/1.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("b/2.epub"), epub(QStringLiteral("Uno")));
+        const ScanSummary s = f.scan(b.id);
+        QCOMPARE(s.moved, 1);
+        QCOMPARE(s.added, 2);
+        QCOMPARE(f.scan().missing, 0);
+        QCOMPARE(f.stateOf(QStringLiteral("Uno")), QStringLiteral("presente"));
+    }
+
+    // Los que ya constaban como desaparecidos, en la misma o en otra vez.
+    void identicalMissingBooksComeBackElsewhere()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        for (int i = 0; i < 3; ++i)
+            f.write(QStringLiteral("a/%1.epub").arg(i), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/otro.epub"), epub(QStringLiteral("Otro")));
+        f.scan();
+        for (int i = 0; i < 3; ++i)
+            QVERIFY(QFile::remove(f.path(QStringLiteral("a/%1.epub").arg(i))));
+        QCOMPARE(f.scan().missing, 3);
+        // Que faltaban ya se sabía: da igual que ahora el disco de A no esté.
+        f.rename(QStringLiteral("a"), QStringLiteral("disco"));
+        f.write(QStringLiteral("b/x.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("b/y.epub"), epub(QStringLiteral("Uno")));
+        const ScanSummary s = f.scan(b.id);
+        QCOMPARE(s.moved, 2);
+        QCOMPARE(s.added, 0);
+        QCOMPARE(f.scalar(QStringLiteral("SELECT count(*) FROM fichero WHERE estado = 'desaparecido'")).toInt(), 1);
+    }
+
+    // No poder mirar no es que falte: con el disco de A sin montar, lo de B es una copia.
+    void identicalBooksWithTheOtherDiskUnmounted_data()
+    {
+        QTest::addColumn<bool>("folderStays");
+        QTest::newRow("queda la carpeta vacía") << true;
+        QTest::newRow("no queda ni la carpeta") << false;
+    }
+
+    void identicalBooksWithTheOtherDiskUnmounted()
+    {
+        QFETCH(bool, folderStays);
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        for (int i = 0; i < 3; ++i)
+            f.write(QStringLiteral("a/%1.epub").arg(i), epub(QStringLiteral("Uno")));
+        f.scan();
+        f.rename(QStringLiteral("a"), QStringLiteral("disco"));
+        if (folderStays)
+            QDir(f.dir.path()).mkpath(QStringLiteral("a"));
+        for (int i = 0; i < 3; ++i)
+            f.write(QStringLiteral("b/%1.epub").arg(i), epub(QStringLiteral("Uno")));
+        const ScanSummary s = f.scan(b.id);
+        QCOMPARE(s.moved, 0);
+        QCOMPARE(s.added, 3);
+        // Y al volver a conectarlo, ahí están los de siempre.
+        if (folderStays)
+            QVERIFY(QDir().rmdir(f.path(QStringLiteral("a"))));
+        f.rename(QStringLiteral("disco"), QStringLiteral("a"));
+        QCOMPARE(f.scan().missing, 0);
+        QCOMPARE(f.scalar(QStringLiteral("SELECT count(*) FROM fichero WHERE coleccion = ? AND estado = 'presente'"), { f.a.id })
+                     .toInt(),
+            3);
+    }
+
+    // Si mientras se escanea vuelve uno que faltaba, ese ya no se ha movido.
+    void identicalBookBackDuringTheScan()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        f.write(QStringLiteral("a/queda.epub"), epub(QStringLiteral("Queda")));
+        for (int i = 0; i < 20; ++i)
+            f.write(QStringLiteral("a/%1.epub").arg(i), epub(QStringLiteral("Uno")));
+        f.scan();
+        f.rename(QStringLiteral("a/19.epub"), QStringLiteral("guardado.epub"));
+        f.rename(QStringLiteral("a/18.epub"), QStringLiteral("guardado 2.epub"));
+        for (int i = 0; i < 10; ++i)
+            f.write(QStringLiteral("b/%1.epub").arg(i), epub(QStringLiteral("Uno")));
+        bool back = false;
+        Scanner::Options options;
+        options.threads = 1;
+        options.batchSize = 1;
+        const ScanSummary s = Scanner(*f.store, f.readers, options).scan(b.id, nullptr, [&](const ScanProgress &progress) {
+            if (progress.stage == ScanProgress::Stage::Reading && progress.done == 1 && !back) {
+                back = true;
+                f.rename(QStringLiteral("guardado.epub"), QStringLiteral("a/19.epub"));
+                f.rename(QStringLiteral("guardado 2.epub"), QStringLiteral("a/18.epub"));
+            }
+        });
+        QVERIFY(back);
+        QCOMPARE(s.moved, 1);
+        QCOMPARE(s.added, 9);
+    }
+
+    // Cada fichero nuevo se compara con los que tienen su huella: que muchos idénticos no lo hagan eterno.
+    void manyIdenticalFilesInTwoCollections()
+    {
+        Fixture f;
+        const Collection b = f.store->addCollection(QStringLiteral("B"), f.path(QStringLiteral("b")));
+        for (int i = 0; i < 2000; ++i) {
+            f.write(QStringLiteral("a/Nadal %1, Eva - Viaje %2.txt").arg(i % 97).arg(i), "hola");
+            f.write(QStringLiteral("b/Nadal %1, Eva - Viaje %2.txt").arg(i % 97).arg(i), "hola");
+        }
+        QElapsedTimer timer;
+        timer.start();
+        QCOMPARE(f.scan().added, 2000);
+        QCOMPARE(f.scan(b.id).added, 2000);
+        QVERIFY2(timer.elapsed() < 20000, qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
     }
 
     void fullHashOnlyWhenNeeded()
