@@ -12,6 +12,7 @@ add_library(libros_core STATIC
     src/Hash.cpp
     src/Library.cpp
     include/libros/Library.hpp
+    src/Memory.cpp
     src/MetadataSource.cpp
     src/Migrations.cpp
     src/Resolve.cpp

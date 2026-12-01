@@ -182,7 +182,9 @@ void Store::configure()
     // En modo WAL, NORMAL basta para que un cierre inesperado no estropee el catálogo
     // (NF-8); lo más que se pierde es la última tanda, que se vuelve a escanear.
     run(QStringLiteral("PRAGMA synchronous = NORMAL"));
-    run(QStringLiteral("PRAGMA cache_size = -65536"));
+    // En KB, y por cada conexión: la ventana tiene tres. Con más no se gana tiempo, medido con cien mil
+    // libros, y cada una se queda con lo suyo mientras el programa esté abierto (NF-6).
+    run(QStringLiteral("PRAGMA cache_size = -8192"));
     run(QStringLiteral("PRAGMA temp_store = MEMORY"));
 }
 

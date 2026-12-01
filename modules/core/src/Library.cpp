@@ -2,6 +2,7 @@
 
 #include "NativePath.hpp"
 #include "libros/Errors.hpp"
+#include "libros/Memory.hpp"
 
 #include <QCoreApplication>
 
@@ -9,6 +10,10 @@
 #include <system_error>
 
 namespace libros {
+
+namespace {
+constexpr int releaseDelay = 2000; // milisegundos
+} // namespace
 
 // Vive en uno de los hilos y abre ahí su conexión, la primera vez que hace falta.
 class Library::Worker : public QObject {
@@ -53,6 +58,22 @@ Library::Library(const QString &catalogPath, std::shared_ptr<const ReaderRegistr
     }
     // Que escanear no quite fuerza a lo que el usuario está haciendo.
     threads_[2].setPriority(QThread::LowPriority);
+
+    releaseTimer_.setSingleShot(true);
+    releaseTimer_.setInterval(releaseDelay);
+    connect(&releaseTimer_, &QTimer::timeout, this, [this] {
+        // En el hilo que no tiene prisa. Si está escaneando, al acabar, y una vez.
+        if (releaseQueued_.exchange(true))
+            return;
+        QMetaObject::invokeMethod(
+            scanner_,
+            [this] {
+                releaseQueued_ = false;
+                if (!closing_)
+                    releaseFreeMemory();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 Library::~Library()
@@ -81,8 +102,15 @@ void Library::post(Worker *worker, Task task)
             } catch (const std::exception &) {
                 emit problem(QCoreApplication::translate("Library", "No se ha podido completar la operación."));
             }
+            releaseMemorySoon();
         },
         Qt::QueuedConnection);
+}
+
+void Library::releaseMemorySoon()
+{
+    QMetaObject::invokeMethod(
+        this, [this] { releaseTimer_.start(); }, Qt::QueuedConnection);
 }
 
 void Library::open()
@@ -372,6 +400,7 @@ void Library::scanInBackground(qint64 collectionId)
                 }
             }
             QMetaObject::invokeMethod(this, [this] { finishScan(); }, Qt::QueuedConnection);
+            releaseMemorySoon();
         },
         Qt::QueuedConnection);
 }

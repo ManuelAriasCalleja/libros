@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib> // define __GLIBC__
 #include <thread>
 
 using namespace libros;
@@ -93,12 +94,52 @@ QByteArray richEpub(const QString &title, const QString &author, const QString &
     return makeEpub(o);
 }
 
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+// Lo que ocupa ahora el programa, en KB.
+qint64 residentMemory()
+{
+    QFile status(QStringLiteral("/proc/self/status"));
+    if (!status.open(QIODevice::ReadOnly))
+        return 0;
+    const QList<QByteArray> lines = status.readAll().split('\n');
+    for (const QByteArray &line : lines) {
+        if (line.startsWith("VmRSS:"))
+            return line.mid(6).trimmed().split(' ').first().toLongLong();
+    }
+    return 0;
+}
+#endif
+
 } // namespace
 
 class TestLibrary : public QObject {
     Q_OBJECT
 
 private slots:
+    // NF-6. Lo que un escaneo grande deja libre vuelve al sistema, sin que nadie lo pida.
+    void memoryIsGivenBack()
+    {
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+        Fixture f;
+        // Distintos: los idénticos se comparan entre ellos, y aquí no viene a cuento.
+        for (int i = 0; i < 5000; ++i)
+            f.write(QStringLiteral("a/%1/Nadal %2, Eva - Un título bastante largo para que ocupe, número %3.txt")
+                        .arg(i / 500)
+                        .arg(i % 997)
+                        .arg(i),
+                QByteArray::number(i));
+        f.addAndScan(QStringLiteral("a"));
+        const SignalRecorder idle(f.library.get(), &Library::scanIdle);
+        f.library->scanAll();
+        QVERIFY(idle.wait());
+        const qint64 after = residentMemory();
+        // Sin devolverla se queda donde está, por mucho que se espere. Con ella bajan unos 7 MB.
+        QTRY_VERIFY_WITH_TIMEOUT(residentMemory() < after - 3 * 1024, 15000);
+#else
+        QSKIP("Solo en Linux, y sin los detectores de errores, que cambian cómo se reserva la memoria.");
+#endif
+    }
+
     void opensAndTellsIfThereIsAnything()
     {
         Fixture f;

@@ -16,6 +16,7 @@
 
 #include <QObject>
 #include <QThread>
+#include <QTimer>
 
 #include <atomic>
 #include <functional>
@@ -121,6 +122,8 @@ private:
     class Worker;
     using Task = std::function<void(Store &)>;
     void post(Worker *worker, Task task);
+    // Al rato del último trabajo, para no hacerlo entre una letra y otra de las que se escriben.
+    void releaseMemorySoon();
     void change(std::function<int(Store &)> operation);
     void emitHistory(Store &store);
     void scanInBackground(qint64 collectionId);
@@ -136,6 +139,8 @@ private:
     std::atomic<bool> closing_ { false };
     int scansPending_ = 0;
     bool backupFailed_ = false; // solo lo usa el hilo del escaneo
+    QTimer releaseTimer_;
+    std::atomic<bool> releaseQueued_ { false };
     QThread threads_[3];
     Worker *quick_ = nullptr;
     Worker *slow_ = nullptr;

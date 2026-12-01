@@ -100,6 +100,12 @@ Hecho:
 - **Icono** (`app/icons/libros.svg`; los PNG y el `.ico` los saca `packaging/iconos.sh` y van en el
   repositorio) y **lanzador** de Linux. En el paquete, `poner-en-el-menu.sh` lo pone en el menú del
   usuario con la ruta de la carpeta; con `--escritorio`, también en el escritorio.
+- **Memoria** (NF-6). En Linux, la biblioteca de C se queda con lo que el programa libera, y tras
+  escanear una colección grande eso era la mayor parte de lo que ocupaba: `Library` lo devuelve al
+  sistema dos segundos después del último trabajo (`releaseFreeMemory`), y `tst_library` vigila que lo
+  haga. La caché de SQLite es de 8 MB por conexión; con 64 no se ganaba tiempo. Con una colección de
+  tamaño parecido al de diseño, un rato de uso pasa de más de 700 MB a menos de 300. En Windows no se
+  ha medido.
 - **Instalador de Linux** (`cabecera.run` más el `.tar.gz`; dentro, `instalar.sh`): para el usuario,
   en `~/.local/opt/libros`, **nunca en `~/.local/share/libros`, que es la del catálogo**. Se prepara al
   lado y se cambia de golpe. No sustituye ni borra una carpeta que no lleve su marca, ni un icono que
@@ -119,7 +125,9 @@ Falta:
 - Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
   las correcciones no se tocan.
 
-Límites conocidos: los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
+Límites conocidos: un escaneo con miles de ficheros idénticos es cuadrático (mil, 2 s; cuatro mil,
+38 s). Las portadas en memoria (96 MB) podrían no bastar para una pantalla 4K con las portadas al 50 %.
+Los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
 Un PDF cifrado se cataloga por el nombre. Si dos partes del nombre son posibles autores y nada lo
 aclara, se sigue suponiendo «Título - Autor».
 
