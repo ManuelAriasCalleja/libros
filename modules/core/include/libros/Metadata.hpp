@@ -30,6 +30,9 @@ struct BookMetadata {
     QStringList tags;
     QStringList contents; // nombres de lo que lleva dentro, si es un comprimido
     std::optional<int> rating; // de 0 a 10
+    // Lo que dice es un indicio que no se puede dar por bueno solo (los PDF): vale si concuerda con
+    // el nombre del fichero.
+    bool weak = false;
     QString coverPath; // dónde está la portada dentro del fichero; vacío si no tiene
 
     bool hasAuthor() const

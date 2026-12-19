@@ -6,17 +6,13 @@
 #include <QPainter>
 #include <QTextLayout>
 
+#include <algorithm>
+
 namespace libros {
 
 namespace {
 
 constexpr int margin = 8;
-
-QSize coverSize(const QFontMetrics &metrics)
-{
-    const int height = metrics.height() * 10;
-    return { height * 2 / 3, height };
-}
 
 // Dos líneas como mucho; si no cabe, la segunda acaba en puntos suspensivos.
 void drawTwoLines(QPainter &painter, const QRect &box, const QString &text)
@@ -45,10 +41,12 @@ void drawTwoLines(QPainter &painter, const QRect &box, const QString &text)
 
 } // namespace
 
-QSize CoverDelegate::cellSize(const QFontMetrics &metrics)
+QSize CoverDelegate::cellSize(const QFontMetrics &metrics) const
 {
-    const QSize cover = coverSize(metrics);
-    return { cover.width() + 4 * margin, cover.height() + metrics.height() * 3 + 4 * margin };
+    const QSize cover = coverSize();
+    // Con las portadas pequeñas y la letra grande, que aún quepa algo del título.
+    const int width = std::max(cover.width(), metrics.height() * 5);
+    return { width + 4 * margin, cover.height() + metrics.height() * 3 + 4 * margin };
 }
 
 QSize CoverDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const
@@ -72,7 +70,7 @@ void CoverDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         painter->setRenderHint(QPainter::Antialiasing, false);
     }
 
-    const QSize cover = coverSize(option.fontMetrics);
+    const QSize cover = coverSize();
     const QRect box(cell.left() + (cell.width() - cover.width()) / 2, cell.top() + margin / 2, cover.width(),
         cover.height());
     const QString title = index.data(BookModel::TitleRole).toString();

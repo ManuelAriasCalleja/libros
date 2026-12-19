@@ -1,7 +1,10 @@
 #include "BookPanel.hpp"
 
+#include "libros/Values.hpp"
+
 #include "CoverPainter.hpp"
 #include "LanguageNames.hpp"
+#include "PlainText.hpp"
 
 #include <QLocale>
 #include <QPainter>
@@ -61,10 +64,22 @@ QLabel *makeText(QWidget *parent)
     return label;
 }
 
+QString escaped(const QString &text) { return breakable(text).toHtmlEscaped(); }
+
+// Ponerle a una etiqueta el texto que ya tiene también cuesta, si es largo.
+void setText(QLabel *label, const QString &text)
+{
+    if (label->text() != text)
+        label->setText(text);
+}
+
+// Más no se va a leer aquí, y colocarlo detendría la ventana.
+constexpr qsizetype longestDescription = 10'000;
+
 // Los datos vienen de los libros: se escapan, para que nada de lo que traigan se interprete.
 QString link(const QString &kind, qint64 id, const QString &text)
 {
-    return QStringLiteral("<a href=\"%1:%2\">%3</a>").arg(kind).arg(id).arg(text.toHtmlEscaped());
+    return QStringLiteral("<a href=\"%1:%2\">%3</a>").arg(kind, QString::number(id), escaped(text));
 }
 
 QString sizeText(qint64 bytes) { return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat); }
@@ -171,11 +186,11 @@ void BookPanel::retranslate()
     hint_->setText(tr("Elige un libro de la lista para ver sus datos."));
     open_->setText(tr("A&brir"));
     folder_->setText(tr("&Mostrar en carpeta"));
-    copy_->setText(tr("C&opiar al eReader…"));
-    edit_->setText(tr("&Corregir los datos…"));
-    selectionCopy_->setText(tr("C&opiar al eReader…"));
-    selectionEdit_->setText(tr("&Corregir los datos…"));
-    selectionGroup_->setText(tr("&Agrupar: son el mismo libro"));
+    copy_->setText(tr("Co&piar al eReader…"));
+    selectionCopy_->setText(tr("Co&piar al eReader…"));
+    edit_->setText(tr("Corregir los &datos…"));
+    selectionEdit_->setText(tr("Corregir los &datos…"));
+    selectionGroup_->setText(tr("A&grupar: son el mismo libro"));
     if (selectionCount_ > 1)
         showSelection(selectionCount_);
     if (book_)
@@ -191,8 +206,15 @@ void BookPanel::clear()
     hint_->show();
 }
 
+void BookPanel::setWaiting()
+{
+    content_->setEnabled(false);
+    selection_->setEnabled(false);
+}
+
 void BookPanel::showSelection(int count)
 {
+    selection_->setEnabled(true);
     book_.reset();
     selectionCount_ = count;
     selectionText_->setText(tr("%Ln libro(s) elegido(s)", nullptr, count));
@@ -213,17 +235,18 @@ void BookPanel::showBook(const BookView &book)
     const bool sameBook = book_ && book_->workId == book.workId;
     const qint64 fileBefore = sameBook ? selectedFile() : 0;
     book_ = book;
+    content_->setEnabled(true);
 
     QFont font = this->font();
     font.setPointSizeF(font.pointSizeF() * 1.3);
     font.setBold(true);
     title_->setFont(font);
-    title_->setText(book.title);
+    setText(title_, breakable(book.title));
 
     QStringList people;
-    for (const NamedRef &p : book.people)
-        people << link(QStringLiteral("autor"), p.id, p.name);
-    authors_->setText(people.join(QStringLiteral(", ")));
+    for (qsizetype i = 0; i < book.people.size(); ++i)
+        people << link(QStringLiteral("autor"), book.people[i].id, book.authors.value(i));
+    setText(authors_, people.join(QStringLiteral(", ")));
     authors_->setVisible(!people.isEmpty());
 
     // Solo lo que se puede abrir; lo desaparecido, si no hay otra cosa.
@@ -252,15 +275,19 @@ void BookPanel::showBook(const BookView &book)
     folder_->setEnabled(files_->count() > 0);
     copy_->setEnabled(files_->count() > 0);
 
-    details_->setText(details());
-    description_->setText(book.description);
+    setText(details_, details());
+    setText(description_, breakable(book.description.size() > longestDescription
+                    ? book.description.left(longestDescription).trimmed() + QStringLiteral("…")
+                    : book.description));
     description_->setVisible(!book.description.isEmpty());
 
-    if (!sameBook) {
+    if (!sameBook || coverKey_ != book.cover.coverKey) {
+        coverKey_ = book.cover.coverKey;
         cover_->set(book.title, book.authors.value(0));
         covers_.request(book.workId, book.cover);
-        ensureVisible(0, 0);
     }
+    if (!sameBook)
+        ensureVisible(0, 0);
     selectionCount_ = 0;
     selection_->hide();
     hint_->hide();
@@ -278,12 +305,12 @@ QString BookPanel::details() const
     if (b.seriesId) {
         QString text = link(QStringLiteral("serie"), *b.seriesId, b.series);
         if (b.seriesIndex)
-            text += tr(", n.º %1").arg(*b.seriesIndex).toHtmlEscaped();
+            text += tr(", n.º %1").arg(plainNumber(*b.seriesIndex)).toHtmlEscaped();
         line(tr("Serie:"), text);
     }
     if (!b.language.isEmpty())
         line(tr("Idioma:"), languageName(b.language).toHtmlEscaped());
-    line(tr("Editorial:"), b.publisher.toHtmlEscaped());
+    line(tr("Editorial:"), escaped(b.publisher));
     line(tr("Año:"), b.date.left(4).toHtmlEscaped());
     line(tr("ISBN:"), b.isbn.toHtmlEscaped());
     if (b.rating)
@@ -293,14 +320,14 @@ QString BookPanel::details() const
         tags << link(QStringLiteral("etiqueta"), t.id, t.name);
     line(tr("Etiquetas:"), tags.join(QStringLiteral(", ")));
     if (!b.contents.isEmpty())
-        line(tr("Contiene:"), b.contents.mid(0, 40).join(QStringLiteral(" · ")).toHtmlEscaped());
+        line(tr("Contiene:"), escaped(b.contents.mid(0, 40).join(QStringLiteral(" · "))));
 
     for (const FileView &file : b.files) {
         if (files_->count() <= 1 && file.state != QLatin1String("desaparecido")) {
             line(tr("Formato:"), QStringLiteral("%1, %2").arg(formatName(file.format), sizeText(file.size)).toHtmlEscaped());
             line(tr("Está en:"),
-                QString(file.collection + QLatin1Char('/') + file.path).section(QLatin1Char('/'), 0, -2)
-                    .replace(QLatin1Char('/'), QStringLiteral(" › ")).toHtmlEscaped());
+                escaped(QString(file.collection + QLatin1Char('/') + file.path).section(QLatin1Char('/'), 0, -2)
+                        .replace(QLatin1Char('/'), QStringLiteral(" › "))));
         }
         if (file.state == QLatin1String("no disponible"))
             lines << tr("La carpeta de este libro no está disponible ahora.").toHtmlEscaped();

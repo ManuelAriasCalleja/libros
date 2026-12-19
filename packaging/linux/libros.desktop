@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Libros
+GenericName=E-book Catalog
+GenericName[es]=Catálogo de libros electrónicos
+Comment=Find any book in all your collections
+Comment[es]=Encuentra cualquier libro en todas tus colecciones
+Keywords=ebook;epub;library;catalog;
+Keywords[es]=libro;epub;biblioteca;catálogo;
+Exec=libros
+Icon=libros
+Terminal=false
+Categories=Office;Database;Qt;
+StartupWMClass=libros

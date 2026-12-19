@@ -17,4 +17,7 @@ QString normalizeLanguage(const QString &text);
 // fecha creíble (Calibre escribe 0101-01-01 cuando no la sabe).
 QString normalizeDate(const QString &text);
 
+// «2», «2.5», «1000001»: sin ceros de más, sin exponente y sin perder cifras.
+QString plainNumber(double value);
+
 } // namespace libros

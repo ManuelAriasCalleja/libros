@@ -12,6 +12,15 @@
 #include <system_error>
 #include <vector>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
 namespace libros {
 
 namespace fs = std::filesystem;
@@ -32,7 +41,8 @@ QString fromNativeName(const fs::path &name, bool &valid)
 #else
     const QByteArray raw = QByteArray::fromStdString(name.native());
     const QString decoded = QFile::decodeName(raw);
-    valid = QFile::encodeName(decoded) == raw;
+    // U+FFFE al principio se toma por una marca de orden de octetos, y se guardaría otra cosa.
+    valid = QFile::encodeName(decoded) == raw && !decoded.startsWith(QChar(0xFFFE));
     return decoded;
 #endif
 }
@@ -51,6 +61,23 @@ bool isSystemFolder(const QString &name)
     });
 }
 
+// ¿Es un enlace a otra carpeta? Con MinGW, los de Windows se presentan como carpetas corrientes, y se
+// recorrería dos veces lo mismo, o sin acabar. Un marcador de OneDrive no lo es.
+bool isFolderLink([[maybe_unused]] const fs::path &folder)
+{
+#ifdef Q_OS_WIN
+    WIN32_FIND_DATAW data;
+    const HANDLE find = FindFirstFileW(folder.c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE)
+        return false;
+    FindClose(find);
+    return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        && (data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT || data.dwReserved0 == IO_REPARSE_TAG_SYMLINK);
+#else
+    return false;
+#endif
+}
+
 struct Found {
     QString name;
     fs::file_type type;
@@ -66,6 +93,38 @@ struct Pending {
 
 } // namespace
 
+FolderIdentity folderIdentity([[maybe_unused]] const QString &path)
+{
+    FolderIdentity id;
+#ifdef Q_OS_WIN
+    const std::wstring native = toNativePath(path).native();
+    const auto read = [&] {
+        FolderIdentity found;
+        const HANDLE folder = CreateFileW(native.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (folder == INVALID_HANDLE_VALUE)
+            return found;
+        BY_HANDLE_FILE_INFORMATION info;
+        if (GetFileInformationByHandle(folder, &info)) {
+            const quint64 file = (quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+            if (file != 0)
+                found = { info.dwVolumeSerialNumber, file };
+        }
+        CloseHandle(folder);
+        return found;
+    };
+    // Hay servidores de red que se inventan el número cada vez: entonces no se sabe nada.
+    id = read();
+    if (!(read() == id))
+        id = {};
+#else
+    struct stat s {};
+    if (::stat(QFile::encodeName(path).constData(), &s) == 0)
+        id = { quint64(s.st_dev), quint64(s.st_ino) };
+#endif
+    return id;
+}
+
 WalkResult walkCollection(const QString &root, const std::function<FileKind(const QString &)> &kind,
     const std::atomic<bool> *cancel, const std::function<void(qint64)> &progress)
 {
@@ -73,6 +132,7 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
     const QFileInfo rootInfo(root);
     if (!rootInfo.isDir())
         return result;
+    const FolderIdentity identity = folderIdentity(root);
 
     std::vector<Pending> stack;
     stack.push_back({ toNativePath(root), QString(), 0, false });
@@ -101,6 +161,10 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
         // programa.
         std::vector<Found> found;
         bool program = dir.program;
+        // De lo que se ha listado, ¿hay algo que no se ha podido mirar? Entonces no se sabe qué hay.
+        bool partial = false;
+        bool vanished = false;
+        const FolderIdentity before = folderIdentity(prefix + dir.relative);
         const fs::directory_iterator end;
         while (it != end) {
             const fs::directory_entry &entry = *it;
@@ -112,7 +176,11 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
             if (!name.startsWith(QLatin1Char('.')) && !isSystemFolder(name)) {
                 std::error_code statError;
                 const fs::file_type type = entry.symlink_status(statError).type();
-                if (!statError)
+                if (type == fs::file_type::not_found)
+                    vanished = true;
+                else if (statError)
+                    partial = true;
+                else
                     found.push_back({ name, type, valid });
                 // La raíz nunca es un programa, aunque alguien haya dejado ahí una .dll.
                 if (dir.depth > 0 && name.endsWith(QLatin1String(".dll"), Qt::CaseInsensitive))
@@ -130,8 +198,8 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
             if (f.type == fs::file_type::directory) {
                 if (!f.valid)
                     result.invalidNames << relative;
-                else if (dir.depth < maxDepth)
-                    stack.push_back({ toNativePath(prefix + relative), relative, dir.depth + 1, program });
+                else if (const fs::path native = toNativePath(prefix + relative); dir.depth < maxDepth && !isFolderLink(native))
+                    stack.push_back({ native, relative, dir.depth + 1, program });
                 continue;
             }
             if (f.type != fs::file_type::regular && f.type != fs::file_type::symlink)
@@ -144,21 +212,36 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
                 continue;
             }
             const QFileInfo info(prefix + relative);
-            if (!info.isFile())
+            if (!info.isFile()) {
+                // Un enlace puede llevar a una carpeta o a una tubería, que no son libros; si lleva a un
+                // sitio donde no hay nada, puede ser un disco sin montar.
+                std::error_code statError;
+                const fs::file_type target = fs::status(toNativePath(prefix + relative), statError).type();
+                if (target == fs::file_type::not_found && f.type == fs::file_type::regular)
+                    vanished = true;
+                else if (target == fs::file_type::not_found || target == fs::file_type::none
+                    || target == fs::file_type::unknown)
+                    result.unreadableFiles << relative;
                 continue;
+            }
             QList<WalkEntry> &list = what == FileKind::Sidecar ? result.sidecars : result.files;
             list.append({ relative, info.size(), info.lastModified().toMSecsSinceEpoch() });
             if (progress && result.files.size() % 500 == 0 && what != FileKind::Sidecar)
                 progress(result.files.size());
         }
+        // Lo que estaba en la lista y ya no está puede haberse borrado ahora mismo; pero si la carpeta
+        // no es la de antes, es que se ha ido el disco donde estaba.
+        if (vanished && folderIdentity(prefix + dir.relative) != before)
+            partial = true;
         // Un error a media carpeta: lo visto vale, pero lo no visto no se sabe si está.
-        if (error)
+        if (error || partial)
             result.unreadableDirs << dir.relative;
     }
 
-    // Si la raíz ha dejado de estar mientras se recorría (un disco que se desconecta), lo
-    // que falta no significa nada.
-    if (!QFileInfo(root).isDir())
+    // Si la raíz ha dejado de estar mientras se recorría (un disco que se desconecta), o lo que hay en
+    // su lugar es otra cosa, lo que falta no significa nada.
+    if (!QFileInfo(root).isDir() || folderIdentity(root) != identity
+        || (result.entriesSeen > 0 && QDir(root).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)))
         result.rootAccessible = false;
     return result;
 }

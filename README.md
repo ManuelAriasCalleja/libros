@@ -3,8 +3,8 @@
 Cataloga colecciones de libros electrónicos y permite encontrarlos al instante, **sin
 modificar nunca los ficheros**. C++20, Qt 6 y SQLite; Linux y Windows.
 
-Hechas las fases 1 (núcleo y línea de órdenes), 2 (ventana) y 3 (corregir, agrupar y deshacer). Las
-especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
+Hechas las fases 1 (núcleo y línea de órdenes), 2 (ventana) y 3 (corregir, agrupar y deshacer); en
+curso, la 5 (otros formatos, copias de seguridad, exportación e instaladores). Las especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
 pendiente en [`docs/estado.md`](docs/estado.md).
 
 ## Compilar
@@ -18,6 +18,29 @@ zlib se descarga sola al configurar.
 cmake --preset release && cmake --build build-release && ctest --preset release
 ```
 
+## Instalar sin compilar
+
+La compilación remota (`gh workflow run compilar.yml`) deja como artefactos un instalador de Windows
+y, para Linux (Debian 12, Ubuntu 24.04, Fedora o posteriores), un instalador y un paquete.
+
+El instalador de Linux pone el programa en `~/.local/opt/libros`, sin permisos de administrador, y su
+icono en el escritorio y en el menú. El catálogo está en otra carpeta y no se toca.
+
+```bash
+sh Libros-0.1.0-instalar.run            # instala, o actualiza
+sh Libros-0.1.0-instalar.run --quitar   # desinstala; vale también ~/.local/opt/libros/desinstalar.sh
+```
+
+El paquete se descomprime donde se quiera: el programa es `libros`. Con `poner-en-el-menu.sh` sale en
+el menú, con `--escritorio` también en el escritorio, y con `--quitar` deja de salir.
+
+Para hacerlos sin la compilación remota, con Docker:
+
+```bash
+mkdir -p salida && docker run --rm -v "$PWD":/src:ro -v "$PWD/salida":/out debian:12 \
+    bash /src/packaging/linux/en-contenedor.sh 0.1.0
+```
+
 ## Usar
 
 ```bash
@@ -26,7 +49,11 @@ build-release/app/libros
 
 La primera vez pide la carpeta de los libros; después los pone al día al arrancar. Con el
 teclado: `Ctrl+F` buscar, flecha abajo o Intro para pasar a la lista, Intro para abrir, `F5`
-actualizar, `F2` corregir, `F7` copiar al eReader, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista, `Ctrl++` y `Ctrl+-` el tamaño de la letra.
+actualizar, `F2` corregir, `F7` copiar al eReader, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista.
+
+El tamaño de la letra y el de las portadas van cada uno por su lado: `Ctrl++`, `Ctrl+-` y `Ctrl+0`
+(normal) para la letra, y `Alt++`, `Alt+-` o el deslizador de arriba para las portadas. `Ctrl` y la
+rueda del ratón cambian las portadas sobre ellas, y la letra en lo demás.
 
 ### Línea de órdenes
 
@@ -40,7 +67,18 @@ libros-cli --orden autor --limite 50 buscar faro
 libros-cli ficha 42
 libros-cli incidencias
 libros-cli duplicados
+libros-cli exportar lista.csv faro                   # o .json; sin texto, todos
+libros-cli copias                                   # y «copias hacer», «copias recuperar <fichero>»
 ```
 
+Devuelve 0 si ha ido bien, 1 si no, 2 si alguna colección no está disponible y 3 si se ha interrumpido.
+
 El catálogo se guarda en `~/.local/share/libros/catalogo.sqlite` (en Windows,
-`%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro.
+`%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro. Las copias de seguridad, que se hacen solas,
+están a su lado, en `copias`: son ficheros gzip.
+
+## Licencia
+
+Software libre, con la licencia [GNU GPL versión 3](LICENSE) (solo esa versión). Copyright © 2026
+Manuel Arias Calleja. El código fuente está en <https://github.com/ManuelAriasCalleja/libros>. Las bibliotecas que llevan los paquetes, en
+[`packaging/LICENCIAS.txt`](packaging/LICENCIAS.txt).

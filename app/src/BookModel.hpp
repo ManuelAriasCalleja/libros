@@ -27,7 +27,10 @@ public:
     void setResults(const QList<qint64> &workIds);
     // Los datos pueden haber cambiado: se vuelven a pedir los que se estén viendo.
     void invalidate();
+    // A qué altura se van a ver las portadas, en puntos de la pantalla: no se guardan mucho más grandes.
+    void setCoverHeight(int height);
     qint64 workId(int row) const { return ids_.value(row); }
+    const QList<qint64> &works() const { return ids_; }
     int rowOf(qint64 workId) const { return rowOf_.value(workId, -1); }
 
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -49,9 +52,18 @@ private:
     mutable QSet<qint64> requested_;
     mutable QList<qint64> wanted_;
     mutable QTimer wantedTimer_;
-    mutable QCache<qint64, QPixmap> pixmaps_;
-    mutable QSet<qint64> coverRequested_;
-    QSet<qint64> withoutCover_;
+    // Cada portada, con la clave de lo que se pidió: si el fichero cambia, o el número de un libro que ya
+    // no está pasa a otro, la de antes no vale.
+    struct Cover {
+        quint64 key;
+        QPixmap pixmap;
+    };
+    const QPixmap *coverOf(const SearchRow &row) const;
+    bool hasNoCover(const SearchRow &row) const;
+    mutable QCache<qint64, Cover> pixmaps_;
+    mutable QHash<qint64, quint64> coverRequested_;
+    QHash<qint64, quint64> withoutCover_;
+    int coverHeight_ = 0; // cero: entera
 };
 
 } // namespace libros

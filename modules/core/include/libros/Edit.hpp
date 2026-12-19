@@ -36,7 +36,7 @@ struct BookEdit {
     }
 };
 
-enum class ChangeType { Edit, Confirm, Reset, Group, Split, Reject, MergeAuthors, RenameAuthor };
+enum class ChangeType { Edit, Confirm, Reset, Group, Split, Reject, MergeAuthors, RenameAuthor, SaveSearch, DeleteSearch };
 
 // Una operación que se puede deshacer.
 struct Change {

@@ -47,6 +47,7 @@ struct KnownFile {
     bool retry = false;
     int readerVersion = 0;
     quint64 externalSignature = 0;
+    bool incomplete = false; // parte de lo que se sabe del libro ha salido del nombre del fichero
 };
 
 // Datos del fichero, aparte de los del libro que contiene.
@@ -143,6 +144,10 @@ struct BookView {
     FileLocation cover; // el fichero del que se enseña la portada
     QList<FileView> files;
 };
+
+// Para recorrer muchos, sin lo que cuesta: `DataOnly`, sin portada, repetidos ni lo corregido;
+// `Edit`, con lo corregido.
+enum class BookDetail { Full, Edit, DataOnly };
 
 struct SearchRow {
     qint64 workId = 0;
@@ -271,7 +276,14 @@ public:
 
     // Para el escáner.
     QList<KnownFile> knownFiles(qint64 collectionId);
-    QList<KnownFile> filesByQuickHash(quint64 quickHash, qint64 size);
+    // Los que tienen esa huella en las demás colecciones.
+    // Para que no escaneen dos programas a la vez, ni se quite una colección mientras se escanea.
+    QString scanLockPath() const;
+    // Borra un fichero que se dio de alta por no saber que era un libro que ya estaba, si el usuario no
+    // ha hecho nada con él. Falso si tiene algo que guardar, y entonces no se toca.
+    bool discardUntouched(qint64 fileId);
+    QList<KnownFile> filesByQuickHash(quint64 quickHash, qint64 size, qint64 notInCollection);
+    std::optional<KnownFile> knownFile(qint64 fileId);
     qint64 insertBook(qint64 collectionId, const FileData &file, const ResolvedBook &book);
     void updateBook(qint64 fileId, const FileData &file, const ResolvedBook &book);
     // El contenido es el mismo y solo ha cambiado dónde está o su fecha.
@@ -302,7 +314,7 @@ public:
     // Sin los desaparecidos.
     QList<WorkFile> workFiles(qint64 workId);
     qint64 countMatches(const QString &match);
-    std::optional<BookView> book(qint64 workId);
+    std::optional<BookView> book(qint64 workId, BookDetail detail = BookDetail::Full);
     QList<QList<FileView>> exactDuplicates();
     CatalogTotals totals();
 
@@ -322,16 +334,24 @@ public:
 
     // Autores (M-5).
     QList<AuthorInfo> authors();
-    void mergeAuthors(qint64 into, const QList<qint64> &others);
-    void renameAuthor(qint64 id, const QString &name);
+    // Dicen si ha cambiado algo. Al unirlos se les puede poner otro nombre, y es una sola operación.
+    bool mergeAuthors(qint64 into, const QList<qint64> &others, const QString &newName = {});
+    bool renameAuthor(qint64 id, const QString &name);
 
     // Deshacer (I-7), de lo último a lo primero.
     std::optional<Change> lastChange();
-    std::optional<Change> undo();
+    // Con `id`, solo si la última sigue siendo esa.
+    std::optional<Change> undo(qint64 id = 0);
+    // Rehacer lo deshecho, hasta que se haga otra cosa. Nada, si ya no hay nada que cambiar.
+    std::optional<Change> lastUndone();
+    std::optional<Change> redo(qint64 id = 0);
 
     QList<SavedSearch> savedSearches();
-    void saveSearch(const QString &name, const QString &data);
-    void deleteSearch(qint64 id);
+    // Los números de una búsqueda guardada, al día: lo que ya no está puede haber dejado el suyo a otro. Si
+    // falta algo de lo que buscaba, `missing` dice qué.
+    QJsonObject resolveSearch(const QJsonObject &data, QString &missing);
+    bool saveSearch(const QString &name, const QString &data);
+    bool deleteSearch(qint64 id);
 
     QStringList integrityProblems();
     void backupTo(const QString &destination);
@@ -376,9 +396,25 @@ private:
     QJsonObject snapshot(qint64 workId, const QStringList &fields);
     void restore(const QJsonObject &snapshot);
     void updateIncomplete(qint64 workId, bool incomplete);
+    QJsonArray signatures(const QList<qint64> &works);
+    QJsonArray authorSignatures(const QList<qint64> &authors);
+    void refreshFromSources(qint64 workId, const QStringList &fields);
+    static const QStringList &workFields();
+    QJsonArray respellName(const QString &table, qint64 id, const QString &name, const QString &sort);
+    void respellBack(const QJsonArray &before);
+    QJsonObject changeAuthorName(qint64 id, const QString &name);
+    // Las obras de las que vienen sus ediciones, ella incluida: lo que se dijo de ellas vale para ella.
+    QList<qint64> identitiesOf(qint64 workId);
+    bool areDistinct(qint64 a, qint64 b);
+    qint64 markDistinct(const QList<qint64> &works, QJsonArray &pairs);
+    void afterLosingEditions(qint64 workId);
+    void updateDateSort(qint64 workId);
+    void refreshAuthorSorts();
     void updateAuthorSort(qint64 workId);
     void reindexAuthorWorks(qint64 authorId);
-    void addHistory(ChangeType type, int count, const QString &name, qint64 work, const QJsonObject &data);
+    // `request`: lo que se pidió, para poder rehacerlo.
+    void addHistory(ChangeType type, int count, const QString &name, qint64 work, const QJsonObject &data, const QJsonObject &request);
+    std::optional<Change> topOf(const QString &table);
     void clearHistory();
     QString workTitle(qint64 workId);
     void fillProbableDuplicates();
@@ -389,6 +425,8 @@ private:
     QString path_;
     QString connectionName_;
     std::unordered_map<std::string, std::unique_ptr<QSqlQuery>> statements_;
+    qint64 redoing_ = 0; // lo que se está rehaciendo
+    QList<qint64> redoWorks_; // los números que tienen que volver a tener los libros que cree
     qint64 probablesVersion_ = -1; // de qué versión del catálogo es la tabla temporal de repetidos
 };
 

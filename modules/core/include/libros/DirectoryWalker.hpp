@@ -22,10 +22,20 @@ struct WalkResult {
     bool cancelled = false;
     QList<WalkEntry> files;
     QList<WalkEntry> sidecars; // ficheros de metadatos de otros programas
-    QStringList unreadableDirs; // relativas a la raíz
+    QStringList unreadableDirs;  // relativas a la raíz; vacía, la propia raíz: no se ha visto entera
+    QStringList unreadableFiles; // están, pero no se ha podido saber más
     QStringList invalidNames;   // rutas, aproximadas, de lo que no se puede representar
     qint64 entriesSeen = 0;     // todo lo que hay, sean libros o no
 };
+
+// Qué carpeta es, se llame como se llame: si deja de ser la misma, es que el disco se ha ido. Cero si
+// el sistema no lo dice.
+struct FolderIdentity {
+    quint64 device = 0;
+    quint64 file = 0;
+    bool operator==(const FolderIdentity &) const = default;
+};
+FolderIdentity folderIdentity(const QString &path);
 
 enum class FileKind { Ignored, Book, Ambiguous, Sidecar };
 

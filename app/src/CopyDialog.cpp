@@ -1,6 +1,7 @@
 #include "CopyDialog.hpp"
 
 #include "LanguageNames.hpp"
+#include "PlainText.hpp"
 
 #include <QDialogButtonBox>
 #include <QLocale>
@@ -148,7 +149,7 @@ void CopyDialog::finish(const CopySummary &summary)
     text_->setText(parts.join(QStringLiteral("\n\n")));
 
     for (const SkippedBook &book : summary.skipped)
-        skipped_->addItem(tr("%1: %2").arg(book.title, reasonText(book)));
+        skipped_->addItem(tr("%1: %2").arg(breakable(book.title), reasonText(book)));
     skipped_->setVisible(!summary.skipped.isEmpty());
     progress_->hide();
     close_->setText(tr("Cerrar"));
@@ -180,7 +181,7 @@ QString CopyDialog::stopText(const CopySummary &summary) const
         return tr("La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca cambia nada en tus "
                   "colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se "
                   "borran.")
-            .arg(device_.name, summary.collection);
+            .arg(device_.name, breakable(summary.collection));
     case CopySummary::Stop::Failed:
         return tr("No se ha podido completar la copia.");
     }

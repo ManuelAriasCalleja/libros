@@ -1,5 +1,6 @@
 // El almacén: abrir, migrar, colecciones, libros, correcciones y búsqueda.
 
+#include "TimeLimit.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Search.hpp"
 #include "libros/Store.hpp"
@@ -17,6 +18,7 @@
 #include <vector>
 
 using namespace libros;
+using namespace libros::test;
 
 namespace {
 
@@ -80,6 +82,48 @@ class TestStore : public QObject {
     Q_OBJECT
 
 private slots:
+    // Con el catálogo estropeado o el disco fallando, leer a medias no es haberlo leído todo.
+    void aReadThatFailsHalfwayIsAnError()
+    {
+        QTemporaryDir dir;
+        const QString good = dir.filePath(QStringLiteral("bueno.sqlite"));
+        constexpr int rows = 400;
+        qint64 collection = 0;
+        {
+            QDir(dir.path()).mkpath(QStringLiteral("libros"));
+            const auto store = Store::open(good);
+            collection = store->addCollection(QStringLiteral("P"), dir.filePath(QStringLiteral("libros"))).id;
+            Store::Transaction transaction(*store);
+            for (int i = 0; i < rows; ++i)
+                store->insertBook(collection, file(QStringLiteral("carpeta/un nombre que ocupa lo suyo %1.epub").arg(i), quint64(i)),
+                    book(QStringLiteral("Título %1").arg(i), QStringLiteral("Eva Nadal")));
+            transaction.commit();
+        }
+        QFile in(good);
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        const QByteArray data = in.readAll();
+        constexpr qsizetype page = 4096;
+        int complaints = 0;
+        // La primera página es la del esquema: sin ella ni se abre.
+        for (qsizetype at = page; at < data.size(); at += page) {
+            const QString path = dir.filePath(QStringLiteral("malo%1.sqlite").arg(at));
+            QByteArray broken = data;
+            broken.replace(at, page, QByteArray(page, 'z'));
+            QFile out(path);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write(broken);
+            out.close();
+            try {
+                const auto store = Store::open(path);
+                QCOMPARE(store->knownFiles(collection).size(), rows);
+            } catch (const Error &) {
+                ++complaints;
+            }
+            QFile::remove(path);
+        }
+        QVERIFY(complaints > 0);
+    }
+
     void newCatalogHasSchemaAndSettings()
     {
         Fixture f;
@@ -337,7 +381,7 @@ private slots:
                 QElapsedTimer timer;
                 timer.start();
                 search(*f.store, q);
-                QVERIFY2(timer.elapsed() < 300, qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
+                QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
             }
         }
     }

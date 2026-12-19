@@ -1,6 +1,7 @@
 #include "ZipArchive.hpp"
 
-#include <QStringDecoder>
+#include "OemText.hpp"
+
 #include <QtEndian>
 
 #include <algorithm>
@@ -17,13 +18,18 @@ quint16 u16(const QByteArray &d, qsizetype p) { return qFromLittleEndian<quint16
 quint32 u32(const QByteArray &d, qsizetype p) { return qFromLittleEndian<quint32>(d.constData() + p); }
 quint64 u64(const QByteArray &d, qsizetype p) { return qFromLittleEndian<quint64>(d.constData() + p); }
 
-// Los nombres son UTF-8 si lo dice la marca; si no, suelen serlo igualmente, y lo que no lo
-// sea se toma por Latin-1 (solo sirve para buscarlos).
-QString decodeName(const QByteArray &raw)
+// El nombre Unicode que ponen algunos programas aparte (campo 0x7075), si es de este nombre.
+QString unicodeName(const QByteArray &raw, const QByteArray &extra)
 {
-    QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
-    const QString s = utf8(raw);
-    return utf8.hasError() ? QString::fromLatin1(raw) : s;
+    for (qsizetype x = 0; x + 4 <= extra.size();) {
+        const quint16 id = u16(extra, x);
+        const quint16 size = u16(extra, x + 2);
+        if (id == 0x7075 && size > 5 && x + 4 + size <= extra.size() && extra[x + 4] == 1
+            && u32(extra, x + 5) == crc32(0, reinterpret_cast<const Bytef *>(raw.constData()), uInt(raw.size())))
+            return QString::fromUtf8(extra.mid(x + 9, size - 5));
+        x += 4 + size;
+    }
+    return {};
 }
 
 } // namespace
@@ -51,20 +57,38 @@ ZipArchive::ZipArchive(QIODevice &device)
     if (tail < 22)
         throw ZipError("no es un fichero zip");
     const QByteArray end = readAt(total - tail, tail);
-    qsizetype pos = -1;
-    for (qsizetype i = end.size() - 22; i >= 0; --i) {
-        if (u32(end, i) == 0x06054b50) {
-            pos = i;
-            break;
+    // Puede haber varios candidatos: el comentario también puede llevar esas cuatro letras. El bueno es
+    // aquel cuyo comentario llega justo al final; y, si no hay, con el que cuadra lo demás.
+    std::string problem = "falta el índice del fichero zip";
+    int tries = 0;
+    for (const bool exact : { true, false }) {
+        for (qsizetype i = end.size() - 22; i >= 0 && tries < 20; --i) {
+            if (u32(end, i) != 0x06054b50)
+                continue;
+            const qsizetype last = i + 22 + u16(end, i + 20);
+            if (exact ? last != end.size() : last >= end.size())
+                continue;
+            ++tries;
+            try {
+                readDirectory(end, i, total - tail + static_cast<quint64>(i), total);
+                return;
+            } catch (const ZipError &e) {
+                if (tries == 1)
+                    problem = e.what();
+                entries_.clear();
+                byName_.clear();
+                byLowerName_.clear();
+            }
         }
     }
-    if (pos < 0)
-        throw ZipError("falta el índice del fichero zip");
+    throw ZipError(problem);
+}
 
+void ZipArchive::readDirectory(const QByteArray &end, qsizetype pos, quint64 endOffset, quint64 total)
+{
     quint64 count = u16(end, pos + 10);
     quint64 dirSize = u32(end, pos + 12);
     quint64 dirOffset = u32(end, pos + 16);
-    const quint64 endOffset = total - tail + static_cast<quint64>(pos);
     if ((count == 0xffff || dirSize == 0xffffffff || dirOffset == 0xffffffff) && endOffset >= 20) {
         const QByteArray locator = readAt(endOffset - 20, 20);
         if (u32(locator, 0) == 0x07064b50) {
@@ -109,7 +133,10 @@ ZipArchive::ZipArchive(QIODevice &device)
         e.headerOffset = u32(dir, p + 42);
         if (p + 46 + nameLength + extraLength + commentLength > dir.size())
             throw ZipError("índice zip estropeado");
-        e.name = decodeName(dir.mid(p + 46, nameLength));
+        const QByteArray rawName = dir.mid(p + 46, nameLength);
+        e.name = unicodeName(rawName, dir.mid(p + 46 + nameLength, extraLength));
+        if (e.name.isEmpty())
+            e.name = decodeOem(rawName);
         e.name.replace(QLatin1Char('\\'), QLatin1Char('/'));
         // Campo extra zip64: solo trae los valores que no caben en 32 bits, en este orden.
         qsizetype x = p + 46 + nameLength;
@@ -135,7 +162,7 @@ ZipArchive::ZipArchive(QIODevice &device)
         e.headerOffset += shift;
         p += 46 + nameLength + extraLength + commentLength;
         byName_.insert(e.name, entries_.size());
-        byLowerName_.insert(e.name.toLower(), entries_.size());
+        byLowerName_.insert(e.name.normalized(QString::NormalizationForm_C).toLower(), entries_.size());
         entries_.push_back(std::move(e));
     }
 }
@@ -144,7 +171,7 @@ const ZipEntry *ZipArchive::find(const QString &name) const
 {
     if (const auto it = byName_.constFind(name); it != byName_.constEnd())
         return &entries_[*it];
-    if (const auto it = byLowerName_.constFind(name.toLower()); it != byLowerName_.constEnd())
+    if (const auto it = byLowerName_.constFind(name.normalized(QString::NormalizationForm_C).toLower()); it != byLowerName_.constEnd())
         return &entries_[*it];
     return nullptr;
 }

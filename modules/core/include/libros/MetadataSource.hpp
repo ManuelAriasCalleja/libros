@@ -23,7 +23,10 @@ public:
     // Cambia cuando cambia lo que la fuente dice de ese libro; 0 si no dice nada. Tiene que
     // ser barato: se pide para todos los libros en cada escaneo.
     virtual quint64 signature(const QString &bookPath) const = 0;
-    virtual std::optional<BookMetadata> metadata(const QString &bookPath) const = 0;
+    // `failed`: la fuente dice algo del libro, pero ahora no se puede leer. No es que no diga nada.
+    virtual std::optional<BookMetadata> metadata(const QString &bookPath, bool &failed) const = 0;
+    // No se ha podido mirar qué dice de este libro: vale lo que se supiera.
+    virtual bool unknown(const QString &) const { return false; }
     // Ficheros de la fuente que no se han podido leer.
     virtual QStringList unreadable() const = 0;
 };

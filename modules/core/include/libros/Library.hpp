@@ -2,20 +2,26 @@
 // el trabajo se hace en hilos propios y quien llama no espera nunca (NF-7). Los métodos se
 // llaman desde el hilo del objeto, y las señales llegan a él.
 //
-// Hay cuatro hilos, cada uno con su conexión al catálogo: uno para lo que responde al usuario
-// (buscar, filas, ficha), otro para lo que puede tardar (facetas, abrir ficheros, añadir
-// colecciones), otro para escanear y otro para copiar al eReader.
+// Hay cinco hilos, cada uno con su conexión al catálogo: uno para lo que responde al usuario
+// (buscar, filas, ficha), otro para lo que puede tardar (facetas, correcciones, añadir
+// colecciones), otro para escanear, otro para ver si un fichero está antes de abrirlo y otro para
+// copiar al eReader.
 #pragma once
 
+#include "libros/Backups.hpp"
 #include "libros/DeviceCopy.hpp"
 #include "libros/Devices.hpp"
+#include "libros/Export.hpp"
 #include "libros/FormatReader.hpp"
 #include "libros/Scanner.hpp"
 #include "libros/Search.hpp"
 #include "libros/Store.hpp"
 
+#include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QThread>
+#include <QTimer>
 
 #include <atomic>
 #include <functional>
@@ -56,9 +62,10 @@ public:
     void group(const QList<QList<qint64>> &groups);
     void split(qint64 workId);
     void reject(const QList<QList<qint64>> &groups);
-    void mergeAuthors(qint64 into, const QList<qint64> &others);
+    void mergeAuthors(qint64 into, const QList<qint64> &others, const QString &newName = {});
     void renameAuthor(qint64 id, const QString &name);
-    void undo();
+    void undo(qint64 changeId = 0);
+    void redo(qint64 undoneId = 0);
     void loadHistory();
     void loadDuplicates();
     void loadAuthors();
@@ -66,6 +73,14 @@ public:
     void loadSavedSearches();
     void saveSearch(const QString &name, const QString &data);
     void deleteSearch(qint64 id);
+    // Para aplicarla: responde con `searchPrepared`.
+    void prepareSearch(const QJsonObject &data);
+
+    // Las copias de seguridad se hacen solas, al acabar de escanear (NF-9). Recuperar una se hace
+    // con la biblioteca cerrada: véase Backups::restore.
+    void loadBackups();
+    // Responde con `exported`, o con `problem`.
+    void exportTo(const QList<qint64> &workIds, const QString &path, ExportFormat format, QChar separator);
 
     // Los eReaders conectados. Copiar responde siempre con `copyDone`, también si no se puede.
     void loadDevices();
@@ -85,7 +100,8 @@ public:
 
 signals:
     void opened(bool hasCollections);
-    void openFailed(const QString &message);
+    // `damaged`: el catálogo está estropeado, y tiene sentido recuperar una copia.
+    void openFailed(const QString &message, bool damaged);
     void problem(const QString &message);
 
     void searchDone(quint64 ticket, const QList<qint64> &workIds);
@@ -99,11 +115,21 @@ signals:
     void booksReady(const QList<libros::BookView> &books);
     // Se ha hecho, o deshecho, una operación: el catálogo ha cambiado.
     void changed(const libros::Change &change, bool undone);
+    // Se ha pedido algo que no cambiaba nada.
+    void nothingChanged();
     // Lo que se puede deshacer ahora; nada, si `has` es falso.
     void historyReady(bool has, const libros::Change &change);
+    // Y lo que se puede rehacer.
+    void undoneReady(bool has, const libros::Change &change);
     void duplicatesReady(const QList<libros::DuplicateGroup> &groups);
     void authorsReady(const QList<libros::AuthorInfo> &authors, const QList<QList<qint64>> &similar);
     void savedSearchesReady(const QList<libros::SavedSearch> &searches);
+    // `missing`: lo que buscaba y ya no está, si es el caso.
+    void searchPrepared(const QJsonObject &data, const QString &missing);
+
+    void backupsReady(const QList<libros::Backup> &backups);
+    void backupDone(const QString &path);
+    void exported(int books, const QString &path);
 
     void devicesReady(const QList<libros::Device> &devices);
     void copyProgress(const libros::CopyProgress &progress);
@@ -122,10 +148,14 @@ private:
     class Worker;
     using Task = std::function<void(Store &)>;
     void post(Worker *worker, Task task);
+    void postWrite(Worker *worker, Task task);
+    // Al rato del último trabajo, para no hacerlo entre una letra y otra de las que se escriben.
+    void releaseMemorySoon();
     void change(std::function<int(Store &)> operation);
     void emitHistory(Store &store);
     void scanInBackground(qint64 collectionId);
     void finishScan();
+    void backupIfDue();
 
     QString catalogPath_;
     std::shared_ptr<const ReaderRegistry> readers_;
@@ -136,11 +166,18 @@ private:
     std::shared_ptr<std::atomic<bool>> copyCancel_ = std::make_shared<std::atomic<bool>>(false);
     std::atomic<bool> closing_ { false };
     int scansPending_ = 0;
-    QThread threads_[4];
+    bool backupFailed_ = false; // solo lo usa el hilo del escaneo
+    QTimer releaseTimer_;
+    std::atomic<bool> releaseQueued_ { false };
+    QThread threads_[5];
     Worker *quick_ = nullptr;
     Worker *slow_ = nullptr;
     Worker *scanner_ = nullptr;
+    Worker *opener_ = nullptr;
     Worker *copier_ = nullptr;
+    std::atomic<int> waitingWrites_ { 0 }; // lo que el usuario ha pedido guardar y no se ha guardado
+    QSet<qint64> queuedScans_;
+    QSet<std::pair<qint64, int>> opening_;
 };
 
 } // namespace libros

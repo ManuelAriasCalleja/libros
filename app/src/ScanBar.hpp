@@ -26,8 +26,9 @@ public:
     void finish(qint64 issues);
     void setIssues(qint64 issues);
     void showMessage(const QString &text);
-    // Lo que se acaba de hacer, con un enlace para deshacerlo.
-    void showChange(const QString &text, bool canUndo);
+    // Lo que se acaba de hacer, o de deshacer, con un enlace para lo contrario.
+    enum class Link { None, Undo, Redo };
+    void showChange(const QString &text, Link link);
     // Cuántos libros parecen repetidos; 0, nada que decir.
     void setDuplicates(int groups);
     void retranslate();
@@ -42,6 +43,7 @@ signals:
     void issuesRequested();
     void duplicatesRequested();
     void undoRequested();
+    void redoRequested();
 
 private:
     void updateIssues();
@@ -57,6 +59,7 @@ private:
     int duplicates_ = 0;
     qint64 added_ = 0;
     qint64 missing_ = 0;
+    QStringList busy_;
     bool cancelled_ = false;
     bool scanning_ = false;
     QStringList unavailable_;

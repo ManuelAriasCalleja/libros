@@ -254,6 +254,31 @@ const QList<Migration> &builtInMigrations()
                 // La versión 0.1 guardaba la posición aunque no hubiera serie.
                 QStringLiteral("UPDATE obra SET posicion_serie = NULL WHERE serie IS NULL"),
             } },
+
+        // Además, al aplicarla se rehace `autor_orden`: ver `Store::migrate`.
+        { 3, QStringLiteral("orden por autor, y grupos de libros distintos"),
+            {
+                // «No son el mismo libro», de muchos a la vez: con `distinto` harían falta todas las
+                // parejas. Los de un mismo grupo son todos distintos entre sí.
+                QStringLiteral(R"(CREATE TABLE distinto_grupo (
+                    obra  INTEGER NOT NULL REFERENCES obra (id) ON DELETE CASCADE,
+                    grupo INTEGER NOT NULL,
+                    PRIMARY KEY (obra, grupo)
+                ) STRICT, WITHOUT ROWID)"),
+                QStringLiteral("CREATE INDEX distinto_grupo_grupo ON distinto_grupo (grupo)"),
+            } },
+
+        { 4, QStringLiteral("rehacer lo deshecho"),
+            {
+                // Lo último deshecho es lo primero que se rehace. `datos` dice qué se pidió, y no cómo quedó:
+                // se vuelve a hacer sobre lo que haya.
+                QStringLiteral(R"(CREATE TABLE deshecho (
+                    id    INTEGER PRIMARY KEY,
+                    fecha TEXT NOT NULL,
+                    tipo  TEXT NOT NULL,
+                    datos TEXT NOT NULL CHECK (json_valid(datos))
+                ) STRICT)"),
+            } },
     };
     return migrations;
 }

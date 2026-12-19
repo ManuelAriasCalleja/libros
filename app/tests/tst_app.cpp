@@ -1,6 +1,8 @@
 // La ventana, sin pantalla: lo que ve y hace quien la usa.
 
+#include "../../modules/core/tests/TimeLimit.hpp"
 #include "AuthorsDialog.hpp"
+#include "BackupsDialog.hpp"
 #include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DuplicatesDialog.hpp"
@@ -9,13 +11,17 @@
 #include "IssuesDialog.hpp"
 #include "MainWindow.hpp"
 #include "PreferencesDialog.hpp"
+#include "Session.hpp"
+#include "SignalRecorder.hpp"
 
+#include "libros/Migrations.hpp"
 #include "libros/formats/Formats.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QBuffer>
 #include <QDir>
+#include <QDialog>
 #include <QDirIterator>
 #include <QFile>
 #include <QHeaderView>
@@ -23,11 +29,22 @@
 #include <QLocale>
 #include <QMenuBar>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QSignalSpy>
+#include <QSlider>
 #include <QStyleOptionViewItem>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QMap>
+#include <QElapsedTimer>
+#include <QLineEdit>
+#include <QTranslator>
+#include <QToolButton>
+#include <QTimer>
+#include <QWheelEvent>
 #include <QXmlStreamReader>
 
 using namespace libros;
@@ -98,6 +115,17 @@ struct Fixture {
         window->resize(1100, 700);
         window->show();
         window->start();
+    }
+
+    // Cierra y estropea el catálogo. También el diario: si dos conexiones se cierran a la vez puede
+    // quedarse ahí, y entonces SQLite lo recupera todo de él.
+    void damageCatalog()
+    {
+        window.reset();
+        library.reset();
+        write(QStringLiteral("datos/c.sqlite"), QByteArray(20000, 'z'));
+        QFile::remove(path(QStringLiteral("datos/c.sqlite-wal")));
+        QFile::remove(path(QStringLiteral("datos/c.sqlite-shm")));
     }
 
     // Arranca con una colección ya escaneada.
@@ -255,6 +283,17 @@ private:
     const QString faro = QStringLiteral("El faro");
     const QString goleta = QStringLiteral("La goleta");
     const QString albatros = QStringLiteral("Albatros");
+
+    static void ctrlClick(QListView *list, const QModelIndex &index)
+    {
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, list->visualRect(index).center());
+    }
+
+    static BookView bookOf(Fixture &f, qint64 id)
+    {
+        auto store = Store::open(f.path(QStringLiteral("datos/c.sqlite")));
+        return store->book(id).value_or(BookView());
+    }
 
 private slots:
     // I-1: una sola pantalla con un botón.
@@ -556,10 +595,31 @@ private slots:
         emit link->linkActivated(QStringLiteral("lista"));
         QTRY_VERIFY_WITH_TIMEOUT(f.window->findChild<IssuesDialog *>(), 15000);
         auto *dialog = f.window->findChild<IssuesDialog *>();
-        QCOMPARE(dialog->table()->rowCount(), 1);
-        QCOMPARE(dialog->table()->item(0, 0)->text(), QStringLiteral("roto.epub"));
-        QCOMPARE(dialog->table()->item(0, 2)->text(), QStringLiteral("Sur"));
+        QCOMPARE(dialog->model()->rowCount(), 1);
+        QCOMPARE(dialog->model()->index(0, 0).data().toString(), QStringLiteral("roto.epub"));
+        QCOMPARE(dialog->model()->index(0, 2).data().toString(), QStringLiteral("Sur"));
+        // Se puede ver dónde está.
+        dialog->table()->selectRow(0);
+        for (QPushButton *button : dialog->findChildren<QPushButton *>()) {
+            if (button->text() == QStringLiteral("&Mostrar en carpeta"))
+                button->click();
+        }
+        QTRY_COMPARE(f.opener.shown, QStringList { f.path(QStringLiteral("libros/Sur/roto.epub")) });
         dialog->close();
+    }
+
+    // Con decenas de miles de problemas, abrir la lista no para la ventana (NF-7).
+    void manyIssuesOpenAtOnce()
+    {
+        QList<Issue> issues(50000);
+        for (Issue &issue : issues)
+            issue.path = QStringLiteral("Carpeta/libro.epub");
+        QElapsedTimer timer;
+        timer.start();
+        IssuesDialog dialog(issues);
+        dialog.show();
+        QTest::qWait(1);
+        QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QString::number(timer.elapsed())));
     }
 
     void sameFolderTwiceIsExplained()
@@ -674,6 +734,215 @@ private slots:
         QVERIFY(entry(QStringLiteral("Todos los libros"))->isChecked());
     }
 
+    // Al recuperar una copia se crea otra ventana: la letra del sistema no es la que dejó la anterior.
+    void theSystemFontIsRemembered()
+    {
+        Fixture f;
+        f.start();
+        f.settings->setFontSize(0);
+        f.start();
+        const double system = QApplication::font().pointSizeF();
+        f.settings->setFontSize(qRound(system) + 7);
+        f.start();
+        QCOMPARE(QApplication::font().pointSizeF(), qRound(system) + 7.0);
+        f.settings->setFontSize(0);
+        f.start();
+        QCOMPARE(QApplication::font().pointSizeF(), system);
+    }
+
+    // El tamaño de la letra y el de las portadas van cada uno por su lado.
+    void twoZooms()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QFont font = QApplication::font();
+        const auto *delegate = qobject_cast<CoverDelegate *>(f.window->coverList()->itemDelegate());
+        QVERIFY(delegate);
+        const QSize cover = delegate->coverSize();
+        const QSize grid = f.window->coverList()->gridSize();
+
+        f.window->coverSlider()->setValue(150);
+        QCOMPARE(QApplication::font(), font);
+        QCOMPARE(delegate->coverSize().height(), cover.height() * 3 / 2);
+        QVERIFY(f.window->coverList()->gridSize().height() > grid.height());
+        const QSize bigger = delegate->coverSize();
+
+        f.action(QStringLiteral("Letra más grande"))->trigger();
+        QCOMPARE(QApplication::font().pointSizeF(), qRound(font.pointSizeF()) + 1.0);
+        QCOMPARE(delegate->coverSize(), bigger);
+        f.action(QStringLiteral("Letra de tamaño normal"))->trigger();
+        QCOMPARE(QApplication::font(), font);
+        QCOMPARE(f.settings->fontSize(), 0); // la del sistema, aunque luego cambie
+
+        f.action(QStringLiteral("Portadas más grandes"))->trigger();
+        QCOMPARE(f.window->coverSlider()->value(), 160);
+        f.action(QStringLiteral("Portadas más pequeñas"))->trigger();
+        QCOMPARE(f.window->coverSlider()->value(), 150);
+
+        // Se recuerda, sin pasar de los límites.
+        f.window->close();
+        f.start();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->model()->rowCount() == 3, 15000);
+        delegate = qobject_cast<CoverDelegate *>(f.window->coverList()->itemDelegate());
+        QCOMPARE(f.window->coverSlider()->value(), 150);
+        QCOMPARE(delegate->coverSize(), bigger);
+        f.settings->setCoverZoom(1000);
+        QCOMPARE(f.settings->coverZoom(), int(Settings::maximumCoverZoom));
+        f.settings->setCoverZoom(1);
+        QCOMPARE(f.settings->coverZoom(), int(Settings::minimumCoverZoom));
+        f.action(QStringLiteral("Portadas de tamaño normal"))->trigger();
+        QCOMPARE(delegate->coverSize(), cover);
+
+        // En la lista no hay portadas que agrandar.
+        f.window->setCoverView(false);
+        QVERIFY(!f.window->coverSlider()->isVisible());
+        QVERIFY(!f.action(QStringLiteral("Portadas más grandes"))->isEnabled());
+        f.window->setCoverView(true);
+        QVERIFY(f.window->coverSlider()->isVisible());
+        QVERIFY(f.action(QStringLiteral("Portadas más grandes"))->isEnabled());
+    }
+
+    void controlAndTheWheel()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        // Como si viniera del sistema: las demás, Qt no se las ofrece a los de detrás. QTest::wheelEvent
+        // no está en Qt 6.4.
+        const auto wheel = [](QWidget *over, int delta, Qt::KeyboardModifiers modifiers) {
+            const QPointF at = over->rect().center();
+            QWheelEvent event(
+                at, over->mapToGlobal(at), QPoint(), QPoint(0, delta), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+            QSpontaneKeyEvent::setSpontaneous(&event);
+            qApp->notify(over, &event);
+        };
+        QWidget *covers = f.window->coverList()->viewport();
+        const double font = QApplication::font().pointSizeF();
+
+        // Sobre las portadas, las portadas.
+        wheel(covers, 120, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 110);
+        QCOMPARE(QApplication::font().pointSizeF(), font);
+        wheel(covers, -240, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 90);
+        // Un panel táctil manda trozos de paso; al cambiar de sentido se empieza de nuevo.
+        for (int i = 0; i < 7; ++i)
+            wheel(covers, 15, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 90);
+        wheel(covers, 15, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+        wheel(covers, 105, Qt::ControlModifier);
+        wheel(covers, -15, Qt::ControlModifier);
+        wheel(covers, 15, Qt::ControlModifier);
+        wheel(covers, 15, Qt::ControlModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+        // Sin Control, la rueda es para moverse.
+        wheel(covers, 120, Qt::NoModifier);
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+
+        // En lo demás, la letra, y una sola vez aunque el de debajo esté dentro de otros.
+        for (QWidget *over : { static_cast<QWidget *>(f.window->searchBox()), static_cast<QWidget *>(f.window->panel()),
+                 f.window->filters()->tree()->viewport(), static_cast<QWidget *>(f.window->orderBox()) }) {
+            const double before = QApplication::font().pointSizeF();
+            wheel(over, 120, Qt::ControlModifier);
+            QCOMPARE(QApplication::font().pointSizeF(), qRound(before) + 1.0);
+        }
+        QCOMPARE(f.window->coverSlider()->value(), 100);
+        QCOMPARE(f.window->orderBox()->currentIndex(), 0);
+        f.window->setCoverView(false);
+        const double before = QApplication::font().pointSizeF();
+        wheel(f.window->table()->viewport(), -120, Qt::ControlModifier);
+        QCOMPARE(QApplication::font().pointSizeF(), before - 1);
+
+        // Un diálogo no es cosa suya.
+        QDialog dialog(f.window.get());
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        wheel(&dialog, 120, Qt::ControlModifier);
+        QCOMPARE(QApplication::font().pointSizeF(), before - 1);
+        f.action(QStringLiteral("Letra de tamaño normal"))->trigger();
+        QCOMPARE(QApplication::font().pointSizeF(), font);
+    }
+
+    // Al agrandar las portadas se sigue viendo lo que se estaba mirando.
+    void zoomingKeepsThePlace()
+    {
+        Fixture f;
+        for (int i = 0; i < 200; ++i)
+            f.write(QStringLiteral("libros/Nadal, Eva - Viaje %1.txt").arg(i, 3, 10, QLatin1Char('0')), "hola");
+        f.startWithBooks(200);
+        QListView *list = f.window->coverList();
+        const auto visible = [&](int row) {
+            return list->viewport()->rect().contains(list->visualRect(f.window->model()->index(row, 0)));
+        };
+        f.select({ 120 });
+        list->scrollTo(f.window->model()->index(120, 0));
+        QTRY_VERIFY(visible(120));
+        for (const int zoom : { 110, 160, 200, 120, 50, 100 }) {
+            f.window->coverSlider()->setValue(zoom);
+            QVERIFY2(visible(120), qPrintable(QString::number(zoom)));
+        }
+        f.action(QStringLiteral("Letra más grande"))->trigger();
+        QVERIFY(visible(120));
+        f.action(QStringLiteral("Letra de tamaño normal"))->trigger();
+        QVERIFY(visible(120));
+        // Si el elegido no se ve, manda lo que se ve.
+        list->verticalScrollBar()->setValue(0);
+        QTRY_VERIFY(visible(0));
+        f.window->coverSlider()->setValue(200);
+        QVERIFY(visible(0));
+    }
+
+    // Los recursos están en una biblioteca estática: si no se enlazan, no hay icono ni foto.
+    void iconsAreBuiltIn()
+    {
+        for (const int size : { 16, 24, 32, 48, 64, 128, 256 }) {
+            const QPixmap icon(QStringLiteral(":/icons/libros-%1.png").arg(size));
+            QCOMPARE(icon.size(), QSize(size, size));
+        }
+        QVERIFY(!QPixmap(QStringLiteral(":/icons/manuel-arias-calleja.jpg")).isNull());
+    }
+
+    void about()
+    {
+        QCoreApplication::setApplicationVersion(QStringLiteral("9.8.7"));
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        // Con la letra grande crecen la foto y la ventana, y las frases no se parten.
+        int width = 0;
+        int photo = 0;
+        for (const int font : { 9, 14 }) {
+            f.settings->setFontSize(font);
+            f.start();
+            QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+            f.action(QStringLiteral("Acerca de Libros"))->trigger();
+            auto *box = f.dialog<QMessageBox>();
+            QVERIFY(box);
+            QVERIFY(box->text().contains(QStringLiteral("9.8.7")));
+            QVERIFY(box->text().contains(QStringLiteral("Manuel Arias Calleja")));
+            const auto *label = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_label"));
+            QVERIFY(label);
+            const QString line = QStringLiteral("Catálogo de libros electrónicos en Qt6 + C++20.");
+            QVERIFY(box->text().contains(line));
+            const int needed = label->fontMetrics().horizontalAdvance(line);
+            // En una pantalla en la que no cabe, se parte: no hay otra.
+            if (box->iconPixmap().width() + needed + 200 > box->screen()->availableSize().width()) {
+                box->close();
+                continue;
+            }
+            QTRY_VERIFY2(label->width() >= needed, qPrintable(QStringLiteral("%1 puntos: %2 de %3, ventana %4, foto %5, pantalla %6")
+                    .arg(font).arg(label->width()).arg(needed).arg(box->width()).arg(box->iconPixmap().width()).arg(box->screen()->availableSize().width())));
+            QVERIFY(box->width() > width);
+            QVERIFY(box->iconPixmap().width() > photo);
+            width = box->width();
+            photo = box->iconPixmap().width();
+            box->close();
+        }
+        f.settings->setFontSize(0);
+    }
+
     void preferencesDialog()
     {
         PreferencesDialog untouched(QString(), 0);
@@ -707,7 +976,7 @@ private slots:
             QStyleOptionViewItem option;
             option.font = f.window->font();
             option.fontMetrics = QFontMetrics(option.font);
-            option.rect = QRect(QPoint(0, 0), CoverDelegate::cellSize(option.fontMetrics));
+            option.rect = QRect(QPoint(0, 0), CoverDelegate().cellSize(option.fontMetrics));
             option.palette = f.window->palette();
             option.state = QStyle::State_Enabled | (selected ? QStyle::State_Selected | QStyle::State_HasFocus : QStyle::State_None);
             QImage canvas(option.rect.size(), QImage::Format_RGB32);
@@ -1049,7 +1318,6 @@ private slots:
         QCOMPARE(f.errors.size(), 0);
     }
 
-    // Con miles de libros solo se piden los datos de los que se ven.
     void copyingToTheReader()
     {
         Fixture f;
@@ -1121,6 +1389,7 @@ private slots:
         QVERIFY(QDir(f.path(QStringLiteral("Kindle/documents"))).isEmpty());
     }
 
+    // Con miles de libros solo se piden los datos de los que se ven.
     void onlyVisibleRowsAreLoaded()
     {
         Fixture f;
@@ -1132,6 +1401,1095 @@ private slots:
         const QModelIndex last = f.window->model()->index(599, BookModel::TitleColumn);
         QVERIFY(last.data().toString().isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(last.data().toString(), QStringLiteral("Libro 0599"), 15000);
+    }
+
+    // Al acabar de escanear se hace una copia, sin que nadie la pida; y solo una al día.
+    void backupsAreAutomatic()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const Backups backups(f.path(QStringLiteral("datos/c.sqlite")));
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        // `scanIdle` sale del hilo de la ventana: aquí sí vale un QSignalSpy.
+        QSignalSpy idle(f.library.get(), &Library::scanIdle);
+        f.library->scanAll();
+        QTRY_COMPARE_WITH_TIMEOUT(idle.size(), 1, 15000);
+        QTest::qWait(300);
+        QCOMPARE(backups.list().size(), 1);
+        QVERIFY(f.errors.isEmpty());
+    }
+
+    void aBackupCanBeRecovered()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const Backups backups(f.path(QStringLiteral("datos/c.sqlite")));
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        QString wanted;
+        f.window->requestRestore = [&](const QString &path) { wanted = path; };
+        f.library->loadBackups();
+        QTRY_VERIFY(f.window->findChild<BackupsDialog *>());
+        auto *dialog = f.window->findChild<BackupsDialog *>();
+        QCOMPARE(dialog->table()->rowCount(), 1);
+        QVERIFY(!dialog->restoreButton()->isEnabled());
+        dialog->table()->selectRow(0);
+        QVERIFY(dialog->restoreButton()->isEnabled());
+        // Antes pregunta.
+        f.answer = false;
+        dialog->restoreButton()->click();
+        QCOMPARE(f.questions.size(), 1);
+        QVERIFY(wanted.isEmpty());
+        f.answer = true;
+        dialog->restoreButton()->click();
+        QCOMPARE(wanted, backups.list().first().path);
+
+        // Lo que hace el programa a continuación: cerrarlo todo, cambiarlo y volver a empezar.
+        dialog->close();
+        f.window.reset();
+        f.library.reset();
+        Backups(f.path(QStringLiteral("datos/c.sqlite"))).restore(wanted);
+        f.start();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+    }
+
+    // Al cerrar, el catálogo queda en un solo fichero: lo último no se queda en el diario.
+    void closingLeavesASingleFile()
+    {
+        Fixture f;
+        int left = 0;
+        for (int i = 0; i < 40; ++i) {
+            f.library = std::make_unique<Library>(f.path(QStringLiteral("datos/c.sqlite")), f.readers);
+            QSignalSpy ready(f.library.get(), &Library::searchDone);
+            f.library->open();
+            f.library->saveSearch(QStringLiteral("b%1").arg(i), QStringLiteral("x"));
+            f.library->scanAll();
+            f.library->loadFacets();
+            f.library->search({});
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 15000);
+            QTest::qWait(10);
+            f.library.reset();
+            left += QFile::exists(f.path(QStringLiteral("datos/c.sqlite-wal"))) ? 1 : 0;
+        }
+        QCOMPARE(left, 0);
+    }
+
+    // El ciclo entero, como lo hace el programa: se estropea el catálogo, se ofrece la copia, se
+    // recupera y la ventana vuelve a abrirse con los libros.
+    void theWholeRecovery()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QString catalog = f.path(QStringLiteral("datos/c.sqlite"));
+        QTRY_COMPARE_WITH_TIMEOUT(Backups(catalog).list().size(), 1, 15000);
+        f.damageCatalog();
+
+        int windows = 0, rows = 0;
+        QTimer watchdog;
+        watchdog.setSingleShot(true);
+        connect(&watchdog, &QTimer::timeout, qApp, [] { QCoreApplication::exit(99); });
+        watchdog.start(20000);
+        const int code = runSession({ catalog, f.path(QStringLiteral("cache")), f.readers, *f.settings, f.opener,
+            [&](MainWindow &window) {
+                ++windows;
+                window.askConfirmation = [&](const QString &text, const QString &) {
+                    f.questions << text;
+                    return true;
+                };
+                window.showError = [&](const QString &text) { f.errors << text; };
+                auto *poll = new QTimer(&window);
+                connect(poll, &QTimer::timeout, &window, [&rows, &window, model = window.model()] {
+                    rows = model->rowCount();
+                    if (rows == 3)
+                        window.close();
+                });
+                poll->start(20);
+            } });
+        QCOMPARE(code, 0);
+        QCOMPARE(windows, 2);
+        QCOMPARE(rows, 3);
+        QCOMPARE(f.questions.size(), 1);
+        QCOMPARE(f.errors, QStringList { QStringLiteral("Se ha recuperado la copia de seguridad.") });
+        const QStringList kept = QFileInfo(catalog).dir().entryList({ QStringLiteral("*.antes-de-recuperar-*") });
+        QCOMPARE(kept.size(), 1);
+        QFile aside(QFileInfo(catalog).dir().filePath(kept.first()));
+        QVERIFY(aside.open(QIODevice::ReadOnly));
+        QCOMPARE(aside.readAll(), QByteArray(20000, 'z'));
+    }
+
+    // Si no se puede abrir por otra cosa, no se ofrece cambiar uno bueno por uno viejo.
+    void aNewerCatalogDoesNotOfferTheBackup()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QString catalog = f.path(QStringLiteral("datos/c.sqlite"));
+        const Backups backups(catalog);
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        f.window.reset();
+        f.library.reset();
+        QList<Migration> newer = builtInMigrations();
+        newer.append({ newer.last().version + 1, QStringLiteral("futuro"), { QStringLiteral("CREATE TABLE futuro (a TEXT) STRICT") } });
+        Store::open(catalog, newer).reset();
+        bool asked = false;
+        f.start();
+        f.window->requestRestore = [&](const QString &) { asked = true; };
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
+        QVERIFY(f.errors.first().contains(QStringLiteral("más moderna")));
+        QVERIFY(f.questions.isEmpty() && !asked);
+    }
+
+    // Si el catálogo no se puede abrir y hay una copia, se ofrece.
+    void aDamagedCatalogOffersTheBackup()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const Backups backups(f.path(QStringLiteral("datos/c.sqlite")));
+        QTRY_COMPARE_WITH_TIMEOUT(backups.list().size(), 1, 15000);
+        f.damageCatalog();
+        f.answer = false;
+        f.start();
+        QString wanted;
+        f.window->requestRestore = [&](const QString &path) { wanted = path; };
+        QTRY_COMPARE_WITH_TIMEOUT(f.questions.size(), 1, 15000);
+        QVERIFY(wanted.isEmpty());
+        f.window.reset();
+        f.library.reset();
+        backups.restore(backups.list().first().path);
+        f.start();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+    }
+
+    // Se exporta lo que se está viendo.
+    void theVisibleListIsExported()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QString path = f.path(QStringLiteral("lista.csv"));
+        f.window->askSaveFile = [path] { return path; };
+        f.window->searchBox()->setText(QStringLiteral("Ferrán"));
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 2, 15000);
+        const QList<QAction *> actions = f.window->findChildren<QAction *>();
+        const auto it = std::find_if(actions.cbegin(), actions.cend(),
+            [](QAction *a) { return a->text().startsWith(QStringLiteral("&Exportar")); });
+        QVERIFY(it != actions.cend());
+        (*it)->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path), 15000);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray data = file.readAll();
+        QCOMPARE(data.count('\n'), 3);
+        QVERIFY(!data.contains("Albatros"));
+        // Dentro de la colección, no.
+        f.window->askSaveFile = [&f] { return f.path(QStringLiteral("libros/lista.csv")); };
+        (*it)->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
+        QVERIFY(!QFile::exists(f.path(QStringLiteral("libros/lista.csv"))));
+    }
+
+    // --- Elegir y actuar ---------------------------------------------------------------------
+
+    // La ficha y los botones van siempre sobre el mismo libro, aunque el teclado esté en otro.
+    void panelActsOnWhatItShows()
+    {
+        Fixture f;
+        f.write(QStringLiteral("libros/Nadal, Eva - Mapa.pdf"), "%PDF-1.4");
+        f.write(QStringLiteral("libros/Ferrán, Julio - Norte.pdf"), "%PDF-1.4 x");
+        f.startWithBooks(2);
+        QListView *list = f.window->coverList();
+        const auto m = [&](int r) { return f.window->model()->index(r, 0); };
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualRect(m(0)).center());
+        QTRY_COMPARE(f.window->panel()->titleText(), QStringLiteral("Mapa"));
+        ctrlClick(list, m(1));
+        QVERIFY(f.window->panel()->isShowingSelection());
+        ctrlClick(list, m(1)); // se quita, pero el teclado se queda ahí
+        QTRY_COMPARE(f.window->panel()->workId(), f.window->model()->workId(0));
+        QCOMPARE(f.window->chosenWork(), f.window->model()->workId(0));
+        f.clickLink(QStringLiteral("confirmar"));
+        QTRY_VERIFY(!bookOf(f, f.window->model()->workId(0)).incomplete);
+        QVERIFY(bookOf(f, f.window->model()->workId(1)).incomplete);
+    }
+
+    // Se ha pulsado en otro y su ficha no ha llegado: lo que se pulse en la de antes no hace nada.
+    void panelOfAnotherBookDoesNothing()
+    {
+        Fixture f;
+        f.write(QStringLiteral("libros/Nadal, Eva - Mapa.pdf"), "%PDF-1.4");
+        f.write(QStringLiteral("libros/Ferrán, Julio - Norte.pdf"), "%PDF-1.4 x");
+        f.startWithBooks(2);
+        f.chooseRow(0, QStringLiteral("Mapa"));
+        const QList<qint64> all = f.window->model()->works();
+        for (int i = 0; i < 4000; ++i)
+            f.library->loadRows(all); // el hilo que responde, ocupado
+        f.window->coverList()->selectionModel()->setCurrentIndex(
+            f.window->model()->index(1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        QCOMPARE(f.window->panel()->workId(), all[0]);
+        f.clickLink(QStringLiteral("confirmar"));
+        QTest::qWait(50);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->workId(), all[1], 20000);
+        QVERIFY(bookOf(f, all[0]).incomplete && bookOf(f, all[1]).incomplete);
+        QVERIFY(f.undoText().isEmpty());
+    }
+
+    // Separar, con el teclado movido a otro libro, separa el elegido.
+    void splitsTheChosenBook()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.book(QStringLiteral("Norte/a.epub"), QStringLiteral("Alfa"), QStringLiteral("Ana Gil"));
+        f.startWithBooks(4);
+        const QList<qint64> all = f.window->model()->works();
+        f.library->group({ { all[0], all[1] }, { all[2], all[3] } });
+        QTRY_COMPARE(f.window->model()->rowCount(), 2);
+        QListView *list = f.window->coverList();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(f.window->model()->index(0, 0)).center());
+        const qint64 chosen = f.window->model()->workId(0), other = f.window->model()->workId(1);
+        QTRY_COMPARE(f.window->panel()->workId(), chosen);
+        QTest::keyClick(list, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(f.window->chosenWork(), chosen);
+        QVERIFY(f.window->currentWork() != chosen);
+        f.clickLink(QStringLiteral("separar"));
+        QTRY_COMPARE(f.window->model()->rowCount(), 3);
+        QCOMPARE(bookOf(f, chosen).files.size(), 1);
+        QCOMPARE(bookOf(f, other).files.size(), 2);
+    }
+
+    // Un refresco, como los del escaneo, deja elegidos los mismos: ni uno menos, ni el que se había quitado.
+    void refreshKeepsTheSelection()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        QListView *list = f.window->coverList();
+        const auto m = [&](int r) { return f.window->model()->index(r, 0); };
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(m(0)).center());
+        ctrlClick(list, m(1));
+        ctrlClick(list, m(2));
+        ctrlClick(list, m(2));
+        const QList<qint64> chosen = f.window->selectedWorks();
+        QCOMPARE(chosen.size(), 2);
+        f.book(QStringLiteral("Norte/a.epub"), QStringLiteral("Aaa"), QStringLiteral("Ana Gil"));
+        f.action(QStringLiteral("Actualizar"))->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 4, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.library->isScanning(), 15000);
+        QTest::qWait(100);
+        QList<qint64> after = f.window->selectedWorks();
+        std::sort(after.begin(), after.end());
+        QList<qint64> before = chosen;
+        std::sort(before.begin(), before.end());
+        QCOMPARE(after, before);
+        QVERIFY(f.window->panel()->isShowingSelection());
+        // Y si no hay ninguno elegido, no se elige solo aquel en el que está el teclado.
+        list->selectionModel()->clearSelection();
+        emit f.library->collectionsChanged();
+        QTest::qWait(300);
+        QVERIFY(f.window->selectedWorks().isEmpty());
+    }
+
+    // El cambio llega cuando ya se ha elegido otra cosa: se queda lo elegido.
+    void aLateChangeDoesNotMoveTheSelection()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.chooseRow(0, albatros);
+        f.window->panel()->editButton()->click();
+        auto *dialog = f.dialog<EditDialog>();
+        QVERIFY(dialog);
+        dialog->publisherEdit()->setText(QStringLiteral("Ediciones Inventadas"));
+        for (int i = 0; i < 400; ++i)
+            f.library->loadDuplicates(); // el hilo lento, ocupado
+        dialog->accept();
+        f.select({ 1, 2 });
+        const QList<qint64> chosen = f.window->selectedWorks();
+        QTRY_VERIFY_WITH_TIMEOUT(!f.undoText().isEmpty(), 20000);
+        QTest::qWait(300);
+        QCOMPARE(f.window->selectedWorks(), chosen);
+    }
+
+    // Mantener Control+Z no deshace todo lo hecho.
+    void heldUndoUndoesOnce()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        for (int i = 0; i < 5; ++i) {
+            BookEdit e;
+            e.publisher = QStringLiteral("Editorial %1").arg(i);
+            f.library->edit({ f.window->model()->workId(0) }, e);
+        }
+        QTRY_COMPARE(bookOf(f, f.window->model()->workId(0)).publisher, QStringLiteral("Editorial 4"));
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        QTest::qWait(300);
+        // Muchas pulsaciones antes de que llegue la respuesta: es la misma operación.
+        for (int i = 0; i < 4; ++i)
+            f.undo();
+        QTRY_COMPARE(bookOf(f, f.window->model()->workId(0)).publisher, QStringLiteral("Editorial 3"));
+        QTest::qWait(300);
+        QCOMPARE(bookOf(f, f.window->model()->workId(0)).publisher, QStringLiteral("Editorial 3"));
+        for (QAction *a : f.window->findChildren<QAction *>()) {
+            if (QString(a->text()).remove(QLatin1Char('&')).startsWith(QStringLiteral("Deshacer")))
+                QVERIFY(!a->autoRepeat());
+        }
+    }
+
+    // Deshacer y rehacer, por el menú y por el enlace de la barra.
+    void redo()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        QAction *redo = nullptr;
+        for (QAction *a : f.window->findChildren<QAction *>()) {
+            if (QString(a->text()).remove(QLatin1Char('&')).startsWith(QStringLiteral("Rehacer")))
+                redo = a;
+        }
+        QVERIFY(redo);
+        QVERIFY(!redo->isEnabled() && !redo->autoRepeat());
+        const qint64 id = f.window->model()->workId(0);
+        BookEdit e;
+        e.publisher = QStringLiteral("Una & otra");
+        f.library->edit({ id }, e);
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        QVERIFY(!redo->isEnabled());
+        f.undo();
+        QTRY_VERIFY(redo->isEnabled());
+        QCOMPARE(bookOf(f, id).publisher, QString());
+        QVERIFY(redo->text().contains(QStringLiteral("Albatros")));
+        // Deshecho lo único que había, la barra sigue diciéndolo, con el enlace para rehacerlo.
+        QLabel *link = f.window->scanBar()->undoLabel();
+        QTRY_VERIFY(link->text().startsWith(QStringLiteral("Deshecho")) && link->text().contains(QStringLiteral("href=\"rehacer\"")));
+        // Varias pulsaciones antes de que llegue la respuesta son una.
+        for (int i = 0; i < 3; ++i)
+            redo->trigger();
+        QTRY_COMPARE(bookOf(f, id).publisher, *e.publisher);
+        QTRY_VERIFY(!f.undoText().isEmpty() && !redo->isEnabled());
+        QTRY_VERIFY(link->text().contains(QStringLiteral("href=\"deshacer\"")));
+        // Con el enlace.
+        emit link->linkActivated(QStringLiteral("deshacer"));
+        QTRY_VERIFY(redo->isEnabled());
+        QCOMPARE(bookOf(f, id).publisher, QString());
+        emit link->linkActivated(QStringLiteral("rehacer"));
+        QTRY_COMPARE(bookOf(f, id).publisher, *e.publisher);
+        // Hecha otra cosa, ya no se puede.
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        f.undo();
+        QTRY_VERIFY(redo->isEnabled());
+        e.publisher = QStringLiteral("Otra");
+        f.library->edit({ id }, e);
+        QTRY_VERIFY(!redo->isEnabled());
+        QCOMPARE(redo->text().remove(QLatin1Char('&')), QStringLiteral("Rehacer"));
+    }
+
+    // Con varias cosas por rehacer, pulsar muchas veces de golpe rehace una: la que se veía.
+    void redoIsOneAtATime()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const qint64 id = f.window->model()->workId(0);
+        for (int i = 1; i <= 3; ++i) {
+            BookEdit e;
+            e.publisher = QStringLiteral("Editorial %1").arg(i);
+            f.library->edit({ id }, e);
+        }
+        QTRY_COMPARE(bookOf(f, id).publisher, QStringLiteral("Editorial 3"));
+        for (int i = 2; i >= 0; --i) {
+            QTRY_VERIFY(!f.undoText().isEmpty());
+            QTest::qWait(150);
+            f.undo();
+            QTRY_COMPARE(bookOf(f, id).publisher, i ? QStringLiteral("Editorial %1").arg(i) : QString());
+        }
+        QLabel *link = f.window->scanBar()->undoLabel();
+        QTRY_VERIFY(f.undoText().isEmpty() && link->text().contains(QStringLiteral("rehacer")));
+        QTest::qWait(150);
+        for (int i = 0; i < 4; ++i)
+            emit link->linkActivated(QStringLiteral("rehacer"));
+        QTRY_COMPARE(bookOf(f, id).publisher, QStringLiteral("Editorial 1"));
+        QTest::qWait(300);
+        QCOMPARE(bookOf(f, id).publisher, QStringLiteral("Editorial 1"));
+    }
+
+    // Una búsqueda guardada, deshecha y rehecha, va y viene del panel.
+    void redoOfASavedSearch()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.window->askText = [](const QString &, const QString &) { return QStringLiteral("Faros"); };
+        f.window->searchBox()->setText(QStringLiteral("faro"));
+        f.action(QStringLiteral("Guardar esta búsqueda…"))->trigger();
+        QTRY_COMPARE(f.window->filters()->savedSearches().size(), 1);
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        f.undo();
+        QTRY_VERIFY(f.window->filters()->savedSearches().isEmpty());
+        QLabel *link = f.window->scanBar()->undoLabel();
+        QTRY_VERIFY(link->text().contains(QStringLiteral("rehacer")));
+        QTRY_VERIFY(f.undoText().isEmpty());
+        emit link->linkActivated(QStringLiteral("rehacer"));
+        QTRY_COMPARE(f.window->filters()->savedSearches().size(), 1);
+    }
+
+    // Al quitar la última colección no queda ni lo de deshacer ni lo de rehacer.
+    void removingForgetsTheBar()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("otros/Gil, Ana - Privado.txt"), "x");
+        f.startWithBooks(3);
+        f.folder = f.path(QStringLiteral("otros"));
+        f.action(QStringLiteral("Añadir carpeta…"))->trigger();
+        QTRY_COMPARE(f.window->model()->rowCount(), 4);
+        QTRY_VERIFY(!f.library->isScanning());
+        BookEdit e;
+        e.publisher = QStringLiteral("x");
+        f.library->edit({ f.window->model()->workId(0) }, e);
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        f.undo();
+        QTRY_VERIFY(f.window->scanBar()->undoLabel()->text().contains(QStringLiteral("rehacer")));
+        QTreeWidget *tree = f.window->filters()->tree();
+        tree->setCurrentItem(tree->topLevelItem(1));
+        f.action(QStringLiteral("Quitar la colección…"))->trigger();
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        QTRY_VERIFY(f.window->scanBar()->undoLabel()->text().isEmpty());
+    }
+
+    // Agrupar muchos de golpe es casi siempre un despiste.
+    void groupingManyIsAsked()
+    {
+        Fixture f;
+        for (int i = 0; i < 12; ++i)
+            f.book(QStringLiteral("%1.epub").arg(i), QStringLiteral("Libro %1").arg(i, 2, 10, QLatin1Char('0')), QStringLiteral("Ana Gil"));
+        f.startWithBooks(12);
+        f.window->coverList()->selectAll();
+        f.answer = false;
+        f.action(QStringLiteral("Agrupar: son el mismo libro"))->trigger();
+        QCOMPARE(f.questions.size(), 1);
+        QTest::qWait(200);
+        QCOMPARE(f.window->model()->rowCount(), 12);
+        f.answer = true;
+        f.action(QStringLiteral("Agrupar: son el mismo libro"))->trigger();
+        QTRY_COMPARE(f.window->model()->rowCount(), 1);
+    }
+
+    // Escribir una letra en la lista no pide los datos de todos los libros.
+    void typingInTheListDoesNotSearchIt()
+    {
+        Fixture f;
+        for (int i = 0; i < 300; ++i)
+            f.write(QStringLiteral("libros/Nadal, Eva - Viaje %1.txt").arg(i, 3, 10, QLatin1Char('0')), "hola");
+        f.startWithBooks(300);
+        f.select({ 0 });
+        QTest::qWait(200);
+        SignalRecorder rows(f.library.get(), &Library::rowsReady);
+        f.window->coverList()->setFocus();
+        QTest::keyClick(f.window->coverList(), Qt::Key_Z);
+        f.window->setCoverView(false);
+        QTest::keyClick(f.window->table(), Qt::Key_Z);
+        QTest::qWait(300);
+        int asked = 0;
+        for (const auto &signal : rows.all())
+            asked += int(std::get<0>(signal).size());
+        QVERIFY2(asked < 200, qPrintable(QString::number(asked)));
+    }
+
+    // --- Los repetidos, desde la ficha --------------------------------------------------------
+
+    void duplicatesFromTheCardSayWhy()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QList<qint64> w = f.window->model()->works();
+        BookEdit e;
+        e.isbn = QStringLiteral("0-306-40615-2");
+        f.library->edit(w, e);
+        f.library->reject({ { w[1], w[2] } });
+        QTRY_VERIFY(!f.undoText().isEmpty() && bookOf(f, w[0]).duplicates.size() == 2);
+        QTest::qWait(300);
+        f.select({ f.window->model()->rowOf(w[0]) });
+        QTRY_COMPARE(f.window->panel()->workId(), w[0]);
+        QTRY_VERIFY(f.window->panel()->book()->duplicates.size() == 2);
+        f.clickLink(QStringLiteral("repetidos"));
+        auto *dialog = f.dialog<DuplicatesDialog>();
+        QVERIFY(dialog);
+        // Con el mismo ISBN y otro título no se da por seguro, y los que no son el mismo no van juntos.
+        QCOMPARE(dialog->model()->checkedCount(), 0);
+        QCOMPARE(dialog->model()->index(0, 2).data().toString(), QStringLiteral("Mismo ISBN, pero con otro título o autor"));
+        for (int i = 0; i < dialog->model()->rowCount(); ++i) {
+            const QList<qint64> ids = dialog->model()->group(i).workIds;
+            QVERIFY(ids.contains(w[0]));
+            QVERIFY(!(ids.contains(w[1]) && ids.contains(w[2])));
+        }
+    }
+
+    // Los que sí son el mismo, marcados y diciendo por qué.
+    void sureDuplicatesFromTheCard()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.book(QStringLiteral("Sur/otra.epub"), faro, QStringLiteral("Julio Ferrán"));
+        f.startWithBooks(4);
+        f.chooseRow(1, faro);
+        QTRY_VERIFY(f.window->panel()->book()->duplicates.size() == 1);
+        f.clickLink(QStringLiteral("repetidos"));
+        auto *dialog = f.dialog<DuplicatesDialog>();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->model()->checkedCount(), 1);
+        QCOMPARE(dialog->model()->index(0, 2).data().toString(), QStringLiteral("Ficheros idénticos"));
+    }
+
+    void groupingNothingLeavesNoMessage()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.book(QStringLiteral("Sur/otra.epub"), faro, QStringLiteral("Julio Ferrán"));
+        f.startWithBooks(4);
+        QTRY_VERIFY(f.window->scanBar()->duplicatesLabel()->isVisible());
+        f.action(QStringLiteral("Libros repetidos…"))->trigger();
+        auto *dialog = f.dialog<DuplicatesDialog>();
+        QVERIFY(dialog);
+        f.library->group(dialog->model()->checkedGroups()); // otro lo agrupa antes
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        dialog->groupButton()->click();
+        QTRY_VERIFY(!f.window->scanBar()->undoLabel()->text().contains(QStringLiteral("Agrupando")));
+    }
+
+    // --- Portadas -----------------------------------------------------------------------------
+
+    static QByteArray coverEpub(const QColor &color, const QString &title)
+    {
+        QImage image(200, 300, QImage::Format_RGB32);
+        image.fill(color);
+        QByteArray data;
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        EpubOptions o;
+        o.metadata = "<dc:title>" + title.toUtf8() + "</dc:title><dc:creator>Ana</dc:creator><meta name=\"cover\" content=\"c\"/>";
+        o.manifest = "<item id=\"c\" href=\"img/portada.jpg\" media-type=\"image/png\"/>";
+        o.cover = data;
+        o.padding = color.name().toUtf8() + QByteArray(color.red(), 'x');
+        return makeEpub(o);
+    }
+
+    static bool isColor(const QPixmap &pixmap, const QColor &color)
+    {
+        if (pixmap.isNull())
+            return false;
+        const QColor c = pixmap.toImage().pixelColor(pixmap.width() / 2, pixmap.height() / 2);
+        return std::abs(c.red() - color.red()) < 12 && std::abs(c.blue() - color.blue()) < 12;
+    }
+
+    // El número de un libro que ya no está puede tocarle a otro: su portada, no.
+    void coverIsNotInherited()
+    {
+        Fixture f;
+        f.write(QStringLiteral("libros/a.epub"), coverEpub(Qt::red, QStringLiteral("Rojo")));
+        f.write(QStringLiteral("otros/b.epub"), coverEpub(Qt::blue, QStringLiteral("Azul")));
+        f.startWithBooks(1);
+        const auto cover = [&] { return f.window->model()->index(0, 0).data(BookModel::CoverRole).value<QPixmap>(); };
+        QTRY_VERIFY(isColor(cover(), Qt::red));
+        f.action(QStringLiteral("Quitar la colección…"))->trigger();
+        QTRY_VERIFY(f.window->isWelcomeShown());
+        f.folder = f.path(QStringLiteral("otros"));
+        f.window->welcomeButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(f.titles(), QStringList { QStringLiteral("Azul") }, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(isColor(cover(), Qt::blue), 15000);
+    }
+
+    // Si el fichero cambia, la portada también: en la lista y en la ficha.
+    void coverFollowsTheFile()
+    {
+        Fixture f;
+        f.write(QStringLiteral("libros/a.epub"), coverEpub(Qt::red, QStringLiteral("Libro")));
+        f.startWithBooks(1);
+        const auto cover = [&] { return f.window->model()->index(0, 0).data(BookModel::CoverRole).value<QPixmap>(); };
+        QTRY_VERIFY(isColor(cover(), Qt::red));
+        f.chooseRow(0, QStringLiteral("Libro"));
+        const auto panelShows = [&](const QColor &color) {
+            const QImage shot = f.window->panel()->grab().toImage();
+            int count = 0;
+            for (int y = 0; y < shot.height(); y += 4) {
+                for (int x = 0; x < shot.width(); x += 4) {
+                    const QColor c = shot.pixelColor(x, y);
+                    count += std::abs(c.red() - color.red()) < 12 && std::abs(c.green() - color.green()) < 12
+                            && std::abs(c.blue() - color.blue()) < 12;
+                }
+            }
+            return count > 100;
+        };
+        QTRY_VERIFY(panelShows(Qt::red));
+        f.window->setCoverView(false); // que no la pida también la lista
+        f.write(QStringLiteral("libros/a.epub"), coverEpub(Qt::blue, QStringLiteral("Libro")));
+        QFile file(f.path(QStringLiteral("libros/a.epub")));
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        file.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime);
+        file.close();
+        f.action(QStringLiteral("Actualizar"))->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(panelShows(Qt::blue), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(isColor(cover(), Qt::blue), 15000);
+    }
+
+    // Con las portadas pequeñas no se guardan las grandes: en una pantalla de las de ahora no cabrían.
+    void smallCoversAreKeptSmall()
+    {
+        Fixture f;
+        f.write(QStringLiteral("libros/a.epub"), coverEpub(Qt::red, QStringLiteral("Rojo")));
+        f.startWithBooks(1);
+        // Un modelo aparte: al de la ventana le pone ella la altura, cuando se recoloca.
+        BookModel model(*f.library, *f.covers);
+        model.setResults(f.window->model()->works());
+        const auto height = [&] { return model.index(0, 0).data(BookModel::CoverRole).value<QPixmap>().height(); };
+        model.setCoverHeight(60);
+        QTRY_COMPARE(height(), 90);
+        model.setCoverHeight(170);
+        QTRY_COMPARE(height(), 180);
+        model.setCoverHeight(400);
+        QTRY_COMPARE(height(), 300);
+        QVERIFY(isColor(model.index(0, 0).data(BookModel::CoverRole).value<QPixmap>(), Qt::red));
+    }
+
+    // --- Filtros y búsquedas guardadas ----------------------------------------------------------
+
+    void aFilterThatVanishesSearchesAgain()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        BookEdit e;
+        e.language = QStringLiteral("pt");
+        const qint64 id = f.window->model()->workId(0);
+        f.library->edit({ id }, e);
+        QComboBox *box = f.window->filters()->languageBox();
+        QTRY_VERIFY(box->findData(QStringLiteral("pt")) > 0);
+        box->setCurrentIndex(box->findData(QStringLiteral("pt")));
+        QTRY_COMPARE(f.window->model()->rowCount(), 1);
+        e.language = QStringLiteral("es");
+        f.library->edit({ id }, e);
+        QTRY_VERIFY(!f.window->filters()->hasFilter());
+        QTRY_COMPARE(f.window->model()->rowCount(), 3);
+    }
+
+    void savedSearchOfAnotherCollection()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("otros/Gil, Ana - Privado.txt"), "x");
+        f.startWithBooks(3);
+        QTreeWidget *tree = f.window->filters()->tree();
+        tree->setCurrentItem(tree->topLevelItem(1));
+        f.window->askText = [](const QString &, const QString &) { return QStringLiteral("Mis novelas"); };
+        f.action(QStringLiteral("Guardar esta búsqueda…"))->trigger();
+        QTRY_COMPARE(tree->topLevelItemCount(), 3);
+        // Mientras está, la encuentra.
+        tree->setCurrentItem(tree->topLevelItem(2)->child(0));
+        QTRY_VERIFY(f.window->filters()->filter().collectionId.has_value());
+        QVERIFY(f.errors.isEmpty());
+        f.action(QStringLiteral("Quitar la colección…"))->trigger();
+        QTRY_VERIFY(f.window->isWelcomeShown());
+        f.folder = f.path(QStringLiteral("otros"));
+        f.window->welcomeButton()->click();
+        QTRY_COMPARE(f.window->model()->rowCount(), 1);
+        QTRY_VERIFY(!f.library->isScanning());
+        QTRY_COMPARE(tree->topLevelItemCount(), 3);
+        QTest::qWait(300);
+        // La de ahora tiene su número, pero no es ella.
+        tree->setCurrentItem(tree->topLevelItem(2)->child(0));
+        QTRY_COMPARE(f.errors.size(), 1);
+        QVERIFY(f.errors.first().contains(QStringLiteral("«libros»")));
+        QVERIFY(!f.window->filters()->filter().collectionId.has_value());
+    }
+
+    void savingOverAnotherIsAsked()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.window->askText = [](const QString &, const QString &) { return QStringLiteral("De faros"); };
+        f.window->searchBox()->setText(QStringLiteral("faro"));
+        f.action(QStringLiteral("Guardar esta búsqueda…"))->trigger();
+        QTRY_COMPARE(f.window->filters()->savedSearches().size(), 1);
+        const QString before = f.window->filters()->savedSearches().first().data;
+        f.window->searchBox()->setText(QStringLiteral("goleta"));
+        f.answer = false;
+        f.action(QStringLiteral("Guardar esta búsqueda…"))->trigger();
+        QCOMPARE(f.questions.size(), 1);
+        QTest::qWait(200);
+        QCOMPARE(f.window->filters()->savedSearches().first().data, before);
+    }
+
+    // Durante el escaneo el panel se rellena cada poco: no puede quitar lo que se está escribiendo.
+    void refreshingDoesNotDisturbTheFilters()
+    {
+        Fixture f;
+        for (int i = 0; i < 39; ++i)
+            f.book(QStringLiteral("Carpeta %1/a.epub").arg(i, 2, 10, QLatin1Char('0')), QStringLiteral("Libro %1").arg(i), QStringLiteral("Ana"));
+        f.startWithBooks(39);
+        BookEdit e;
+        e.addTags = { QStringLiteral("Aventuras") };
+        f.library->edit({ f.window->model()->workId(0) }, e);
+        QComboBox *tag = f.window->filters()->tagBox();
+        QTRY_VERIFY(tag->findText(QStringLiteral("Aventuras")) > 0);
+        f.window->activateWindow();
+        tag->lineEdit()->setFocus();
+        tag->lineEdit()->selectAll();
+        QTest::keyClicks(tag->lineEdit(), QStringLiteral("xyz"));
+        const QString written = tag->currentText();
+        QTreeWidget *tree = f.window->filters()->tree();
+        tree->verticalScrollBar()->setValue(tree->verticalScrollBar()->maximum());
+        const int scroll = tree->verticalScrollBar()->value();
+        QVERIFY(scroll > 0);
+        e.addTags = { QStringLiteral("Mar") };
+        f.library->edit({ f.window->model()->workId(1) }, e); // para que las etiquetas sean otras
+        QTRY_COMPARE(bookOf(f, f.window->model()->workId(1)).tags.size(), 1);
+        QTest::qWait(400);
+        if (tag->lineEdit()->hasFocus()) // sin ventanas de verdad, el foco no siempre llega
+            QCOMPARE(tag->currentText(), written);
+        QCOMPARE(tree->verticalScrollBar()->value(), scroll);
+    }
+
+    // Tras quitar una colección, la que queda no se da por elegida.
+    void removingTwiceDoesNotTakeTheOther()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("otros/Gil, Ana - Privado.txt"), "x");
+        f.startWithBooks(3);
+        f.folder = f.path(QStringLiteral("otros"));
+        f.action(QStringLiteral("Añadir carpeta…"))->trigger();
+        QTRY_COMPARE(f.window->model()->rowCount(), 4);
+        QTRY_VERIFY(!f.library->isScanning());
+        QTreeWidget *tree = f.window->filters()->tree();
+        QTRY_COMPARE(tree->topLevelItemCount(), 3);
+        QTest::qWait(300);
+        tree->setCurrentItem(tree->topLevelItem(1));
+        f.action(QStringLiteral("Quitar la colección…"))->trigger();
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        f.questions.clear();
+        f.action(QStringLiteral("Quitar la colección…"))->trigger();
+        QVERIFY(f.questions.isEmpty());
+        // Eligiéndola, sí.
+        tree->setCurrentItem(tree->topLevelItem(1));
+        f.answer = false;
+        f.action(QStringLiteral("Quitar la colección…"))->trigger();
+        QCOMPARE(f.questions.size(), 1);
+    }
+
+    // Una búsqueda pedida a la vez que llega un cambio no deja los datos viejos.
+    void searchingWhileAChangeArrives()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const qint64 id = f.window->model()->workId(1);
+        BookEdit e;
+        e.title = QStringLiteral("El faro corregido");
+        connect(f.library.get(), &Library::changed, f.window.get(), [&] { f.window->orderBox()->setCurrentIndex(1); });
+        f.library->edit({ id }, e);
+        QTRY_VERIFY(f.titles().contains(*e.title));
+    }
+
+    // --- Textos que vienen de los libros -----------------------------------------------------------
+
+    void namesAreNotMarkup()
+    {
+        Fixture f;
+        f.book(QStringLiteral("x.epub"), QStringLiteral("<b>Ojo</b> & más"), QStringLiteral("AT&T"));
+        f.startWithBooks(1);
+        QTRY_VERIFY(f.window->model()->index(0, 0).data(Qt::ToolTipRole).toString().contains(QStringLiteral("&lt;b&gt;Ojo")));
+        f.select({ 0 });
+        QTRY_COMPARE(f.window->panel()->titleText(), QStringLiteral("<b>Ojo</b> & más"));
+        f.window->filters()->filterBySeries({ 1, QStringLiteral("AT&T") });
+        bool found = false;
+        for (const QToolButton *chip : f.window->filters()->findChildren<QToolButton *>())
+            found = found || chip->text().contains(QStringLiteral("AT&&T"));
+        QVERIFY(found);
+        BookEdit e;
+        e.publisher = QStringLiteral("x");
+        f.library->edit({ f.window->model()->workId(0) }, e);
+        QTRY_VERIFY(f.undoText().contains(QStringLiteral("&& más")));
+    }
+
+    // Una palabra larguísima no ensancha la ventana.
+    void longWordsDoNotWidenTheWindow()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.chooseRow(1, faro);
+        QTest::qWait(100);
+        const int width = f.window->panel()->minimumWidth();
+        BookEdit e;
+        e.description = QStringLiteral("Más en https://ejemplo.invalid/") + QString(300, QLatin1Char('a'));
+        e.title = QString(300, QLatin1Char('b'));
+        f.library->edit({ f.window->chosenWork() }, e);
+        QTRY_COMPARE(f.window->panel()->titleText(), *e.title);
+        QTest::qWait(200);
+        QVERIFY2(f.window->panel()->minimumWidth() < width * 2, qPrintable(QString::number(f.window->panel()->minimumWidth())));
+        // Y una descripción enorme se enseña recortada, sin parar la ventana.
+        e.description = QStringLiteral("Una descripción muy larga. ").repeated(100000);
+        f.library->edit({ f.window->chosenWork() }, e);
+        QElapsedTimer timer;
+        timer.start();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->panel()->book() && f.window->panel()->book()->description.size() > 1000000, 15000);
+        for (const QLabel *label : f.window->panel()->findChildren<QLabel *>())
+            QVERIFY(label->text().size() < 20000);
+    }
+
+    void translatorsAreNotAuthors()
+    {
+        Fixture f;
+        EpubOptions o;
+        o.metadata = "<dc:title>Faro</dc:title><dc:creator>Julio Ferrán</dc:creator><dc:contributor opf:role='trl'>Eva Nadal</dc:contributor>";
+        f.write(QStringLiteral("libros/a.epub"), makeEpub(o));
+        f.startWithBooks(1);
+        f.select({ 0 });
+        QTRY_COMPARE(f.window->panel()->titleText(), QStringLiteral("Faro"));
+        const BookView book = *f.window->panel()->book();
+        QCOMPARE(book.authors, (QStringList { QStringLiteral("Julio Ferrán"), QStringLiteral("Eva Nadal (traductor)") }));
+        QCOMPARE(book.people[1].name, QStringLiteral("Eva Nadal"));
+        f.window->panel()->editButton()->click();
+        auto *dialog = f.dialog<EditDialog>();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->authorsEdit()->text(), QStringLiteral("Julio Ferrán"));
+    }
+
+    // --- Lo demás -----------------------------------------------------------------------------------
+
+    // Los problemas, de uno en uno.
+    void problemsAreNotStacked()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        int depth = 0, deepest = 0, shown = 0;
+        f.window->showError = [&](const QString &) {
+            ++depth;
+            ++shown;
+            deepest = std::max(deepest, depth);
+            QTest::qWait(50);
+            --depth;
+        };
+        QTimer::singleShot(0, f.library.get(), [&] {
+            // Como llegan de los otros hilos: cada uno en su turno.
+            for (int i = 0; i < 4; ++i)
+                QMetaObject::invokeMethod(f.library.get(), [&] { emit f.library->problem(QStringLiteral("igual")); }, Qt::QueuedConnection);
+        });
+        QTimer::singleShot(20, f.library.get(), [&] { emit f.library->problem(QStringLiteral("otro")); });
+        QTRY_COMPARE(shown, 2);
+        QTest::qWait(100);
+        QCOMPARE(shown, 2);
+        QCOMPARE(deepest, 1);
+    }
+
+    // Unir dos autores con un nombre nuevo es una sola operación: se deshace de una vez.
+    void mergingWithANewNameIsOneStep()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.book(QStringLiteral("Sur/mal.epub"), QStringLiteral("Mareas"), QStringLiteral("Jullio Ferrán"));
+        f.startWithBooks(4);
+        f.action(QStringLiteral("Autores…"))->trigger();
+        auto *dialog = f.dialog<AuthorsDialog>();
+        QVERIFY(dialog);
+        QTRY_COMPARE(dialog->model()->rowCount(), 3);
+        dialog->similarBox()->setChecked(true);
+        dialog->view()->selectAll();
+        dialog->askName = [](const QStringList &, const QString &) { return QStringLiteral("Julio C. Ferrán"); };
+        dialog->mergeButton()->click();
+        QTRY_VERIFY(!f.undoText().isEmpty());
+        auto store = Store::open(f.path(QStringLiteral("datos/c.sqlite")));
+        QCOMPARE(store->authors().size(), 2);
+        QTest::qWait(200);
+        f.undo();
+        QTRY_COMPARE(store->authors().size(), 3);
+        QTRY_VERIFY(f.undoText().isEmpty());
+    }
+
+    // Al cambiar el tema, los recuentos del panel cambian de color con lo demás.
+    void themeChange()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QPalette before = QApplication::palette();
+        QPalette dark = before;
+        dark.setColor(QPalette::PlaceholderText, QColor(1, 200, 3));
+        f.window->filters()->setPalette(dark);
+        QTreeWidgetItem *item = f.window->filters()->tree()->topLevelItem(0);
+        QCOMPARE(item->foreground(1).color().rgb(), QColor(1, 200, 3).rgb());
+    }
+
+    void fromTheListToTheCovers()
+    {
+        Fixture f;
+        for (int i = 0; i < 300; ++i)
+            f.write(QStringLiteral("libros/Nadal, Eva - Viaje %1.txt").arg(i, 3, 10, QLatin1Char('0')), "hola");
+        f.startWithBooks(300);
+        f.window->setCoverView(false);
+        QTableView *table = f.window->table();
+        table->scrollTo(f.window->model()->index(200, 0));
+        QTest::qWait(100);
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(f.window->model()->index(200, 1)).center());
+        QCOMPARE(f.window->selectedWorks().size(), 1);
+        f.window->setCoverView(true);
+        QTest::qWait(100);
+        QListView *list = f.window->coverList();
+        QVERIFY(list->viewport()->rect().intersects(list->visualRect(f.window->model()->index(200, 0))));
+        QTest::keyClick(list, Qt::Key_Right);
+        QCOMPARE(list->currentIndex().row(), 201);
+    }
+
+    // El libro que se miraba sigue a la vista al ir a las portadas aunque la ventana haya cambiado de tamaño
+    // mientras tanto, y también al cambiarla con las portadas puestas.
+    void resizingKeepsThePlace()
+    {
+        Fixture f;
+        for (int i = 0; i < 300; ++i)
+            f.write(QStringLiteral("libros/Nadal, Eva - Viaje %1.txt").arg(i, 3, 10, QLatin1Char('0')), "hola");
+        f.startWithBooks(300);
+        QListView *list = f.window->coverList();
+        const auto visible = [&](int row) {
+            return list->viewport()->rect().intersects(list->visualRect(f.window->model()->index(row, 0)));
+        };
+        for (const QSize size : { QSize(1400, 600), QSize(1000, 900), QSize(1250, 500) }) {
+            f.window->setCoverView(false);
+            QTest::qWait(50);
+            f.window->resize(size);
+            QTest::qWait(50);
+            f.window->table()->scrollTo(f.window->model()->index(200, 0));
+            QTest::mouseClick(f.window->table()->viewport(), Qt::LeftButton, {},
+                f.window->table()->visualRect(f.window->model()->index(200, 1)).center());
+            QCOMPARE(f.window->selectedWorks().size(), 1);
+            f.window->setCoverView(true);
+            QTest::qWait(100);
+            QVERIFY2(visible(200), qPrintable(QStringLiteral("a las portadas, %1").arg(size.width())));
+        }
+        for (const QSize size : { QSize(1600, 700), QSize(950, 700), QSize(1300, 1000), QSize(1100, 420) }) {
+            f.window->resize(size);
+            QTest::qWait(100);
+            QVERIFY2(visible(200), qPrintable(QStringLiteral("con las portadas, %1").arg(size.width())));
+        }
+    }
+
+    // Con cualquier letra, los botones de corregir están en la pantalla.
+    void theEditorFits_data()
+    {
+        QTest::addColumn<int>("points");
+        for (const int points : { 9, 18, 32 })
+            QTest::addRow("%d", points) << points;
+    }
+
+    void theEditorFits()
+    {
+        QFETCH(int, points);
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const QFont before = QApplication::font();
+        QFont font = before;
+        font.setPointSize(points);
+        QApplication::setFont(font);
+        f.chooseRow(1, faro);
+        f.window->panel()->editButton()->click();
+        auto *dialog = f.dialog<EditDialog>();
+        QVERIFY(dialog);
+        const QSize screen = dialog->screen()->availableSize();
+        QApplication::setFont(before);
+        QVERIFY2(dialog->height() <= screen.height(), qPrintable(QString::number(dialog->height())));
+        QVERIFY(dialog->minimumSizeHint().height() <= screen.height());
+        for (const QPushButton *button : dialog->findChildren<QPushButton *>()) {
+            if (button->isVisible())
+                QVERIFY(dialog->rect().contains(QRect(button->mapTo(dialog, QPoint()), button->size())));
+        }
+    }
+
+    void damagedSettings()
+    {
+        for (const QByteArray &ini : { QByteArray("letra=5000\n"), QByteArray("letra=-4\n"), QByteArray("letra=1\n"),
+                 QByteArray("letra=x\norden=99\ntamano_portadas=abc\nventana=@ByteArray(basura)\npaneles=@ByteArray(basura)\nportadas=quiza\n") }) {
+            Fixture f;
+            f.threeBooks();
+            f.write(QStringLiteral("ajustes.ini"), "[General]\n" + ini);
+            f.start();
+            QTRY_VERIFY(f.window->isWelcomeShown());
+            QVERIFY(QApplication::font().pointSize() >= 7 && QApplication::font().pointSize() <= 32);
+            f.settings->setFontSize(0);
+            f.start(); // que las demás pruebas no hereden la letra
+            QTRY_VERIFY(f.window->isWelcomeShown());
+        }
+    }
+
+    // Cada atajo de los que se ven a la vez es de una sola cosa, en los dos idiomas.
+    void mnemonicsDoNotClash_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::newRow("es") << QStringLiteral("es");
+        QTest::newRow("en") << QStringLiteral("en");
+    }
+
+    void mnemonicsDoNotClash()
+    {
+        QFETCH(QString, language);
+        QTranslator translator;
+        QVERIFY(language == QLatin1String("es") || translator.load(QStringLiteral(QM_DIR "/libros_en.qm")));
+        if (language != QLatin1String("es"))
+            QApplication::installTranslator(&translator);
+        {
+            Fixture f;
+            f.threeBooks();
+            f.start();
+            QTRY_VERIFY_WITH_TIMEOUT(f.window->isWelcomeShown(), 15000);
+            f.window->welcomeButton()->click();
+            QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+            QTRY_VERIFY_WITH_TIMEOUT(!f.library->isScanning(), 15000);
+            const auto check = [](const QStringList &texts) {
+                QMap<QChar, QString> used;
+                for (const QString &text : texts) {
+                    for (qsizetype i = 0; i + 1 < text.size(); ++i) {
+                        if (text[i] != QLatin1Char('&'))
+                            continue;
+                        const QChar c = text[++i].toLower();
+                        if (c == QLatin1Char('&'))
+                            continue;
+                        QVERIFY2(!used.contains(c), qPrintable(used.value(c) + QStringLiteral(" / ") + text));
+                        used.insert(c, text);
+                    }
+                }
+            };
+            for (const bool many : { false, true }) {
+                f.select(many ? QList<int> { 0, 1 } : QList<int> { 0 });
+                QTRY_VERIFY(many ? f.window->panel()->isShowingSelection() : f.window->panel()->workId() != 0);
+                QStringList texts;
+                for (const QAction *menu : f.window->menuBar()->actions())
+                    texts << menu->text();
+                for (const QPushButton *button : f.window->findChildren<QPushButton *>()) {
+                    if (button->isVisible())
+                        texts << button->text();
+                }
+                for (const QLabel *label : f.window->findChildren<QLabel *>()) {
+                    if (label->isVisible() && label->buddy())
+                        texts << label->text();
+                }
+                check(texts);
+                if (QTest::currentTestFailed())
+                    return;
+            }
+            for (const QAction *menu : f.window->menuBar()->actions()) {
+                QStringList texts;
+                for (const QAction *action : menu->menu()->actions())
+                    texts << action->text();
+                check(texts);
+                if (QTest::currentTestFailed())
+                    return;
+            }
+        }
+        QApplication::removeTranslator(&translator);
     }
 
     void everyTextIsTranslated_data()

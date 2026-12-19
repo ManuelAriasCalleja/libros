@@ -69,7 +69,7 @@ jobs:
         shell: bash
         run: grep -hE -A4 "^(FAIL|XPASS|Totals)" build*/informe-*.txt || true
 
-  # Windows con MinGW (GCC para Windows). El paquete para instalar llega en la fase 5.
+  # Windows con MinGW (GCC para Windows), que es con el que se hace el instalador.
   windows-mingw:
     runs-on: windows-latest
     steps:
@@ -103,3 +103,72 @@ jobs:
         if: failure()
         shell: bash
         run: grep -hE -A4 "^(FAIL|XPASS|Totals)" build*/informe-*.txt || true
+
+      - name: Juntar lo que necesita el programa
+        shell: bash
+        run: |
+          mkdir paquete
+          # Con Qt 6.5 o posterior, los ejecutables quedan en la raíz de la compilación.
+          cp build-release/libros.exe build-release/libros-cli.exe packaging/LICENCIAS.txt packaging/LGPL-3.txt paquete/
+          cp LICENSE paquete/GPL-3.txt
+          windeployqt --release --compiler-runtime --no-opengl-sw --no-system-d3d-compiler --translations es,en paquete/libros.exe paquete/libros-cli.exe
+          # De los controladores de bases de datos, solo el de SQLite.
+          find paquete/sqldrivers -name '*.dll' ! -name 'qsqlite.dll' -delete
+
+      - name: Hacer el instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version=6.4.3 -y --no-progress }
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+)' | Select-Object -First 1).Matches[0].Groups[1].Value
+          & $iscc "/DVersion=$version" "/DSource=$pwd\paquete" "/DOutput=$pwd\salida" packaging\windows\libros.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Probar el instalador
+        shell: pwsh
+        run: packaging\windows\probar.ps1 -Installer (Get-ChildItem salida\*.exe).FullName
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: salida/*.exe
+          if-no-files-found: error
+
+  # El paquete y el instalador de Linux: se hacen en Debian 12 y se prueban en sistemas sin Qt, con
+  # lo que trae cualquier escritorio.
+  paquete-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar y empaquetar
+        run: |
+          mkdir salida
+          version=$(grep -oP '^\s+VERSION \K\d+\.\d+\.\d+' CMakeLists.txt)
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/salida":/out debian:12 bash /src/packaging/linux/en-contenedor.sh "$version"
+
+      - name: Probar en Debian 12
+        run: |
+          docker run --rm -v "$PWD":/src:ro debian:12 bash -c '
+            set -e
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends libegl1 libgl1 libfontconfig1 libx11-xcb1 libwayland-client0 fonts-dejavu-core > /dev/null
+            bash /src/packaging/linux/probar.sh /src/salida/*.tar.gz
+            # Como un usuario cualquiera: es como se instala, y a root todo le está permitido.
+            setpriv --reuid=65534 --regid=65534 --clear-groups bash /src/packaging/linux/probar-instalador.sh /src/salida/*.run'
+
+      - name: Probar en Fedora
+        run: |
+          docker run --rm -v "$PWD":/src:ro fedora:43 bash -c '
+            set -e
+            dnf install -y -q libglvnd-egl libglvnd-glx fontconfig libX11-xcb libwayland-client dejavu-sans-fonts util-linux > /dev/null
+            bash /src/packaging/linux/probar.sh /src/salida/*.tar.gz
+            # Como un usuario cualquiera: es como se instala, y a root todo le está permitido.
+            setpriv --reuid=65534 --regid=65534 --clear-groups bash /src/packaging/linux/probar-instalador.sh /src/salida/*.run'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquete-linux
+          path: |
+            salida/*.tar.gz
+            salida/*.run
+          if-no-files-found: error

@@ -327,6 +327,102 @@ private slots:
         QCOMPARE(f.bookAt(QStringLiteral("A/Otro libro.pdf"))->title, QStringLiteral("Otro libro"));
     }
 
+    // La portada del OPF de una carpeta compartida es solo de su libro; y si se queda solo, es el suyo.
+    void sharedFolderSignatures()
+    {
+        Fixture f;
+        f.write(QStringLiteral("A/Niebla.pdf"), "%PDF-1.4");
+        f.write(QStringLiteral("A/Otro faro.pdf"), "%PDF-1.4 b");
+        f.write(QStringLiteral("A/metadata.opf"), opf(QStringLiteral("Niebla"), QStringLiteral("Eva Nadal")));
+        f.write(QStringLiteral("A/cover.jpg"), "imagen");
+        f.scan();
+        const auto external = [&](const QString &path) {
+            return f.store->scalar(QStringLiteral("SELECT firma_externa FROM fichero WHERE ruta = ?"), { path }).toLongLong();
+        };
+        QVERIFY(external(QStringLiteral("A/Niebla.pdf")) != 0);
+        QCOMPARE(external(QStringLiteral("A/Otro faro.pdf")), 0);
+        // Calibre cambia la portada: es otra cosa.
+        const qint64 before = external(QStringLiteral("A/Niebla.pdf"));
+        f.write(QStringLiteral("A/cover.jpg"), "otra imagen");
+        f.scan();
+        QVERIFY(external(QStringLiteral("A/Niebla.pdf")) != before);
+
+        f.write(QStringLiteral("B/aaa.pdf"), "%PDF-1.4 c");
+        f.write(QStringLiteral("B/bbb.pdf"), "%PDF-1.4 d");
+        f.write(QStringLiteral("B/metadata.opf"), opf(QStringLiteral("Niebla azul"), QStringLiteral("Eva Nadal")));
+        f.scan();
+        QCOMPARE(external(QStringLiteral("B/aaa.pdf")), 0);
+        QVERIFY(QFile::remove(f.path(QStringLiteral("B/bbb.pdf"))));
+        f.scan();
+        QCOMPARE(f.bookAt(QStringLiteral("B/aaa.pdf"))->title, QStringLiteral("Niebla azul"));
+    }
+
+    // Que no se pueda leer en un momento lo que dice Calibre no es que no diga nada.
+    void calibreThatCannotBeReadForAMoment()
+    {
+        Fixture f;
+        f.write(QStringLiteral("x/uno.pdf"), "%PDF-1.4");
+        f.write(QStringLiteral("x/metadata.opf"), opf(QStringLiteral("Título OPF"), QStringLiteral("Eva Nadal")));
+        f.write(QStringLiteral("B/Niebla (1)/Niebla.pdf"), "%PDF-1.4 n");
+        {
+            CalibreLibrary library(f.path(QStringLiteral("B/metadata.db")));
+            library.add(1, QStringLiteral("Niebla de Calibre"), QStringLiteral("Julio Ferrán"), QStringLiteral("Niebla (1)"), QStringLiteral("Niebla"), QStringLiteral("PDF"));
+        }
+        const auto lock = [&](bool on) {
+            for (const char *name : { "x/metadata.opf", "B/metadata.db" })
+                QFile::setPermissions(f.path(QString::fromLatin1(name)), on ? QFile::Permissions() : QFile::ReadOwner | QFile::WriteOwner);
+        };
+        lock(true);
+        if (QFileInfo(f.path(QStringLiteral("x/metadata.opf"))).isReadable()) {
+            lock(false);
+            QSKIP("Aquí los permisos no impiden leer.");
+        }
+        f.scan(); // recién llegados, y todavía no se puede
+        lock(false);
+        f.scan();
+        QCOMPARE(f.bookAt(QStringLiteral("x/uno.pdf"))->title, QStringLiteral("Título OPF"));
+        QCOMPARE(f.bookAt(QStringLiteral("B/Niebla (1)/Niebla.pdf"))->title, QStringLiteral("Niebla de Calibre"));
+        // Ya catalogados, deja de poderse un rato: se queda lo que se sabía.
+        lock(true);
+        f.scan();
+        QCOMPARE(f.bookAt(QStringLiteral("x/uno.pdf"))->title, QStringLiteral("Título OPF"));
+        QCOMPARE(f.bookAt(QStringLiteral("B/Niebla (1)/Niebla.pdf"))->title, QStringLiteral("Niebla de Calibre"));
+        lock(false);
+        f.scan();
+        QCOMPARE(f.bookAt(QStringLiteral("B/Niebla (1)/Niebla.pdf"))->title, QStringLiteral("Niebla de Calibre"));
+    }
+
+    // Bases de datos raras: una etiqueta nula, tablas que faltan, o una vista que no se acaba nunca.
+    void strangeDatabases()
+    {
+        Fixture f;
+        f.write(QStringLiteral("A/Niebla (1)/Niebla.pdf"), "%PDF-1.4 a");
+        f.write(QStringLiteral("B/Faro (1)/Faro.pdf"), "%PDF-1.4 b");
+        f.write(QStringLiteral("C/Mar (1)/Mar.pdf"), "%PDF-1.4 c");
+        {
+            CalibreLibrary library(f.path(QStringLiteral("A/metadata.db")));
+            library.add(1, QStringLiteral("Niebla azul"), QStringLiteral("Eva Nadal"), QStringLiteral("Niebla (1)"), QStringLiteral("Niebla"), QStringLiteral("PDF"));
+            library.exec(QStringLiteral("INSERT INTO tags VALUES (1, NULL)"));
+            library.exec(QStringLiteral("INSERT INTO books_tags_link VALUES (1, 1, 1)"));
+        }
+        {
+            CalibreLibrary library(f.path(QStringLiteral("B/metadata.db")));
+            library.add(1, QStringLiteral("El faro"), QStringLiteral("Eva Nadal"), QStringLiteral("Faro (1)"), QStringLiteral("Faro"), QStringLiteral("PDF"));
+            for (const char *table : { "identifiers", "books_languages_link", "ratings" })
+                library.exec(QStringLiteral("DROP TABLE %1").arg(QLatin1String(table)));
+        }
+        {
+            CalibreLibrary library(f.path(QStringLiteral("C/metadata.db")));
+            library.exec(QStringLiteral("DROP TABLE books"));
+            library.exec(QStringLiteral("CREATE VIEW books AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) "
+                                        "SELECT i AS id, 'x' AS title, '' AS pubdate, 1.0 AS series_index, '' AS path FROM n WHERE i < 0"));
+        }
+        f.scan();
+        QCOMPARE(f.bookAt(QStringLiteral("A/Niebla (1)/Niebla.pdf"))->title, QStringLiteral("Niebla azul"));
+        QCOMPARE(f.bookAt(QStringLiteral("B/Faro (1)/Faro.pdf"))->title, QStringLiteral("El faro"));
+        QCOMPARE(f.bookAt(QStringLiteral("C/Mar (1)/Mar.pdf"))->title, QStringLiteral("Mar"));
+    }
+
     void placeholdersDoNotHideRealData()
     {
         Fixture f;
@@ -391,7 +487,8 @@ private slots:
         f.write(QStringLiteral("F/Ferrán, Julio - Cinco.htm"), "<html>hola</html>");
         f.write(QStringLiteral("F/Ferrán, Julio - Seis.txt"), "Érase una vez");
         f.write(QStringLiteral("F/Ferrán, Julio - Siete.djvu"), "AT&TFORM....");
-        f.write(QStringLiteral("F/Ferrán, Julio - Ocho.cbr"), "PK\x03\x04...");
+        f.write(QStringLiteral("F/Ferrán, Julio - Ocho.cbr"),
+            ZipBuilder().add(QStringLiteral("01.jpg"), "x").build());
         f.write(QStringLiteral("F/Ferrán, Julio - Nueve.docx"), "PK\x03\x04...");
         f.write(QStringLiteral("F/portada.jpg"), "no es un libro");
         const ScanSummary s = f.scan();

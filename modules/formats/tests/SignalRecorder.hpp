@@ -37,6 +37,7 @@ public:
     bool isEmpty() const { return calls_.empty(); }
     int size() const { return int(calls_.size()); }
     void clear() { calls_.clear(); }
+    const std::vector<std::tuple<std::decay_t<Args>...>> &all() const { return calls_; }
     const std::tuple<std::decay_t<Args>...> &first() const { return calls_.front(); }
     const std::tuple<std::decay_t<Args>...> &last() const { return calls_.back(); }
 

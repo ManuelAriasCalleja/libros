@@ -52,6 +52,10 @@ private slots:
     {
         QCOMPARE(stripHtml(QStringLiteral("<p>Uno&nbsp;&amp; dos</p><p>tres<br/>cuatro</p>")),
             QStringLiteral("Uno & dos\ntres\ncuatro"));
+        QCOMPARE(stripHtml(QStringLiteral("P&auml;ivi &iuml; &middot; &Ccedil; &ordm; canci&oacute;n &#8212; &#x41;")),
+            QStringLiteral("Päivi ï · Ç º canción — A"));
+        QCOMPARE(decodeEntities(QStringLiteral("a & b &noexiste; &#0; &#xD800; &amp;amp; &thetasym; &AElig;")),
+            QStringLiteral("a & b &noexiste; &#0; &#xD800; &amp; ϑ Æ"));
         QCOMPARE(stripHtml(QStringLiteral("&amp;lt;no es una etiqueta&amp;gt;")),
             QStringLiteral("&lt;no es una etiqueta&gt;"));
     }
@@ -135,7 +139,8 @@ private slots:
         row("Quidam - [La saga del faro 01] Volumen A [12345] (r1.3).epub", "Volumen A", "Quidam",
             "La saga del faro");
         row("Varios/Ferrán, Julio - Una niebla amarga- Julio Ferrán.epub", "Una niebla amarga", "Ferrán, Julio");
-        row("Ferrán, Julio, Sir/Faros/1234.epub", "1234", "Ferrán, Julio, Sir");
+        row("Ferrán, Julio, Sir/Faros/1234.epub", "Faros", "Ferrán, Julio, Sir");
+        row("Ferrán, Julio, Sir/Faros/1984.epub", "1984", "Ferrán, Julio, Sir");
         row("faro-rojo.epub", "faro-rojo", "");
     }
 
@@ -161,6 +166,15 @@ private slots:
         QCOMPARE(normalizeIsbn(QStringLiteral("080442957X")), QStringLiteral("9780804429573"));
         QCOMPARE(normalizeIsbn(QStringLiteral("9780306406158")), QString()); // dígito de control
         QCOMPARE(normalizeIsbn(QStringLiteral("f3a1c2d4-1234-5678")), QString());
+        for (const char *text : { "ISBN 13 978 0 306 40615 7", "ISBN-13: 978-0-306-40615-7", "ISBN13 9780306406157", "ISBN9780306406157",
+                 "ISBN-10 0-306-40615-2", "ISBN 0 306 40615 2 (rústica)", "0306406152 9780306406157", "9780804429573x 978-0-306-40615-7",
+                 "978\xe2\x80\x90" "0\xe2\x80\x90" "306\xe2\x80\x90" "40615\xe2\x80\x90" "7" })
+            QCOMPARE(normalizeIsbn(QString::fromUtf8(text)), QStringLiteral("9780306406157"));
+        // Los identificadores al azar no son ISBN, por muchas cifras que tengan.
+        for (const char *text : { "urn:uuid:0306406152ab-4123-8123-812345678901", "5f0306406152", "a9780306406157", "9780306406157b",
+                 "97803064061570", "0000000000", "X306406152", "03064X6152" })
+            QCOMPARE(normalizeIsbn(QString::fromUtf8(text)), QString());
+        QVERIFY(normalizeIsbn(QString(200000, QLatin1Char('1'))).isEmpty());
     }
 
     void language()
@@ -173,7 +187,15 @@ private slots:
 
     void date()
     {
-        QCOMPARE(normalizeDate(QStringLiteral("2010-05-31T22:00:00+00:00")), QStringLiteral("2010-05-31"));
+        // Con hora y zona, el día es el de aquí: es como lo enseña quien lo escribió (Calibre).
+        for (const char *text : { "2010-05-31T22:00:00+00:00", "2009-12-31 23:00:00+00:00", "2010-01-01T04:30:00Z", "2010-06-30T20:00:00.123+0200" }) {
+            QString iso = QString::fromLatin1(text).replace(QLatin1Char(' '), QLatin1Char('T')).replace(QStringLiteral(".123+0200"), QStringLiteral("+02:00"));
+            QCOMPARE(normalizeDate(QString::fromLatin1(text)), QDateTime::fromString(iso, Qt::ISODate).toLocalTime().date().toString(Qt::ISODate));
+        }
+        QCOMPARE(normalizeDate(QStringLiteral("2001-05-03T00:00:00+00:00")), QStringLiteral("2001-05-03"));
+        QCOMPARE(normalizeDate(QStringLiteral("20010503")), QStringLiteral("2001-05-03"));
+        for (const char *text : { "12051998", "12345", "2000000000008", "20011399" })
+            QCOMPARE(normalizeDate(QString::fromLatin1(text)), QString());
         QCOMPARE(normalizeDate(QStringLiteral("1605")), QStringLiteral("1605"));
         QCOMPARE(normalizeDate(QStringLiteral("2010-13-01")), QStringLiteral("2010"));
         QCOMPARE(normalizeDate(QStringLiteral("0101-01-01T00:00:00+00:00")), QString());

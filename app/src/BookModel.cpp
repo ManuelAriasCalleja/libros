@@ -1,6 +1,9 @@
 #include "BookModel.hpp"
 
+#include "libros/Values.hpp"
+
 #include "LanguageNames.hpp"
+#include "PlainText.hpp"
 
 #include <algorithm>
 
@@ -41,6 +44,33 @@ void BookModel::setResults(const QList<qint64> &workIds)
         requested_.clear();
     }
     endResetModel();
+}
+
+void BookModel::setCoverHeight(int height)
+{
+    // Unos pocos tamaños, para no volver a pedirlas con cada paso del deslizador.
+    constexpr int heights[] { 90, 180 };
+    const auto *fits = std::find_if(std::begin(heights), std::end(heights), [&](int h) { return h >= height; });
+    const int wanted = fits == std::end(heights) ? 0 : *fits;
+    if (wanted == coverHeight_)
+        return;
+    coverHeight_ = wanted;
+    pixmaps_.clear();
+    coverRequested_.clear();
+    if (!ids_.isEmpty())
+        emit dataChanged(index(0, 0), index(int(ids_.size()) - 1, 0), { CoverRole });
+}
+
+const QPixmap *BookModel::coverOf(const SearchRow &row) const
+{
+    const Cover *cover = pixmaps_.object(row.workId);
+    return cover && cover->key == row.file.coverKey ? &cover->pixmap : nullptr;
+}
+
+bool BookModel::hasNoCover(const SearchRow &row) const
+{
+    const auto it = withoutCover_.constFind(row.workId);
+    return it != withoutCover_.constEnd() && *it == row.file.coverKey;
 }
 
 void BookModel::invalidate()
@@ -106,12 +136,19 @@ void BookModel::onRows(const QList<SearchRow> &rows)
 
 void BookModel::onCover(qint64 workId, const QImage &image)
 {
-    if (!coverRequested_.remove(workId))
+    const auto requested = coverRequested_.constFind(workId);
+    if (requested == coverRequested_.constEnd())
         return;
-    if (image.isNull())
-        withoutCover_.insert(workId);
-    else
-        pixmaps_.insert(workId, new QPixmap(QPixmap::fromImage(image)), int(image.sizeInBytes()));
+    const quint64 key = *requested;
+    coverRequested_.erase(requested);
+    if (image.isNull()) {
+        withoutCover_.insert(workId, key);
+    } else {
+        const QImage shown = coverHeight_ > 0 && image.height() > coverHeight_
+            ? image.scaledToHeight(coverHeight_, Qt::SmoothTransformation)
+            : image;
+        pixmaps_.insert(workId, new Cover { key, QPixmap::fromImage(shown) }, int(shown.sizeInBytes()));
+    }
     if (const int row = rowOf(workId); row >= 0)
         emit dataChanged(index(row, 0), index(row, 0), { CoverRole });
 }
@@ -129,15 +166,15 @@ QVariant BookModel::data(const QModelIndex &index, int role) const
 
     switch (role) {
     case CoverRole:
-        if (const QPixmap *pixmap = pixmaps_.object(id))
+        if (const QPixmap *pixmap = coverOf(*row))
             return *pixmap;
-        if (!withoutCover_.contains(id) && !coverRequested_.contains(id)) {
-            coverRequested_.insert(id);
+        if (!hasNoCover(*row) && coverRequested_.value(id, ~row->file.coverKey) != row->file.coverKey) {
+            coverRequested_.insert(id, row->file.coverKey);
             covers_.request(id, row->file);
         }
         return {};
     case CoverPendingRole:
-        return !withoutCover_.contains(id) && !pixmaps_.contains(id);
+        return !hasNoCover(*row) && !coverOf(*row);
     case TitleRole:
         return row->title;
     case AuthorRole:
@@ -148,7 +185,7 @@ QVariant BookModel::data(const QModelIndex &index, int role) const
         QString text = row->title;
         if (!row->authors.isEmpty())
             text += QLatin1Char('\n') + row->authors;
-        return QString(text + QLatin1Char('\n') + row->location);
+        return plainToolTip(text + QLatin1Char('\n') + row->location);
     }
     case Qt::DisplayRole:
         break;
@@ -163,7 +200,7 @@ QVariant BookModel::data(const QModelIndex &index, int role) const
         return row->authors;
     case SeriesColumn:
         return row->seriesIndex && !row->series.isEmpty()
-            ? QStringLiteral("%1 %2").arg(row->series).arg(*row->seriesIndex)
+            ? QStringLiteral("%1 %2").arg(row->series, plainNumber(*row->seriesIndex))
             : row->series;
     case FormatColumn:
         return formatName(row->formats);

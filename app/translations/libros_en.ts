@@ -2,6 +2,116 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="es">
 <context>
+    <name>Backups</name>
+    <message>
+        <source>No se ha podido hacer la copia de seguridad del catálogo. Puede que no quede sitio en el disco.</source>
+        <translation>The catalog could not be backed up. The disk may be full.</translation>
+    </message>
+    <message>
+        <source>Esta copia de seguridad está estropeada. El catálogo no se ha tocado.</source>
+        <translation>This backup is damaged. The catalog has not been changed.</translation>
+    </message>
+    <message>
+        <source>No se ha podido recuperar la copia. Comprueba que queda sitio en el disco.</source>
+        <translation>The backup could not be restored. Check that there is enough disk space.</translation>
+    </message>
+    <message>
+        <source>Esta copia de seguridad es de una versión más moderna del programa. Actualiza el programa para usarla.</source>
+        <translation>This backup was made by a newer version of the program. Update the program to use it.</translation>
+    </message>
+    <message>
+        <source>No se ha podido recuperar la copia: no se puede escribir en la carpeta del catálogo.</source>
+        <translation>The backup could not be restored: the catalog folder is not writable.</translation>
+    </message>
+    <message>
+        <source>El catálogo está abierto en otro programa. Ciérralo y vuelve a intentarlo.</source>
+        <translation>The catalog is open in another program. Close it and try again.</translation>
+    </message>
+</context>
+<context>
+    <name>Export</name>
+    <message>
+        <source>La carpeta en la que quieres guardar no existe.</source>
+        <translation>The folder you want to save to does not exist.</translation>
+    </message>
+    <message>
+        <source>Ahí están los libros de «%1», y el programa no escribe en las carpetas de libros. Elige otra carpeta.</source>
+        <translation>The books of “%1” are there, and the program never writes to book folders. Choose another folder.</translation>
+    </message>
+    <message>
+        <source>Ahí está el catálogo del programa. Elige otra carpeta.</source>
+        <translation>The program’s catalog is there. Choose another folder.</translation>
+    </message>
+    <message>
+        <source>Título</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Autores</source>
+        <translation>Authors</translation>
+    </message>
+    <message>
+        <source>Serie</source>
+        <translation>Series</translation>
+    </message>
+    <message>
+        <source>Número</source>
+        <translation>Number</translation>
+    </message>
+    <message>
+        <source>Idioma</source>
+        <translation>Language</translation>
+    </message>
+    <message>
+        <source>Editorial</source>
+        <translation>Publisher</translation>
+    </message>
+    <message>
+        <source>Fecha</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>ISBN</source>
+        <translation>ISBN</translation>
+    </message>
+    <message>
+        <source>Etiquetas</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Valoración</source>
+        <translation>Rating</translation>
+    </message>
+    <message>
+        <source>Formatos</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>Colecciones</source>
+        <translation>Collections</translation>
+    </message>
+    <message>
+        <source>Ficheros</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Datos incompletos</source>
+        <translation>Incomplete data</translation>
+    </message>
+    <message>
+        <source>Sí</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>No se ha podido guardar el fichero. Comprueba que tienes permiso para escribir en esa carpeta y que queda sitio en el disco.</source>
+        <translation>The file could not be saved. Check that you are allowed to write to that folder and that there is enough disk space.</translation>
+    </message>
+</context>
+<context>
     <name>Issue</name>
     <message>
         <source>El fichero está vacío</source>
@@ -99,11 +209,11 @@
     </message>
     <message>
         <source>No se puede abrir el catálogo de libros.</source>
-        <translation>The book catalogue cannot be opened.</translation>
+        <translation>The book catalog cannot be opened.</translation>
     </message>
     <message>
         <source>Este libro ya no está en el catálogo.</source>
-        <translation>This book is no longer in the catalogue.</translation>
+        <translation>This book is no longer in the catalog.</translation>
     </message>
     <message>
         <source>Este libro ya no está en su carpeta. Pulsa «Actualizar» para buscarlo de nuevo.</source>
@@ -119,18 +229,25 @@
     </message>
 </context>
 <context>
+    <name>Session</name>
+    <message>
+        <source>Se ha recuperado la copia de seguridad.</source>
+        <translation>The backup has been restored.</translation>
+    </message>
+</context>
+<context>
     <name>Store</name>
     <message>
         <source>Ha fallado el catálogo de libros.</source>
-        <translation>The book catalogue has failed.</translation>
+        <translation>The book catalog has failed.</translation>
     </message>
     <message>
         <source>No se puede crear la carpeta del catálogo.</source>
-        <translation>The catalogue folder cannot be created.</translation>
+        <translation>The catalog folder cannot be created.</translation>
     </message>
     <message>
         <source>No se puede abrir el catálogo de libros.</source>
-        <translation>The book catalogue cannot be opened.</translation>
+        <translation>The book catalog cannot be opened.</translation>
     </message>
     <message>
         <source>La instalación del programa no está completa.</source>
@@ -138,15 +255,15 @@
     </message>
     <message>
         <source>El catálogo está en una carpeta que no admite bases de datos.</source>
-        <translation>The catalogue is in a folder that does not support databases.</translation>
+        <translation>The catalog is in a folder that does not support databases.</translation>
     </message>
     <message>
         <source>El fichero no es un catálogo de Libros.</source>
-        <translation>The file is not a Libros catalogue.</translation>
+        <translation>The file is not a Libros catalog.</translation>
     </message>
     <message>
         <source>El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo.</source>
-        <translation>The catalogue belongs to a newer version of the program. Update the program to open it.</translation>
+        <translation>The catalog belongs to a newer version of the program. Update the program to open it.</translation>
     </message>
     <message>
         <source>Esa carpeta contiene los datos del programa y no puede ser una colección.</source>
@@ -178,11 +295,11 @@
     </message>
     <message>
         <source>Otro programa está actualizando el catálogo. Inténtalo dentro de un momento.</source>
-        <translation>Another program is updating the catalogue. Try again in a moment.</translation>
+        <translation>Another program is updating the catalog. Try again in a moment.</translation>
     </message>
     <message>
         <source>No se ha podido guardar la copia de seguridad del catálogo.</source>
-        <translation>The catalogue backup could not be saved.</translation>
+        <translation>The catalog backup could not be saved.</translation>
     </message>
     <message>
         <source>El título no puede quedar vacío.</source>
@@ -198,7 +315,7 @@
     </message>
     <message>
         <source>Ese autor ya no está en el catálogo.</source>
-        <translation>That author is no longer in the catalogue.</translation>
+        <translation>That author is no longer in the catalog.</translation>
     </message>
     <message>
         <source>El nombre no puede quedar vacío.</source>
@@ -207,6 +324,22 @@
     <message>
         <source>Ya hay otro autor con ese nombre. Si son la misma persona, elige los dos y únelos.</source>
         <translation>There is already another author with that name. If they are the same person, select both and merge them.</translation>
+    </message>
+    <message>
+        <source>El fichero no es un catálogo de Libros, o está estropeado.</source>
+        <translation>The file is not a Libros catalog, or it is damaged.</translation>
+    </message>
+    <message>
+        <source>%1 (traductor)</source>
+        <translation>%1 (translator)</translation>
+    </message>
+    <message>
+        <source>%1 (ilustrador)</source>
+        <translation>%1 (illustrator)</translation>
+    </message>
+    <message>
+        <source>Eso ya no se puede rehacer: desde entonces han cambiado los libros.</source>
+        <translation>That can no longer be redone: the books have changed since then.</translation>
     </message>
 </context>
 <context>
@@ -277,6 +410,41 @@
     <message>
         <source>Libros</source>
         <translation>Books</translation>
+    </message>
+</context>
+<context>
+    <name>libros::BackupsDialog</name>
+    <message>
+        <source>Copias de seguridad</source>
+        <translation>Backups</translation>
+    </message>
+    <message>
+        <source>Todavía no hay ninguna copia. El programa hace una al día, por su cuenta, cuando el catálogo cambia.</source>
+        <translation>There are no backups yet. The program makes one a day, by itself, when the catalog changes.</translation>
+    </message>
+    <message>
+        <source>El programa copia el catálogo una vez al día, por su cuenta. Las copias guardan los datos de los libros y tus correcciones; los libros no están en ellas.</source>
+        <translation>The program backs up the catalog once a day, by itself. Backups hold the books’ data and your corrections; the books themselves are not in them.</translation>
+    </message>
+    <message>
+        <source>Fecha</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Tamaño</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>&amp;Recuperar esta copia…</source>
+        <translation>&amp;Restore this backup…</translation>
+    </message>
+    <message>
+        <source>&amp;Cerrar</source>
+        <translation>&amp;Close</translation>
+    </message>
+    <message>
+        <source>%1 — el que había al recuperar una copia</source>
+        <translation>%1 — the one in use when a backup was restored</translation>
     </message>
 </context>
 <context>
@@ -394,14 +562,6 @@
         <source>Los datos se han deducido del nombre del fichero y pueden no ser exactos.</source>
         <translation>These details were worked out from the file name and may not be accurate.</translation>
     </message>
-    <message>
-        <source>&amp;Corregir los datos…</source>
-        <translation>&amp;Edit details…</translation>
-    </message>
-    <message>
-        <source>&amp;Agrupar: son el mismo libro</source>
-        <translation>&amp;Group: they are the same book</translation>
-    </message>
     <message numerus="yes">
         <source>%Ln libro(s) elegido(s)</source>
         <translation>
@@ -445,8 +605,16 @@
         <translation>Go back to the file’s</translation>
     </message>
     <message>
-        <source>C&amp;opiar al eReader…</source>
-        <translation>C&amp;opy to e-reader…</translation>
+        <source>Co&amp;piar al eReader…</source>
+        <translation>Co&amp;py to e-reader…</translation>
+    </message>
+    <message>
+        <source>Corregir los &amp;datos…</source>
+        <translation>Edit &amp;details…</translation>
+    </message>
+    <message>
+        <source>A&amp;grupar: son el mismo libro</source>
+        <translation>&amp;Group: they are the same book</translation>
     </message>
 </context>
 <context>
@@ -794,12 +962,8 @@
         <translation>Filters</translation>
     </message>
     <message>
-        <source>F&amp;ormato</source>
-        <translation>F&amp;ormat</translation>
-    </message>
-    <message>
         <source>&amp;Idioma</source>
-        <translation>Lan&amp;guage</translation>
+        <translation>&amp;Language</translation>
     </message>
     <message>
         <source>E&amp;tiqueta</source>
@@ -827,7 +991,7 @@
     </message>
     <message>
         <source>&amp;Quitar filtros</source>
-        <translation>Clear &amp;filters</translation>
+        <translation>Clear f&amp;ilters</translation>
     </message>
     <message>
         <source>Todos los libros</source>
@@ -899,7 +1063,11 @@
     </message>
     <message>
         <source>&amp;Revisar los libros</source>
-        <translation>Re&amp;view books</translation>
+        <translation>Revie&amp;w books</translation>
+    </message>
+    <message>
+        <source>&amp;Formato</source>
+        <translation>&amp;Format</translation>
     </message>
 </context>
 <context>
@@ -913,6 +1081,17 @@
         <translation>These files are in your folders, but they could not be read completely. The program does not change or delete them.</translation>
     </message>
     <message>
+        <source>&amp;Mostrar en carpeta</source>
+        <translation>&amp;Show in folder</translation>
+    </message>
+    <message>
+        <source>&amp;Cerrar</source>
+        <translation>&amp;Close</translation>
+    </message>
+</context>
+<context>
+    <name>libros::IssuesModel</name>
+    <message>
         <source>Fichero</source>
         <translation>File</translation>
     </message>
@@ -923,14 +1102,6 @@
     <message>
         <source>Carpeta</source>
         <translation>Folder</translation>
-    </message>
-    <message>
-        <source>&amp;Mostrar en carpeta</source>
-        <translation>&amp;Show in folder</translation>
-    </message>
-    <message>
-        <source>&amp;Cerrar</source>
-        <translation>&amp;Close</translation>
     </message>
 </context>
 <context>
@@ -985,7 +1156,7 @@
     </message>
     <message>
         <source>&amp;Ordenar por</source>
-        <translation>S&amp;ort by</translation>
+        <translation>So&amp;rt by</translation>
     </message>
     <message>
         <source>Título</source>
@@ -1057,11 +1228,31 @@
     </message>
     <message>
         <source>Letra más &amp;grande</source>
-        <translation>&amp;Larger text</translation>
+        <translation>Large&amp;r text</translation>
     </message>
     <message>
         <source>Letra más pe&amp;queña</source>
         <translation>&amp;Smaller text</translation>
+    </message>
+    <message>
+        <source>Letra de tamaño &amp;normal</source>
+        <translation>&amp;Normal text size</translation>
+    </message>
+    <message>
+        <source>Portadas &amp;más grandes</source>
+        <translation>B&amp;igger covers</translation>
+    </message>
+    <message>
+        <source>Portadas más p&amp;equeñas</source>
+        <translation>Smaller cov&amp;ers</translation>
+    </message>
+    <message>
+        <source>Portadas de &amp;tamaño normal</source>
+        <translation>Normal c&amp;over size</translation>
+    </message>
+    <message>
+        <source>Tamaño de las portadas</source>
+        <translation>Cover size</translation>
     </message>
     <message>
         <source>A&amp;yuda</source>
@@ -1084,12 +1275,20 @@ The books are not deleted: they stay in their folder. Only what the program knew
         <translation>Remove</translation>
     </message>
     <message>
-        <source>Libros %1
-
-Busca en todas tus colecciones de libros a la vez. No mueve, cambia ni borra ningún libro.</source>
-        <translation>Libros %1
-
-Searches all your book collections at once. It never moves, changes or deletes any book.</translation>
+        <source>Versión %1</source>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <source>Desarrollado por Manuel Arias Calleja</source>
+        <translation>Developed by Manuel Arias Calleja</translation>
+    </message>
+    <message>
+        <source>Catálogo de libros electrónicos en Qt6 + C++20.</source>
+        <translation>E-book catalog in Qt6 + C++20.</translation>
+    </message>
+    <message>
+        <source>Acerca de</source>
+        <translation>About</translation>
     </message>
     <message>
         <source>1 libro</source>
@@ -1133,7 +1332,7 @@ Searches all your book collections at once. It never moves, changes or deletes a
     </message>
     <message>
         <source>&amp;Volver a los datos del fichero</source>
-        <translation>&amp;Go back to the file’s details</translation>
+        <translation>Go &amp;back to the file’s details</translation>
     </message>
     <message>
         <source>&amp;Agrupar: son el mismo libro</source>
@@ -1145,15 +1344,15 @@ Searches all your book collections at once. It never moves, changes or deletes a
     </message>
     <message>
         <source>Libros &amp;repetidos…</source>
-        <translation>Duplicate &amp;books…</translation>
+        <translation>Duplicate boo&amp;ks…</translation>
     </message>
     <message>
         <source>A&amp;utores…</source>
-        <translation>A&amp;uthors…</translation>
+        <translation>&amp;Authors…</translation>
     </message>
     <message>
         <source>&amp;Guardar esta búsqueda…</source>
-        <translation>&amp;Save this search…</translation>
+        <translation>Save this searc&amp;h…</translation>
     </message>
     <message>
         <source>&amp;Olvidar una búsqueda guardada</source>
@@ -1242,7 +1441,7 @@ Searches all your book collections at once. It never moves, changes or deletes a
         <translation>Re&amp;view books</translation>
     </message>
     <message>
-        <source>C&amp;opiar al eReader…</source>
+        <source>Copiar al e&amp;Reader…</source>
         <translation>C&amp;opy to e-reader…</translation>
     </message>
     <message>
@@ -1256,6 +1455,102 @@ Algunos modelos recientes no se conectan como una memoria, y el programa todaví
 Connect it with its cable and turn it on. If it asks whether to connect to the computer, say yes. Wait a few seconds and try again.
 
 Some recent models do not connect as a USB drive, and the program cannot copy to them yet.</translation>
+    </message>
+    <message>
+        <source>Exportar esta lista</source>
+        <translation>Export this list</translation>
+    </message>
+    <message>
+        <source>Hoja de cálculo (*.csv)</source>
+        <translation>Spreadsheet (*.csv)</translation>
+    </message>
+    <message>
+        <source>JSON (*.json)</source>
+        <translation>JSON (*.json)</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se han exportado %Ln libro(s) a «%1».</source>
+        <translation>
+            <numerusform>%Ln book exported to “%1”.</numerusform>
+            <numerusform>%Ln books exported to “%1”.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>&amp;Exportar esta lista…</source>
+        <translation>&amp;Export this list…</translation>
+    </message>
+    <message>
+        <source>C&amp;opias de seguridad…</source>
+        <translation>&amp;Backups…</translation>
+    </message>
+    <message>
+        <source>¿Recuperar la copia de seguridad del %1?
+
+Las correcciones hechas después de esa fecha dejarán de verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.</source>
+        <translation>Restore the backup of %1?
+
+Corrections made after that date will no longer be shown. The current catalog is not deleted: it is set aside in the same folder. The books are not touched.</translation>
+    </message>
+    <message>
+        <source>&amp;Recuperar</source>
+        <translation>&amp;Restore</translation>
+    </message>
+    <message>
+        <source>¿Volver al catálogo que había el %1?
+
+Las correcciones hechas después de esa fecha dejarán de verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.</source>
+        <translation>Go back to the catalog of %1?
+
+Corrections made after that date will no longer be shown. The current catalog is not deleted: it is set aside in the same folder. The books are not touched.</translation>
+    </message>
+    <message>
+        <source>Guardada la búsqueda «%1».</source>
+        <translation>Search “%1” saved.</translation>
+    </message>
+    <message>
+        <source>Olvidada la búsqueda «%1».</source>
+        <translation>Search “%1” forgotten.</translation>
+    </message>
+    <message>
+        <source>Esa búsqueda guardada es de «%1», que ya no está.</source>
+        <translation>That saved search is about “%1”, which is no longer there.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a dar por buenos los datos de %Ln libro(s). ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>You are about to confirm the details of %Ln book. Continue?</numerusform>
+            <numerusform>You are about to confirm the details of %Ln books. Continue?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a quitar tus correcciones de %Ln libro(s). ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>You are about to remove your corrections from %Ln book. Continue?</numerusform>
+            <numerusform>You are about to remove your corrections from %Ln books. Continue?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a decir que %Ln libro(s) son uno solo. ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>You are about to say that %Ln book is a single one. Continue?</numerusform>
+            <numerusform>You are about to say that %Ln books are a single one. Continue?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Ya hay una búsqueda guardada que se llama «%1». ¿Quieres poner esta en su lugar?</source>
+        <translation>There is already a saved search called “%1”. Do you want to replace it with this one?</translation>
+    </message>
+    <message>
+        <source>Cambiarla</source>
+        <translation>Replace it</translation>
+    </message>
+    <message>
+        <source>Re&amp;hacer: %1</source>
+        <translation>&amp;Redo: %1</translation>
+    </message>
+    <message>
+        <source>Re&amp;hacer</source>
+        <translation>&amp;Redo</translation>
     </message>
 </context>
 <context>
@@ -1362,6 +1657,14 @@ Some recent models do not connect as a USB drive, and the program cannot copy to
     <message>
         <source>Ver</source>
         <translation>View</translation>
+    </message>
+    <message>
+        <source>Otro programa está poniendo al día «%1».</source>
+        <translation>Another program is updating “%1”.</translation>
+    </message>
+    <message>
+        <source>Rehacer</source>
+        <translation>Redo</translation>
     </message>
 </context>
 </TS>

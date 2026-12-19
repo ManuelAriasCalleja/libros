@@ -10,6 +10,7 @@ struct RarIndex {
     QStringList names;
     bool complete = false;  // se ha llegado al final sin encontrar nada raro
     bool encrypted = false; // hasta los nombres están cifrados
+    bool passwords = false; // se ven los nombres, pero hay ficheros con contraseña
 };
 
 RarIndex readRarIndex(QIODevice &device, int maximum);

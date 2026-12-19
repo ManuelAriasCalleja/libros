@@ -1,7 +1,11 @@
 #include "libros/Store.hpp"
 
+#include "CatalogFile.hpp"
+#include "libros/Backups.hpp"
 #include "libros/Errors.hpp"
+#include "libros/Hash.hpp"
 #include "libros/Text.hpp"
+#include "libros/Values.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -24,12 +28,23 @@ namespace {
 
 Error sqlError(const QSqlError &error, const QString &sql = {})
 {
-    // 5 es SQLITE_BUSY: otro hilo, u otro programa, está escribiendo y no acaba.
-    if (error.nativeErrorCode() == QLatin1String("5"))
+    // El código puede llevar un detalle en los octetos de arriba: 261 también es «ocupado».
+    const int code = error.nativeErrorCode().toInt() & 0xff;
+    // SQLITE_BUSY y SQLITE_LOCKED: otro hilo, u otro programa, está escribiendo y no acaba.
+    if (code == 5 || code == 6)
         return Error(QCoreApplication::translate(
                          "Store", "El programa está ocupado con los libros. Inténtalo dentro de un momento."),
-            error.text());
-    return Error(QCoreApplication::translate("Store", "Ha fallado el catálogo de libros."), error.text() + QLatin1Char('\n') + sql);
+            error.text(), Error::Kind::Busy);
+    // SQLITE_CORRUPT y SQLITE_NOTADB.
+    const Error::Kind kind = code == 11 || code == 26 ? Error::Kind::Damaged : Error::Kind::Other;
+    return Error(QCoreApplication::translate("Store", "Ha fallado el catálogo de libros."),
+        error.text() + QLatin1Char('\n') + sql, kind);
+}
+
+Error damagedCatalog(const QString &path)
+{
+    return Error(QCoreApplication::translate("Store", "El fichero no es un catálogo de Libros, o está estropeado."), path,
+        Error::Kind::Damaged);
 }
 
 QString now() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
@@ -86,8 +101,32 @@ QString Store::defaultPath()
 std::unique_ptr<Store> Store::open(const QString &path, const QList<Migration> &migrations)
 {
     const QFileInfo info(path);
-    if (!QDir().mkpath(info.absolutePath()))
+    const QString real = realCatalogPath(path);
+    // Antes de nada, y sin abrirlo: al abrirla, SQLite escribe en la base de datos, aunque sea de otro.
+    switch (inspectCatalog(real)) {
+    case CatalogState::Foreign:
+        throw Error(QCoreApplication::translate("Store", "El fichero no es un catálogo de Libros."), real);
+    case CatalogState::Empty:
+        // Uno vacío es el de un programa que se cerró nada más empezar; pero si hay copias, es que se
+        // ha vaciado, y si no se llama como un catálogo, es otra cosa.
+        if (Backups(path).hasAny() || info.suffix().compare(QLatin1String("sqlite"), Qt::CaseInsensitive) != 0)
+            throw damagedCatalog(real);
+        break;
+    case CatalogState::Unknown:
+        throw damagedCatalog(real);
+    case CatalogState::Missing:
+    case CatalogState::Catalog:
+        break;
+    }
+    if (!QDir().mkpath(QFileInfo(real).absolutePath()))
         throw Error(QCoreApplication::translate("Store", "No se puede crear la carpeta del catálogo."), info.absolutePath());
+
+    // Mientras se abre, nadie lo cambia por una copia; y las migraciones, de una en una también entre
+    // programas: la ventana y la línea de órdenes pueden abrirse a la vez justo después de actualizar.
+    QLockFile lock(catalogLockPath(real));
+    if (!acquireLock(lock, 120'000) && lock.error() == QLockFile::LockFailedError)
+        throw Error(QCoreApplication::translate("Store", "Otro programa está actualizando el catálogo. Inténtalo dentro de un momento."),
+            lock.fileName(), Error::Kind::Busy);
 
     std::unique_ptr<Store> store(new Store(info.absoluteFilePath()));
     {
@@ -136,6 +175,12 @@ qint64 Store::run(const QString &sql, const QVariantList &values, const RowHandl
             query.finish();
             throw;
         }
+        // `next` también dice que no hay más cuando no ha podido leerlo.
+        if (query.lastError().isValid()) {
+            const Error error = sqlError(query.lastError(), sql);
+            query.finish();
+            throw error;
+        }
     } else {
         result = query.lastInsertId().toLongLong();
     }
@@ -171,8 +216,8 @@ void Store::configure()
         try {
             mode = scalar(QStringLiteral("PRAGMA journal_mode = WAL")).toString();
             break;
-        } catch (const Error &) {
-            if (attempt >= 100)
+        } catch (const Error &e) {
+            if (attempt >= 100 || e.kind() != Error::Kind::Busy)
                 throw;
             QThread::msleep(20);
         }
@@ -182,7 +227,9 @@ void Store::configure()
     // En modo WAL, NORMAL basta para que un cierre inesperado no estropee el catálogo
     // (NF-8); lo más que se pierde es la última tanda, que se vuelve a escanear.
     run(QStringLiteral("PRAGMA synchronous = NORMAL"));
-    run(QStringLiteral("PRAGMA cache_size = -65536"));
+    // En KB, y por cada conexión: la ventana tiene tres. Con más no se gana tiempo, medido con cien mil
+    // libros, y cada una se queda con lo suyo mientras el programa esté abierto (NF-6).
+    run(QStringLiteral("PRAGMA cache_size = -8192"));
     run(QStringLiteral("PRAGMA temp_store = MEMORY"));
 }
 
@@ -203,22 +250,14 @@ int Store::checkCatalog(int target)
     if (id != catalogApplicationId && (id != 0 || objects > 0))
         throw Error(QCoreApplication::translate("Store", "El fichero no es un catálogo de Libros."), path_);
     if (current > target)
-        throw Error(QCoreApplication::translate("Store", "El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo."));
+        throw Error(QCoreApplication::translate("Store", "El catálogo es de una versión más moderna del programa. Actualiza el programa para abrirlo."),
+            path_, Error::Kind::Newer);
     return current;
 }
 
 void Store::migrate(const QList<Migration> &migrations)
 {
     const int target = migrations.isEmpty() ? 0 : migrations.last().version;
-    if (checkCatalog(target) == target)
-        return;
-
-    // De uno en uno, también entre programas: la ventana y la línea de órdenes pueden abrirse a la
-    // vez justo después de actualizar, y las dos querrían hacer la copia y migrar.
-    QLockFile lock(path_ + QStringLiteral(".bloqueo"));
-    lock.setStaleLockTime(0); // una migración puede ser larga; solo caduca si su programa ha muerto
-    if (!lock.tryLock(120'000))
-        throw Error(QCoreApplication::translate("Store", "Otro programa está actualizando el catálogo. Inténtalo dentro de un momento."));
     const int current = checkCatalog(target);
     if (current == target)
         return;
@@ -232,6 +271,9 @@ void Store::migrate(const QList<Migration> &migrations)
         Transaction transaction(*this);
         for (const QString &sql : migration.statements)
             run(sql);
+        // Hasta la versión 2, los libros de un mismo autor podían quedar ordenados por nombres distintos.
+        if (migration.version == 3 && current > 0)
+            refreshAuthorSorts();
         // Los PRAGMA no admiten parámetros; los números son del programa.
         run(QStringLiteral("PRAGMA application_id = %1").arg(catalogApplicationId));
         run(QStringLiteral("PRAGMA user_version = %1").arg(migration.version));
@@ -245,10 +287,18 @@ void Store::backupTo(const QString &destination)
     // Primero con otro nombre: la copia solo aparece cuando está completa, y si algo falla la
     // anterior sigue ahí.
     const QString partial = destination + QStringLiteral(".parcial");
+    // Si no cabe, lo escrito no se queda ocupando el sitio que falta.
+    const auto clean = qScopeGuard([&] {
+        QFile::remove(partial);
+        QFile::remove(partial + QStringLiteral("-journal"));
+    });
     QFile::remove(partial);
     run(QStringLiteral("VACUUM INTO ?"), { text(partial) });
+    QFile written(partial);
+    const bool safe = written.open(QIODevice::ReadWrite) && syncFile(written);
+    written.close();
     QFile::remove(destination);
-    if (!QFile::rename(partial, destination))
+    if (!safe || !QFile::rename(partial, destination))
         throw Error(QCoreApplication::translate("Store", "No se ha podido guardar la copia de seguridad del catálogo."), destination);
 }
 
@@ -295,7 +345,10 @@ void Store::Transaction::commit()
 void Store::checkRoot(const QString &root, qint64 exceptId)
 {
     const QString key = rootKey(root);
-    if (pathKey(QFileInfo(path_).absoluteFilePath()).startsWith(key))
+    // Por donde lo llama el usuario, y donde está de verdad, si por el camino hay enlaces.
+    const QFileInfo real(realCatalogPath(path_));
+    const QString resolved = real.dir().canonicalPath() + QLatin1Char('/') + real.fileName();
+    if (pathKey(QFileInfo(path_).absoluteFilePath()).startsWith(key) || pathKey(resolved).startsWith(key))
         throw Error(QCoreApplication::translate("Store", "Esa carpeta contiene los datos del programa y no puede ser una colección."), root);
     const QList<Collection> all = collections();
     for (const Collection &other : all) {
@@ -381,14 +434,66 @@ void Store::markCollectionScanned(qint64 id, const QDateTime &when)
 
 void Store::removeCollection(qint64 id)
 {
+    // Con un escaneo en marcha en otro programa, los números de lo que se borra acabarían en otros libros.
+    QLockFile lock(scanLockPath());
+    if (!acquireLock(lock, 3000) && lock.error() == QLockFile::LockFailedError)
+        throw Error(QCoreApplication::translate("Store", "El programa está ocupado con los libros. Inténtalo dentro de un momento."),
+            lock.fileName(), Error::Kind::Busy);
     Transaction transaction(*this);
+    // Las que tienen libros aquí y en otra colección.
+    QList<qint64> shared;
+    run(QStringLiteral("SELECT DISTINCT e.obra FROM fichero f JOIN edicion e ON e.id = f.edicion WHERE f.coleccion = ? "
+                       "AND EXISTS (SELECT 1 FROM edicion e2 JOIN fichero f2 ON f2.edicion = e2.id "
+                       "WHERE e2.obra = e.obra AND f2.coleccion <> f.coleccion)"),
+        { id }, [&](QSqlQuery &q) { shared << q.value(0).toLongLong(); });
     // Primero se sueltan los ficheros, y luego lo que se queda sin ninguno: una obra con
     // ficheros en otra colección se conserva.
     run(QStringLiteral("DELETE FROM coleccion WHERE id = ?"), { id });
+    run(QStringLiteral("DELETE FROM edicion WHERE NOT EXISTS (SELECT 1 FROM fichero f WHERE f.edicion = edicion.id)"));
+    for (const qint64 work : std::as_const(shared))
+        afterLosingEditions(work);
     removeOrphans();
     // Lo que se podía deshacer habla de libros que ya no están.
     clearHistory();
     transaction.commit();
+}
+
+// Una obra que agrupaba libros de varias colecciones, y se ha quitado una.
+void Store::afterLosingEditions(qint64 workId)
+{
+    QList<std::pair<qint64, QVariant>> editions;
+    run(QStringLiteral("SELECT id, obra_previa FROM edicion WHERE obra = ? ORDER BY id"), { workId },
+        [&](QSqlQuery &q) { editions.append({ q.value(0).toLongLong(), q.value(1) }); });
+    if (editions.isEmpty())
+        return;
+    // Si solo queda uno, y venía de otra obra, vuelve a ella, con las correcciones que tuviera: los
+    // datos de esta eran de un libro que ya no está.
+    const QVariant previous = editions.first().second;
+    if (editions.size() == 1 && !previous.isNull() && previous.toLongLong() != workId && !isLive(previous.toLongLong())) {
+        run(QStringLiteral("UPDATE edicion SET obra = ?, obra_previa = NULL WHERE id = ?"),
+            { previous, editions.first().first });
+        updateDateSort(previous.toLongLong());
+        indexWork(previous.toLongLong());
+        refreshFromSources(previous.toLongLong(), workFields());
+        return;
+    }
+    updateDateSort(workId);
+    indexWork(workId);
+    refreshFromSources(workId, workFields());
+}
+
+void Store::refreshAuthorSorts()
+{
+    QList<std::pair<qint64, QString>> sorts;
+    run(QStringLiteral("SELECT o.id, coalesce((SELECT a.nombre_orden FROM obra_autor oa JOIN autor a ON a.id = oa.autor "
+                       "WHERE oa.obra = o.id AND oa.papel = 'autor' ORDER BY oa.orden LIMIT 1), ''), o.autor_orden FROM obra o"),
+        {}, [&](QSqlQuery &q) {
+            const QString sort = fold(q.value(1).toString());
+            if (sort != q.value(2).toString())
+                sorts.append({ q.value(0).toLongLong(), sort });
+        });
+    for (const auto &[work, sort] : std::as_const(sorts))
+        run(QStringLiteral("UPDATE obra SET autor_orden = ? WHERE id = ?"), { text(sort), work });
 }
 
 void Store::removeOrphans()
@@ -424,13 +529,15 @@ KnownFile Store::knownFileFrom(QSqlQuery &q)
     f.retry = q.value(10).toBool();
     f.readerVersion = q.value(11).toInt();
     f.externalSignature = static_cast<quint64>(q.value(12).toLongLong());
+    f.incomplete = q.value(13).toBool();
     return f;
 }
 
 namespace {
 const QString fileColumns = QStringLiteral("f.id, f.coleccion, f.ruta, f.ruta_clave, f.formato, f.tamano, "
                                            "f.modificado, f.huella_rapida, f.estado, f.accesible, f.reintentar, "
-                                           "f.version_lector, f.firma_externa");
+                                           "f.version_lector, f.firma_externa, "
+                                           "(SELECT o.datos_incompletos FROM edicion e JOIN obra o ON o.id = e.obra WHERE e.id = f.edicion)");
 } // namespace
 
 QList<KnownFile> Store::knownFiles(qint64 collectionId)
@@ -441,13 +548,48 @@ QList<KnownFile> Store::knownFiles(qint64 collectionId)
     return list;
 }
 
-QList<KnownFile> Store::filesByQuickHash(quint64 quickHash, qint64 size)
+QList<KnownFile> Store::filesByQuickHash(quint64 quickHash, qint64 size, qint64 notInCollection)
 {
     QList<KnownFile> list;
-    run(QStringLiteral("SELECT %1 FROM fichero f WHERE f.huella_rapida = ? AND f.tamano = ? ORDER BY f.id")
+    run(QStringLiteral("SELECT %1 FROM fichero f WHERE f.huella_rapida = ? AND f.tamano = ? AND f.coleccion <> ? "
+                       "ORDER BY f.id")
             .arg(fileColumns),
-        { static_cast<qint64>(quickHash), size }, [&](QSqlQuery &q) { list.append(knownFileFrom(q)); });
+        { static_cast<qint64>(quickHash), size, notInCollection },
+        [&](QSqlQuery &q) { list.append(knownFileFrom(q)); });
     return list;
+}
+
+std::optional<KnownFile> Store::knownFile(qint64 fileId)
+{
+    std::optional<KnownFile> found;
+    run(QStringLiteral("SELECT %1 FROM fichero f WHERE f.id = ?").arg(fileColumns), { fileId },
+        [&](QSqlQuery &q) { found = knownFileFrom(q); });
+    return found;
+}
+
+QString Store::scanLockPath() const { return realCatalogPath(path_) + QStringLiteral(".escaneo"); }
+
+bool Store::discardUntouched(qint64 fileId)
+{
+    const QVariant work = scalar(
+        QStringLiteral("SELECT o.id FROM fichero f JOIN edicion e ON e.id = f.edicion JOIN obra o ON o.id = e.obra "
+                       "WHERE f.id = ? AND o.principal IS NULL AND e.obra_previa IS NULL "
+                       "AND NOT EXISTS (SELECT 1 FROM correccion c WHERE c.obra = o.id OR c.edicion = e.id) "
+                       "AND (SELECT count(*) FROM edicion e2 WHERE e2.obra = o.id OR e2.obra_previa = o.id) = 1 "
+                       "AND (SELECT count(*) FROM fichero f2 WHERE f2.edicion = e.id) = 1 "
+                       "AND NOT EXISTS (SELECT 1 FROM distinto d WHERE o.id IN (d.menor, d.mayor))"),
+        { fileId });
+    if (!work.isValid())
+        return false;
+    run(QStringLiteral("DELETE FROM fichero WHERE id = ?"), { fileId });
+    run(QStringLiteral("DELETE FROM edicion WHERE obra = ?"), { work });
+    // Si hay algo que deshacer o rehacer, el número no puede pasar a otro libro: se queda la obra, vacía y
+    // sin verse.
+    if (lastChange() || lastUndone())
+        indexWork(work.toLongLong());
+    else
+        run(QStringLiteral("DELETE FROM obra WHERE id = ?"), { work });
+    return true;
 }
 
 qint64 Store::authorId(const AuthorName &name)
@@ -491,15 +633,13 @@ void Store::setPeople(qint64 workId, const ResolvedBook &book)
 {
     run(QStringLiteral("DELETE FROM obra_autor WHERE obra = ?"), { workId });
     int order = 0;
-    QString sortName;
     for (const auto &[name, role] : book.people) {
         const qint64 author = authorId(name);
         run(QStringLiteral("INSERT OR IGNORE INTO obra_autor (obra, papel, autor, orden) VALUES (?, ?, ?, ?)"),
             { workId, roleCode(role), author, order++ });
-        if (role == Role::Author && sortName.isEmpty())
-            sortName = fold(name.sort);
     }
-    run(QStringLiteral("UPDATE obra SET autor_orden = ? WHERE id = ?"), { text(sortName), workId });
+    // Por el nombre del autor y no por el que dice este fichero: si no, los libros de uno mismo se separan.
+    updateAuthorSort(workId);
 }
 
 void Store::setFileTags(qint64 workId, const QStringList &tags)
@@ -534,7 +674,7 @@ void Store::storeExtracted(qint64 fileId, const QString &source, const BookMetad
         put(roleCode(c.role), order++, c.name);
     put(QStringLiteral("serie"), 0, m.series);
     if (m.seriesIndex)
-        put(QStringLiteral("posicion_serie"), 0, QString::number(*m.seriesIndex));
+        put(QStringLiteral("posicion_serie"), 0, plainNumber(*m.seriesIndex));
     put(QStringLiteral("idioma"), 0, m.language);
     put(QStringLiteral("isbn"), 0, m.isbn);
     put(QStringLiteral("editorial"), 0, m.publisher);
@@ -548,6 +688,8 @@ void Store::storeExtracted(qint64 fileId, const QString &source, const BookMetad
         put(QStringLiteral("contenido"), order++, name);
     if (m.rating)
         put(QStringLiteral("valoracion"), 0, QString::number(*m.rating));
+    if (m.weak)
+        put(QStringLiteral("indicio"), 0, QStringLiteral("1"));
 }
 
 qint64 Store::insertBook(qint64 collectionId, const FileData &file, const ResolvedBook &book)
@@ -615,6 +757,7 @@ void Store::updateBook(qint64 fileId, const FileData &file, const ResolvedBook &
         }
     }
     if (primaryFile(workId) != fileId) {
+        updateDateSort(workId);
         indexWork(workId);
         return;
     }
@@ -622,7 +765,10 @@ void Store::updateBook(qint64 fileId, const FileData &file, const ResolvedBook &
     // Un campo corregido por el usuario no se toca (M-3).
     if (!isCorrected(QStringLiteral("obra"), workId, QStringLiteral("titulo")))
         run(QStringLiteral("UPDATE obra SET titulo = ?, titulo_orden = ? WHERE id = ?"),
-            { book.title, text(titleSortKey(book.title, m.language)), workId });
+            { book.title,
+                text(titleSortKey(book.title,
+                    scalar(QStringLiteral("SELECT idioma FROM edicion WHERE id = ?"), { primaryEdition(workId) }).toString())),
+                workId });
     if (!isCorrected(QStringLiteral("obra"), workId, QStringLiteral("descripcion")))
         run(QStringLiteral("UPDATE obra SET descripcion = ? WHERE id = ?"), { text(m.description), workId });
     if (!isCorrected(QStringLiteral("obra"), workId, QStringLiteral("serie"))) {
@@ -640,30 +786,38 @@ void Store::updateBook(qint64 fileId, const FileData &file, const ResolvedBook &
         || (book.missingAuthor && !isCorrected(QStringLiteral("obra"), workId, QStringLiteral("autores")));
     updateIncomplete(workId, incomplete);
     indexWork(workId);
-    run(QStringLiteral("UPDATE obra SET fecha_orden = coalesce((SELECT max(e.fecha) FROM edicion e "
-                       "WHERE e.obra = obra.id), '') WHERE id = ?"),
-        { workId });
+    updateDateSort(workId);
 }
 
 void Store::relocateFile(qint64 fileId, qint64 collectionId, const QString &path, qint64 mtimeMs)
 {
-    run(QStringLiteral("UPDATE fichero SET coleccion = ?, ruta = ?, ruta_clave = ?, modificado = ?, "
+    // Con otra fecha el contenido puede haber cambiado por el centro, donde no mira la huella rápida.
+    run(QStringLiteral("UPDATE fichero SET coleccion = ?, ruta = ?, ruta_clave = ?, "
+                       "huella_completa = CASE WHEN modificado = ? THEN huella_completa END, modificado = ?, "
                        "estado = CASE WHEN estado = 'desaparecido' THEN 'presente' ELSE estado END, "
                        "accesible = 1, desaparecido_desde = NULL WHERE id = ?"),
-        { collectionId, path, pathKey(path), mtimeMs, fileId });
+        { collectionId, path, pathKey(path), mtimeMs, mtimeMs, fileId });
     run(QStringLiteral("UPDATE incidencia SET coleccion = ?, ruta = ? WHERE fichero = ?"),
         { collectionId, path, fileId });
 }
 
 void Store::markUnreadable(qint64 fileId, const FileData &file)
 {
-    run(QStringLiteral("UPDATE fichero SET tamano = ?, modificado = ?, "
+    // Si no se sabe qué contiene, lo que se sabía (huella, tamaño y fecha) se conserva: es su identidad,
+    // y al no encajar con el disco se volverá a mirar.
+    if (!file.quickHash) {
+        run(QStringLiteral("UPDATE fichero SET estado = 'ilegible', accesible = 1, desaparecido_desde = NULL, "
+                           "reintentar = 1 WHERE id = ?"),
+            { fileId });
+        return;
+    }
+    run(QStringLiteral("UPDATE fichero SET tamano = ?, modificado = ?, formato = ?, "
                        "huella_completa = CASE WHEN huella_rapida IS ? AND tamano = ? THEN huella_completa END, "
-                       "huella_rapida = coalesce(?, huella_rapida), estado = 'ilegible', accesible = 1, "
+                       "huella_rapida = ?, estado = 'ilegible', accesible = 1, "
                        "desaparecido_desde = NULL, reintentar = ?, version_lector = ?, firma_externa = ? "
                        "WHERE id = ?"),
-        { file.size, file.mtimeMs, integer(file.quickHash), file.size, integer(file.quickHash), file.retry ? 1 : 0,
-            file.readerVersion, static_cast<qint64>(file.externalSignature), fileId });
+        { file.size, file.mtimeMs, file.format, integer(file.quickHash), file.size, integer(file.quickHash),
+            file.retry ? 1 : 0, file.readerVersion, static_cast<qint64>(file.externalSignature), fileId });
 }
 
 void Store::detachPath(qint64 fileId)
@@ -681,9 +835,13 @@ void Store::markPresent(qint64 fileId)
 
 void Store::markMissing(qint64 fileId)
 {
-    run(QStringLiteral("UPDATE fichero SET estado = 'desaparecido', accesible = 1, desaparecido_desde = ? "
+    // Su incidencia se va con él, que si no se contaría para siempre; y si vuelve, se lee otra vez.
+    run(QStringLiteral("UPDATE fichero SET accesible = 1, desaparecido_desde = ?, "
+                       "reintentar = CASE WHEN estado = 'ilegible' OR EXISTS (SELECT 1 FROM incidencia i "
+                       "WHERE i.fichero = fichero.id) THEN 1 ELSE reintentar END, estado = 'desaparecido' "
                        "WHERE id = ? AND estado <> 'desaparecido'"),
         { now(), fileId });
+    run(QStringLiteral("DELETE FROM incidencia WHERE fichero = ?"), { fileId });
 }
 
 void Store::setAccessible(qint64 fileId, bool accessible)
@@ -941,6 +1099,11 @@ FileLocation Store::locationFrom(const QSqlQuery &q, int first)
     l.external = external != 0;
     if (!q.value(first + 4).isNull())
         l.coverKey = static_cast<quint64>(q.value(first + 4).toLongLong()) ^ (external * 0x9E3779B97F4A7C15ULL);
+    // Y si el lector ha aprendido a encontrarla, ya no vale que se apuntara que no tenía.
+    if (l.coverKey && !l.coverPath.isEmpty()) {
+        const QByteArray path = l.coverPath.toUtf8();
+        l.coverKey ^= xxh64(path.constData(), size_t(path.size()), 1);
+    }
     l.available = q.value(first + 6).toBool();
     l.collection = q.value(first + 7).toString();
     return l;
@@ -1084,8 +1247,9 @@ qint64 Store::countMatches(const QString &match)
         .toLongLong();
 }
 
-std::optional<BookView> Store::book(qint64 workId)
+std::optional<BookView> Store::book(qint64 workId, BookDetail detail)
 {
+    const bool full = detail == BookDetail::Full;
     std::optional<BookView> view;
     run(QStringLiteral("SELECT o.id, o.titulo, coalesce(s.nombre, ''), o.posicion_serie, o.descripcion, "
                        "o.datos_incompletos, e.idioma, e.editorial, e.fecha, e.isbn, o.serie "
@@ -1113,10 +1277,11 @@ std::optional<BookView> Store::book(qint64 workId)
                        "WHERE oa.obra = ? ORDER BY oa.papel = 'autor' DESC, oa.orden"),
         { workId }, [&](QSqlQuery &q) {
             const QString role = q.value(1).toString();
-            view->authors << (role == QLatin1String("autor")
-                    ? q.value(0).toString()
-                    : QStringLiteral("%1 (%2)").arg(q.value(0).toString(), role));
-            view->people.append({ q.value(2).toLongLong(), view->authors.last() });
+            const QString name = q.value(0).toString();
+            view->authors << (role == QLatin1String("traductor") ? QCoreApplication::translate("Store", "%1 (traductor)").arg(name)
+                    : role == QLatin1String("ilustrador")        ? QCoreApplication::translate("Store", "%1 (ilustrador)").arg(name)
+                                                                 : name);
+            view->people.append({ q.value(2).toLongLong(), name });
         });
     run(QStringLiteral("SELECT e.nombre, e.id FROM obra_etiqueta oe JOIN etiqueta e ON e.id = oe.etiqueta "
                        "WHERE oe.obra = ? ORDER BY e.clave"),
@@ -1124,14 +1289,17 @@ std::optional<BookView> Store::book(qint64 workId)
             view->tags << q.value(0).toString();
             view->tagRefs.append({ q.value(1).toLongLong(), q.value(0).toString() });
         });
-    run(QStringLiteral("SELECT %1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
-                       "JOIN coleccion c ON c.id = f.coleccion WHERE e.obra = ? "
-                       "ORDER BY f.estado = 'desaparecido', (f.id = ?) DESC, f.id LIMIT 1")
-            .arg(locationColumns),
-        { workId, primaryFile(workId) }, [&](QSqlQuery &q) { view->cover = locationFrom(q, 0); });
-    run(QStringLiteral("SELECT campo FROM correccion WHERE obra = ? OR edicion = ?"),
-        { workId, primaryEdition(workId) }, [&](QSqlQuery &q) { view->corrected << q.value(0).toString(); });
-    view->duplicates = likelyDuplicatesOf(workId);
+    if (full) {
+        run(QStringLiteral("SELECT %1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                           "JOIN coleccion c ON c.id = f.coleccion WHERE e.obra = ? "
+                           "ORDER BY f.estado = 'desaparecido', (f.id = ?) DESC, f.id LIMIT 1")
+                .arg(locationColumns),
+            { workId, primaryFile(workId) }, [&](QSqlQuery &q) { view->cover = locationFrom(q, 0); });
+        view->duplicates = likelyDuplicatesOf(workId);
+    }
+    if (detail != BookDetail::DataOnly)
+        run(QStringLiteral("SELECT campo FROM correccion WHERE obra = ? OR edicion = ?"),
+            { workId, primaryEdition(workId) }, [&](QSqlQuery &q) { view->corrected << q.value(0).toString(); });
     run(QStringLiteral("SELECT m.campo, m.valor FROM metadato_extraido m JOIN fichero f ON f.id = m.fichero "
                        "JOIN edicion e ON e.id = f.edicion WHERE e.obra = ? AND m.campo IN ('contenido', 'valoracion') "
                        "ORDER BY m.orden"),

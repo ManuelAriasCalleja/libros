@@ -1,12 +1,14 @@
 #include "libros/covers/CoverLoader.hpp"
 
+#include "libros/WatchedFile.hpp"
+
 #include <QBuffer>
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 
@@ -20,6 +22,9 @@ constexpr size_t maxPending = 200;
 constexpr qint64 maxCoverFile = 32 * 1024 * 1024;
 // Una imagen más grande que esto no es una portada, y decodificarla llenaría la memoria.
 constexpr int maxSide = 20000;
+constexpr qint64 maxPixels = 50'000'000;
+// Un JPEG progresivo lleva unas decenas de barridos; con miles, decodificarlo no acaba nunca.
+constexpr int maxScans = 200;
 
 // Solo formatos de imagen corrientes, reconocidos aquí. Si lo hace Qt, prueba todos los
 // complementos que haya instalados (PSD, RAW, TGA...), que no hacen falta y que serían una
@@ -44,14 +49,17 @@ QImage decode(const QByteArray &data)
     const QByteArray format = imageFormat(data);
     if (format.isEmpty() || !QImageReader::supportedImageFormats().contains(format))
         return {};
+    if (format == "jpeg" && data.count("\xFF\xDA") > maxScans)
+        return {};
     QByteArray copy = data;
     QBuffer buffer(&copy);
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer, format);
     reader.setAutoDetectImageFormat(false);
     const QSize size = reader.size();
-    if (size.isValid() && (size.width() > maxSide || size.height() > maxSide))
+    if (size.isValid() && (size.width() > maxSide || size.height() > maxSide || qint64(size.width()) * size.height() > maxPixels))
         return {};
+    reader.setAutoTransform(true); // las hechas con un móvil llevan apuntado cómo se giran
     // Decodificar ya en pequeño es mucho más rápido en JPEG.
     if (size.isValid()
         && (size.width() > CoverLoader::thumbnailSize.width() || size.height() > CoverLoader::thumbnailSize.height()))
@@ -62,7 +70,15 @@ QImage decode(const QByteArray &data)
     if (image.width() > CoverLoader::thumbnailSize.width() || image.height() > CoverLoader::thumbnailSize.height())
         image = image.scaled(CoverLoader::thumbnailSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     // Una imagen de un punto, o una raya, es un adorno y no una portada.
-    return image.width() >= 20 && image.height() >= 20 ? image : QImage();
+    if (image.width() < 20 || image.height() < 20)
+        return {};
+    if (!image.hasAlphaChannel())
+        return image;
+    // El JPEG en que se guarda no tiene transparencia: que se vea igual ahora que cuando salga de la caché.
+    QImage opaque(image.size(), QImage::Format_RGB32);
+    opaque.fill(Qt::white);
+    QPainter(&opaque).drawImage(0, 0, image);
+    return opaque;
 }
 
 } // namespace
@@ -149,13 +165,8 @@ QImage CoverLoader::load(const FileLocation &file) const
         QDir().mkpath(QFileInfo(cached).absolutePath());
         QSaveFile out(cached);
         if (out.open(QIODevice::WriteOnly)) {
-            // El JPEG no tiene transparencia: sin fondo, saldría negra.
-            if (!image.isNull()) {
-                QImage opaque(image.size(), QImage::Format_RGB32);
-                opaque.fill(Qt::white);
-                QPainter(&opaque).drawImage(0, 0, image);
-                opaque.save(&out, "JPEG", 82);
-            }
+            if (!image.isNull())
+                image.save(&out, "JPEG", 82);
             out.commit();
         }
     }
@@ -164,12 +175,14 @@ QImage CoverLoader::load(const FileLocation &file) const
 
 QImage CoverLoader::extract(const FileLocation &file, bool &certain) const
 {
+    const auto isPlain = [](const QString &path) { return QFileInfo(path).isFile(); }; // ni tuberías ni dispositivos
     if (const FormatReader *reader = readers_->byFormat(file.format)) {
-        QFile device(file.path);
-        if (device.open(QIODevice::ReadOnly)) {
+        WatchedFile device(file.path);
+        if (isPlain(file.path) && device.open(QIODevice::ReadOnly)) {
             const QImage image = decode(reader->cover(device, file.coverPath));
             if (!image.isNull())
                 return image;
+            certain = !device.failed;
         } else {
             certain = false; // quizá el disco no está: no se apunta que no tiene portada
         }
@@ -177,14 +190,18 @@ QImage CoverLoader::extract(const FileLocation &file, bool &certain) const
     if (file.external) {
         const QString folder = file.path.left(file.path.lastIndexOf(QLatin1Char('/')) + 1);
         for (const auto &source : readers_->sources()) {
-            if (source->coverFileName().isEmpty())
+            const QString path = folder + source->coverFileName();
+            if (source->coverFileName().isEmpty() || !isPlain(path) || QFileInfo(path).size() > maxCoverFile)
                 continue;
-            QFile cover(folder + source->coverFileName());
-            if (cover.size() > maxCoverFile || !cover.open(QIODevice::ReadOnly))
+            WatchedFile cover(path);
+            if (!cover.open(QIODevice::ReadOnly)) {
+                certain = false;
                 continue;
+            }
             const QImage image = decode(cover.readAll());
             if (!image.isNull())
                 return image;
+            certain = certain && !cover.failed;
         }
     }
     return {};
@@ -192,13 +209,23 @@ QImage CoverLoader::extract(const FileLocation &file, bool &certain) const
 
 void CoverLoader::trim(const QString &cacheFolder, qint64 maximum)
 {
+    // Solo lo que tiene la forma de lo que guarda el programa, «ab/ab0123456789cdef.jpg»: si alguien dice
+    // que la caché es una carpeta con fotos, las fotos no se tocan.
+    static const QRegularExpression folderName(QStringLiteral("^[0-9a-f]{2}$"));
+    static const QRegularExpression fileName(QStringLiteral("^[0-9a-f]{16}\\.jpg$"));
     QFileInfoList files;
     qint64 total = 0;
-    QDirIterator it(cacheFolder, { QStringLiteral("*.jpg") }, QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        it.next();
-        files << it.fileInfo();
-        total += it.fileInfo().size();
+    const QFileInfoList folders = QDir(cacheFolder).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+    for (const QFileInfo &folder : folders) {
+        if (!folderName.match(folder.fileName()).hasMatch())
+            continue;
+        const QFileInfoList inside = QDir(folder.filePath()).entryInfoList(QDir::Files | QDir::NoSymLinks);
+        for (const QFileInfo &file : inside) {
+            if (!fileName.match(file.fileName()).hasMatch() || !file.fileName().startsWith(folder.fileName()))
+                continue;
+            files << file;
+            total += file.size();
+        }
     }
     if (total <= maximum)
         return;

@@ -130,6 +130,34 @@
             <numerusform>Unidos %Ln autores en «%1».</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>Se han exportado %Ln libro(s) a «%1».</source>
+        <translation>
+            <numerusform>Se ha exportado %Ln libro a «%1».</numerusform>
+            <numerusform>Se han exportado %Ln libros a «%1».</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a dar por buenos los datos de %Ln libro(s). ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>Vas a dar por buenos los datos de %Ln libro. ¿Quieres seguir?</numerusform>
+            <numerusform>Vas a dar por buenos los datos de %Ln libros. ¿Quieres seguir?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a quitar tus correcciones de %Ln libro(s). ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>Vas a quitar tus correcciones de %Ln libro. ¿Quieres seguir?</numerusform>
+            <numerusform>Vas a quitar tus correcciones de %Ln libros. ¿Quieres seguir?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a decir que %Ln libro(s) son uno solo. ¿Quieres seguir?</source>
+        <translation>
+            <numerusform>Vas a decir que %Ln libro es uno solo. ¿Quieres seguir?</numerusform>
+            <numerusform>Vas a decir que %Ln libros son uno solo. ¿Quieres seguir?</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>libros::ScanBar</name>

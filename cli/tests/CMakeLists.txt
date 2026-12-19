@@ -1,0 +1,5 @@
+qt_add_executable(tst_cli tst_cli.cpp)
+target_link_libraries(tst_cli PRIVATE Libros::formats libros_test_support Qt6::Test)
+add_dependencies(tst_cli libros-cli)
+add_test(NAME tst_cli COMMAND tst_cli -o ${CMAKE_BINARY_DIR}/informe-tst_cli.txt,txt -o -,txt)
+set_tests_properties(tst_cli PROPERTIES ENVIRONMENT "LIBROS_CLI=$<TARGET_FILE:libros-cli>")

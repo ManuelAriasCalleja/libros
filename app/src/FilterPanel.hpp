@@ -4,6 +4,7 @@
 #include "libros/Store.hpp"
 
 #include <QComboBox>
+#include <QHash>
 #include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
@@ -25,6 +26,8 @@ public:
     bool hasFilter() const { return !filter().isEmpty(); }
     // La colección elegida en la lista, o la de la carpeta elegida.
     std::optional<Collection> selectedCollection() const;
+    // Tras quitar una, la que quede no se da por elegida: quien vuelva a pulsar no quiere quitar otra.
+    void requireExplicitCollection() { implicit_ = false; }
 
     // Desde la ficha: ver los demás libros de un autor, de una serie o con una etiqueta.
     void filterByAuthor(const NamedRef &author);
@@ -36,6 +39,7 @@ public:
     QTreeWidget *tree() const { return tree_; }
     QComboBox *formatBox() const { return format_; }
     QComboBox *languageBox() const { return language_; }
+    QComboBox *tagBox() const { return tag_; }
     QComboBox *maintenanceBox() const { return maintenance_; }
 
     // Para guardar y recuperar una búsqueda (B-8): el filtro, con los nombres de lo que enseña.
@@ -54,9 +58,13 @@ signals:
     void savedSearchChosen(const libros::SavedSearch &search);
     void savedSearchMenuRequested(const libros::SavedSearch &search, const QPoint &globalPosition);
 
+protected:
+    void changeEvent(QEvent *event) override;
+
 private:
     void changed();
     void updateChips();
+    void refill(QComboBox *box, const QString &all, const QList<std::pair<QString, QVariant>> &values);
 
     QLabel *collectionsLabel_;
     QTreeWidget *tree_;
@@ -80,6 +88,8 @@ private:
     QList<SavedSearch> saved_;
     std::optional<NamedRef> author_;
     std::optional<NamedRef> series_;
+    QHash<QComboBox *, QList<std::pair<QString, QVariant>>> filled_;
+    bool implicit_ = true;
     bool updating_ = false;
 };
 

@@ -6,9 +6,16 @@ add_library(libros_formats STATIC
     src/BasicReaders.cpp
     src/CalibreSource.cpp
     src/EpubReader.cpp
+    src/Fb2Reader.cpp
     src/Formats.cpp
+    src/MobiReader.cpp
     src/OpfParser.cpp
+    src/PdfInfo.cpp
+    src/OemText.cpp
+    src/OemText.hpp
     src/RarIndex.cpp
+    src/SafeXml.cpp
+    src/SafeXml.hpp
     src/ZipArchive.cpp
 )
 add_library(Libros::formats ALIAS libros_formats)

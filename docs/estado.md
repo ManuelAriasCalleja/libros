@@ -29,7 +29,7 @@ año; autor y serie desde la ficha), ficha con «Abrir» y «Mostrar en carpeta�
 problemas, preferencias, español e inglés.
 
 - **`Library`** (en el núcleo) es lo único con lo que habla la ventana: todo se pide y se
-  responde con señales, desde tres hilos con su propia conexión.
+  responde con señales, desde cinco hilos con su propia conexión.
 - **El modelo de la lista** recibe todos los resultados como números y pide los datos de cada
   libro, y su portada, cuando se van a pintar.
 - **Las portadas** se guardan en la caché por huella de contenido, y la caché se recorta al
@@ -51,8 +51,8 @@ problemas, preferencias, español e inglés.
 - **Revisar**: datos incompletos, sin portada, sin autor, sin idioma, idénticos, repetidos,
   corregidos y agrupados. «Sin portada» no cuenta los cómics ni lo que está en Calibre.
 - **Búsquedas guardadas** (B-8).
-- **Deshacer** todo lo anterior, hasta cien operaciones, también al volver a abrir el programa.
-  Quitar una colección olvida lo que se podía deshacer.
+- **Deshacer** todo lo anterior, hasta cien operaciones, y **rehacer** lo deshecho hasta que se haga otra
+  cosa; también al volver a abrir el programa. Quitar una colección olvida las dos cosas.
 
 Cómo está hecho:
 
@@ -86,8 +86,80 @@ elegidos.
 Probado con carpetas que imitan las de cada marca, **no con un eReader de verdad**. Los que se conectan
 por MTP, como los Kindle más recientes, no se ven como un disco y no se pueden usar.
 
-Falta de lo que piden las especificaciones, y va en las fases 4 y 5: texto completo, lectores de
-los demás formatos, instaladores, copias automáticas y exportación.
+## Descartada: fase 4, texto completo
+
+El usuario no quiere localizar libros por su contenido (2026-11-30). No hay código: la columna
+`coleccion.texto_completo` se queda sin uso, y `indice_texto` no se crea.
+
+## En curso: fase 5, otros formatos y distribución (rama `fase-5`)
+
+Hecho:
+
+- **Lectores** de mobi y azw3 (`MobiReader`: cabecera EXTH), fb2 (`Fb2Reader`), cómics
+  (`ComicInfo.xml`) y PDF (`PdfInfo`: el diccionario Info, con tablas o flujos de referencias).
+- **Lo que dice un PDF es un indicio** (`BookMetadata::weak`, la fila `indicio` de
+  `metadato_extraido`): casi siempre es basura («Microsoft Word - x.doc», «Administrador»). Solo
+  confirma: si concuerda con el nombre del fichero, decide qué parte es el autor, recupera las
+  tildes y el libro deja de estar incompleto. Nunca sustituye al nombre.
+- **Mejor deducción por el nombre**: letras estropeadas (CP850, UTF-8 leído como Latin-1), un autor
+  conocido pesa más que una coma, nombres que son solo un número, guion pegado. Al cambiar algo
+  aquí, medirlo: los títulos internos de los epub y mobi dicen qué era lo correcto.
+- El idioma de la cabecera de los mobi no se usa: hay programas que ponen siempre inglés.
+- **Copias de seguridad** (`Backups`): una al día como mucho, al acabar de escanear y si el catálogo
+  ha cambiado. En `copias/`, junto al catálogo, en gzip; se comprueban al hacerlas y al
+  recuperarlas. Quedan las tres últimas y la última de cada una de las últimas cuatro semanas.
+  Recuperar exige el catálogo cerrado (`Session` cierra la ventana y la vuelve a abrir) y aparta el
+  de ahora en `.antes-de-recuperar`.
+- **Exportación** (`Export`) de la lista que se ve, a CSV o JSON. No escribe en las colecciones, ni
+  por medio de enlaces, y protege las hojas de cálculo de los títulos que empiezan como una fórmula.
+
+- **Instalador de Windows** (`packaging/windows`, Inno Setup, con MinGW) y **paquete de Linux**
+  (`packaging/linux`, un `.tar.gz` hecho en Debian 12). Los hace y los prueba la compilación remota
+  en sistemas sin Qt, y los deja como artefactos. El de Linux no lleva `libEGL`, `libGL`,
+  `fontconfig` ni lo demás que es de cualquier escritorio; `libOpenGL` sí, que no todos la traen.
+- **Icono** (`app/icons/libros.svg`; los PNG y el `.ico` los saca `packaging/iconos.sh` y van en el
+  repositorio) y **lanzador** de Linux. En el paquete, `poner-en-el-menu.sh` lo pone en el menú del
+  usuario con la ruta de la carpeta; con `--escritorio`, también en el escritorio.
+- **Memoria** (NF-6). En Linux, la biblioteca de C se queda con lo que el programa libera, y tras
+  escanear una colección grande eso era la mayor parte de lo que ocupaba: `Library` lo devuelve al
+  sistema dos segundos después del último trabajo (`releaseFreeMemory`), y `tst_library` vigila que lo
+  haga. La caché de SQLite es de 8 MB por conexión; con 64 no se ganaba tiempo. Con una colección de
+  tamaño parecido al de diseño, un rato de uso pasa de más de 700 MB a menos de 300. En Windows no se
+  ha medido.
+- **Instalador de Linux** (`cabecera.run` más el `.tar.gz`; dentro, `instalar.sh`): para el usuario,
+  en `~/.local/opt/libros`, **nunca en `~/.local/share/libros`, que es la del catálogo**. Se prepara al
+  lado y se cambia de golpe. No sustituye ni borra una carpeta que no lleve su marca, ni un icono que
+  no sea suyo. `probar-instalador.sh` lo vigila, y corre como un usuario sin privilegios.
+- **Licencia**: GPL versión 3, solo esa. Los paquetes llevan su texto y el de la LGPL, por Qt.
+- **«Acerca de»** como el de md-editor. La foto crece con la letra.
+- **Dos zooms**: la letra de todo el programa y el tamaño de las portadas de la lista (50-200 %), que
+  se mide con la letra del sistema y por eso no cambia con la otra. Al cambiar de tamaño, lo que se
+  miraba sigue a la vista. Con 100 000 libros ningún paso pasa de 30 ms (NF-7). Las miniaturas son
+  de 240 × 360: con las portadas muy grandes en pantallas densas se ven algo borrosas.
+
+- **Revisión exhaustiva** ([`docs/revision.md`](revision.md)): qué se miró, qué se encontró y qué queda por
+  decidir. Lo que cambia para quien programe:
+  - `CatalogFile` mira la cabecera del catálogo antes de abrirlo y lleva los candados: uno mientras se migra o
+    se recupera una copia, y otro, entre procesos, mientras se escanea.
+  - La **migración 3** añade `distinto_grupo` («no son el mismo» de un grupo grande, que por parejas serían
+    cientos de miles) y pone al día `autor_orden`.
+  - El escáner distingue lo que no se ha podido mirar de lo que no está en cada paso, y empareja los movidos
+    también cuando se ven tarde. Cambiar algo ahí sin pasar el modelo aleatorio es jugársela.
+  - `SafeXml` para todo el XML, y topes en cada lector. Con la versión nueva de los lectores de epub, mobi, fb2,
+    zip y rar, el primer escaneo relee esos ficheros.
+  - Las correcciones pendientes se guardan al cerrar, y se reintentan si el catálogo está ocupado.
+
+Falta:
+
+- El paquete de Linux es un `.tar.gz` y no un AppImage.
+- En el paquete de Linux, la ventana solo se ha probado sin pantalla; y el icono del escritorio, sin
+  ningún escritorio.
+- Que Manuel lo pruebe. Al abrirlo se releen los ficheros de los formatos cuyo lector ha cambiado;
+  las correcciones no se tocan.
+
+Límites conocidos: los fb2 hechos con conversores traen a veces un título que no lo es, y se usa.
+Un PDF cifrado se cataloga por el nombre. Si dos partes del nombre son posibles autores y nada lo
+aclara, se sigue suponiendo «Título - Autor».
 
 ## Decisiones tomadas (sección 12 de las especificaciones)
 
@@ -107,7 +179,7 @@ los demás formatos, instaladores, copias automáticas y exportación.
 
 ## Por decidir
 
-Estado de lectura, valoración y notas; escribir metadatos en el epub; licencia.
+Estado de lectura, valoración y notas; escribir metadatos en el epub.
 
 ## Límites conocidos
 
@@ -115,5 +187,3 @@ Estado de lectura, valoración y notas; escribir metadatos en el epub; licencia.
   E-3).
 - Con el nombre del fichero como única fuente puede salir el título y el autor cambiados,
   sobre todo en nombres «Autor - Título» sin nada que lo aclare.
-
-## Siguiente: fase 4, texto completo

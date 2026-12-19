@@ -24,9 +24,12 @@ especificaciones, con estas precisiones:
   él, el primero que se catalogó. **`edicion.obra_previa`** es de qué obra vino al agrupar, para
   poder separarla con las correcciones que tuviera.
 - **`distinto`**: pares de obras que el usuario ha dicho que no son la misma.
+- **`distinto_grupo`** (migración 3): lo mismo, de muchas obras a la vez; dos del mismo grupo son distintas.
+- **`historial`** y **`deshecho`** (migración 4): lo que se puede deshacer y lo que se puede rehacer. De lo
+  deshecho se guarda **lo que se pidió**, no cómo quedó: rehacer es volver a pedirlo, sobre lo que haya entonces.
 - **Una obra sin ediciones** se ha agrupado en otra: no se ve, no se busca y no se corrige
   (`Store::isLive`), pero no se borra mientras alguna edición venga de ella.
-- **`indice_texto`** no está: se crea en la fase 4, cuando se haya medido.
+- **`indice_texto`** no está: la búsqueda por contenido se descartó.
 - **Las rutas** se guardan en la forma exacta del disco (`ruta`), que es con la que se abren,
   y se comparan por `ruta_clave` (NFC, sin mayúsculas).
 - Las fechas de los ficheros van en milisegundos UTC, iguales en Windows y en Linux.

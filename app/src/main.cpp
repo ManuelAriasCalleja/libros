@@ -2,12 +2,14 @@
 
 #include "MainWindow.hpp"
 #include "Opener.hpp"
+#include "Session.hpp"
 #include "Settings.hpp"
 
 #include "libros/formats/Formats.hpp"
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QTranslator>
@@ -36,8 +38,11 @@ public:
         // En español también hace falta: los plurales («1 libro», «2 libros») salen de ahí.
         if (own_.load(inSpanish ? QStringLiteral(":/i18n/libros_es.qm") : QStringLiteral(":/i18n/libros_en.qm")))
             QCoreApplication::installTranslator(&own_);
-        if (qt_.load(QLocale(), QStringLiteral("qtbase"), QStringLiteral("_"),
-                QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+        // En el instalador de Windows están junto al programa, y con otro nombre.
+        const QString installed = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+        const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/translations");
+        if (qt_.load(QLocale(), QStringLiteral("qtbase"), QStringLiteral("_"), installed)
+            || qt_.load(QLocale(), QStringLiteral("qt"), QStringLiteral("_"), bundled))
             QCoreApplication::installTranslator(&qt_);
     }
 
@@ -55,6 +60,12 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName(QStringLiteral("libros"));
     QApplication::setApplicationDisplayName(QStringLiteral("Libros"));
     QApplication::setApplicationVersion(QStringLiteral(LIBROS_VERSION));
+    // Con este nombre encuentra el escritorio de Linux el lanzador, y con él el icono.
+    QApplication::setDesktopFileName(QStringLiteral("libros"));
+    QIcon icon;
+    for (const int size : { 16, 24, 32, 48, 64, 128, 256 })
+        icon.addFile(QStringLiteral(":/icons/libros-%1.png").arg(size));
+    QApplication::setWindowIcon(icon);
 
     QCommandLineParser parser;
     parser.addHelpOption();
@@ -73,18 +84,15 @@ int main(int argc, char *argv[])
     auto readers = std::make_shared<ReaderRegistry>();
     formats::registerAllFormats(*readers);
     const QString cache = parser.value(QStringLiteral("cache"));
-    covers::CoverLoader covers(cache, readers);
-    Library library(parser.value(QStringLiteral("catalogo")), readers);
-    DesktopOpener opener;
-
-    MainWindow window(library, covers, settings, opener);
-    window.applyLanguage = [&translations](const QString &code) { translations.apply(code); };
-    window.show();
-    window.start();
+    const QString catalog = parser.value(QStringLiteral("catalogo"));
 
     // Que la caché de portadas no crezca sin fin.
     std::thread cleaner([cache] { covers::CoverLoader::trim(cache, qint64(500) * 1024 * 1024); });
-    const int code = app.exec();
+
+    DesktopOpener opener;
+    const int code = runSession({ catalog, cache, readers, settings, opener, [&translations](MainWindow &window) {
+                                     window.applyLanguage = [&translations](const QString &language) { translations.apply(language); };
+                                 } });
     cleaner.join();
     return code;
 }

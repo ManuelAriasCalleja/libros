@@ -1,0 +1,26 @@
+Libros es software libre, de Manuel Arias Calleja (C) 2026, con la licencia GNU GPL versión 3 (solo
+esa versión). El texto está en «GPL-3.txt». Se distribuye sin ninguna garantía. Se puede usar, copiar,
+modificar y distribuir, siempre con la misma licencia y con el código fuente, que está en
+https://github.com/ManuelAriasCalleja/libros
+
+Libros incluye estas bibliotecas, sin ningún cambio por parte de Libros. El paquete de Linux las toma de
+Debian 12, con los cambios que hace Debian; incluye además otras, cada una con su licencia en la carpeta
+«licencias». El código fuente de todas ellas está en https://snapshot.debian.org/
+
+Qt 6 (Core, Gui, Widgets, Sql y sus complementos), de The Qt Company Ltd. y otros, con la licencia
+LGPL versión 3. Se usa como biblioteca dinámica: se puede sustituir por otra versión compatible. El
+texto de la licencia está en «LGPL-3.txt» y el código fuente en
+https://download.qt.io/official_releases/qt/
+
+Qt lleva dentro, según la versión, obras de otros autores: FreeType, HarfBuzz, libpng, libjpeg-turbo, PCRE2,
+double-conversion, MD4C, BLAKE2, los datos de Unicode y otras, con licencias que permiten distribuirlas. La
+lista, con los avisos de cada una, está en https://doc.qt.io/qt-6/licenses-used-in-qt.html
+Este programa se basa en parte en el trabajo del Independent JPEG Group.
+Partes de este programa son (C) The FreeType Project (https://freetype.org). Todos los derechos reservados.
+
+SQLite, de dominio público. https://www.sqlite.org/copyright.html
+
+zlib, (C) Jean-loup Gailly y Mark Adler, con la licencia zlib. https://zlib.net/zlib_license.html
+
+Las bibliotecas de GCC y de mingw-w64 (libgcc, libstdc++ y winpthreads), con la GPL versión 3 y la
+excepción para bibliotecas en tiempo de ejecución, y con la licencia MIT.
