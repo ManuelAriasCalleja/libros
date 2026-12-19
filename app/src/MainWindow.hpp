@@ -83,6 +83,8 @@ private:
     void moveSelectedCollection();
     void showPreferences();
     void showIssues(const QList<Issue> &issues);
+    void copySelected();
+    void showCopy(const QList<Device> &devices, const QList<qint64> &workIds);
     void editSelected();
     void showEditor(const QList<BookView> &books);
     void confirmSelected();
@@ -148,6 +150,7 @@ private:
     QMenu *helpMenu_;
     QAction *addAction_;
     QAction *updateAction_;
+    QAction *copyAction_;
     QAction *moveAction_;
     QAction *removeAction_;
     QAction *preferencesAction_;
@@ -176,6 +179,7 @@ private:
     bool issuesWanted_ = false;
     bool duplicatesWanted_ = false;
     bool editWanted_ = false;
+    QList<qint64> copyWanted_; // los que hay que copiar cuando se sepa qué eReaders hay
     std::optional<Change> undoable_;
     qint64 wantedWork_ = 0; // el que hay que elegir cuando lleguen los resultados
     QPointer<AuthorsDialog> authors_;

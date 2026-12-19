@@ -66,6 +66,26 @@ Cómo está hecho:
 - Migrar un catálogo antiguo va con un candado entre procesos, y la copia de seguridad solo aparece
   cuando está completa.
 
+## Hecho: copiar al eReader
+
+Pedido por Manuel el 19 de diciembre de 2026. Las especificaciones dejan fuera de la primera versión
+la *sincronización* con dispositivos, y eso sigue así: esto solo copia, en una dirección, los libros
+elegidos.
+
+- `Devices` reconoce Kindle, Kobo, PocketBook, Tolino y Nook por sus carpetas. Un disco extraíble de
+  otra marca también se ofrece, avisando de que no se ha reconocido; un disco externo fijo, no.
+- De cada libro se copia **un** fichero, el del formato que mejor abra ese eReader. No se convierte
+  nada: si no abre ninguno, se dice (un Kindle no enseña los epub copiados por cable).
+- El fichero se llama «Título - Autor», con los datos corregidos. Lo corregido **no** va dentro del
+  fichero (M-8), así que el eReader puede enseñar los datos originales.
+- En el eReader solo se añade: no se borra ni se sustituye nada, y lo que ya está no se repite. Si no
+  caben todos no se copia ninguno, y nunca queda un libro a medias.
+- No se escribe en un eReader que sea, a la vez, una colección (E-11).
+- Copiar no cambia el catálogo, así que no se apunta en el historial.
+
+Probado con carpetas que imitan las de cada marca, **no con un eReader de verdad**. Los que se conectan
+por MTP, como los Kindle más recientes, no se ven como un disco y no se pueden usar.
+
 Falta de lo que piden las especificaciones, y va en las fases 4 y 5: texto completo, lectores de
 los demás formatos, instaladores, copias automáticas y exportación.
 

@@ -36,6 +36,37 @@
     </message>
 </context>
 <context>
+    <name>libros::CopyDialog</name>
+    <message numerus="yes">
+        <source>¿A qué eReader quieres copiar %Ln libro(s)?</source>
+        <translation>
+            <numerusform>¿A qué eReader quieres copiar %Ln libro?</numerusform>
+            <numerusform>¿A qué eReader quieres copiar %Ln libros?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Se han copiado %Ln libro(s) en «%1».</source>
+        <translation>
+            <numerusform>Se ha copiado %Ln libro en «%1».</numerusform>
+            <numerusform>Se han copiado %Ln libros en «%1».</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya estaba(n) en el eReader.</source>
+        <translation>
+            <numerusform>%Ln libro ya estaba en el eReader.</numerusform>
+            <numerusform>%Ln libros ya estaban en el eReader.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han podido copiar %Ln libro(s):</source>
+        <translation>
+            <numerusform>No se ha podido copiar %Ln libro:</numerusform>
+            <numerusform>No se han podido copiar %Ln libros:</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>libros::DuplicatesModel</name>
     <message numerus="yes">
         <source>%Ln libro(s)</source>

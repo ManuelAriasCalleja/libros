@@ -12,6 +12,8 @@ add_library(libros_gui STATIC
     src/BookModel.hpp
     src/BookPanel.cpp
     src/BookPanel.hpp
+    src/CopyDialog.cpp
+    src/CopyDialog.hpp
     src/CoverDelegate.cpp
     src/CoverDelegate.hpp
     src/CoverPainter.cpp
@@ -56,7 +58,8 @@ set_target_properties(libros PROPERTIES WIN32_EXECUTABLE TRUE)
 #   cmake --build build --target libros_lupdate
 qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libros_es.ts
     SOURCES
-        src/AuthorsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CoverDelegate.cpp src/DuplicatesDialog.cpp
+        src/AuthorsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CopyDialog.cpp src/CoverDelegate.cpp
+        src/DuplicatesDialog.cpp
         src/EditDialog.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
         src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/main.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/FormatReader.cpp

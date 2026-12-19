@@ -444,6 +444,141 @@
         <source>Volver a los del fichero</source>
         <translation>Go back to the file’s</translation>
     </message>
+    <message>
+        <source>C&amp;opiar al eReader…</source>
+        <translation>C&amp;opy to e-reader…</translation>
+    </message>
+</context>
+<context>
+    <name>libros::CopyDialog</name>
+    <message>
+        <source>Copiar al eReader</source>
+        <translation>Copy to e-reader</translation>
+    </message>
+    <message numerus="yes">
+        <source>¿A qué eReader quieres copiar %Ln libro(s)?</source>
+        <translation>
+            <numerusform>Which e-reader do you want to copy %Ln book to?</numerusform>
+            <numerusform>Which e-reader do you want to copy %Ln books to?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 (quedan %2 libres)</source>
+        <translation>%1 (%2 free)</translation>
+    </message>
+    <message>
+        <source>eReader</source>
+        <translation>E-reader</translation>
+    </message>
+    <message>
+        <source>No se ha reconocido la marca. Comprueba que es tu eReader y no otra memoria.</source>
+        <translation>The brand was not recognized. Check that this is your e-reader and not another USB drive.</translation>
+    </message>
+    <message>
+        <source>Progreso</source>
+        <translation>Progress</translation>
+    </message>
+    <message>
+        <source>&amp;Copiar</source>
+        <translation>&amp;Copy</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Preparando la copia…</source>
+        <translation>Getting ready to copy…</translation>
+    </message>
+    <message>
+        <source>Parar</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Copiando «%1» en «%2»: %3 de %4</source>
+        <translation>Copying “%1” to “%2”: %3 of %4</translation>
+    </message>
+    <message>
+        <source>Parando la copia…</source>
+        <translation>Stopping…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se han copiado %Ln libro(s) en «%1».</source>
+        <translation>
+            <numerusform>%Ln book was copied to “%1”.</numerusform>
+            <numerusform>%Ln books were copied to “%1”.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya estaba(n) en el eReader.</source>
+        <translation>
+            <numerusform>%Ln book was already on the e-reader.</numerusform>
+            <numerusform>%Ln books were already on the e-reader.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han podido copiar %Ln libro(s):</source>
+        <translation>
+            <numerusform>%Ln book could not be copied:</numerusform>
+            <numerusform>%Ln books could not be copied:</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Antes de desconectarlo, expúlsalo desde el explorador de archivos.</source>
+        <translation>Before unplugging it, eject it from your file manager.</translation>
+    </message>
+    <message>
+        <source>Esos libros ya no están en el catálogo.</source>
+        <translation>Those books are no longer in the catalog.</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>La copia se ha parado.</source>
+        <translation>Copying was stopped.</translation>
+    </message>
+    <message>
+        <source>No queda sitio en «%1»: hacen falta %2 y quedan %3. Elige menos libros, o borra del eReader los que ya no quieras.</source>
+        <translation>There is not enough room on “%1”: %2 needed, %3 free. Choose fewer books, or delete the ones you no longer want from the e-reader.</translation>
+    </message>
+    <message>
+        <source>«%1» se ha desconectado. Conéctalo y repite la copia: lo que ya esté copiado no se copia otra vez.</source>
+        <translation>“%1” was disconnected. Connect it and copy again: books already copied will not be copied twice.</translation>
+    </message>
+    <message>
+        <source>«%1» no deja guardar libros. Desconéctalo, vuelve a conectarlo e inténtalo otra vez.</source>
+        <translation>Books cannot be saved on “%1”. Unplug it, connect it again and retry.</translation>
+    </message>
+    <message>
+        <source>La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca cambia nada en tus colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se borran.</source>
+        <translation>The books folder on “%1” is part of the collection “%2”, and the program never changes anything in your collections. To copy books to it, remove that collection from the program first; its books are not deleted.</translation>
+    </message>
+    <message>
+        <source>No se ha podido completar la copia.</source>
+        <translation>The copy could not be completed.</translation>
+    </message>
+    <message>
+        <source>está en %1, y «%2» no lo abre</source>
+        <translation>it is in %1, which “%2” cannot open</translation>
+    </message>
+    <message>
+        <source>su carpeta no está disponible ahora</source>
+        <translation>its folder is not available right now</translation>
+    </message>
+    <message>
+        <source>no se ha podido leer</source>
+        <translation>it could not be read</translation>
+    </message>
+    <message>
+        <source>no se ha podido guardar en el eReader</source>
+        <translation>it could not be saved on the e-reader</translation>
+    </message>
 </context>
 <context>
     <name>libros::DuplicatesDialog</name>
@@ -1105,6 +1240,22 @@ Searches all your book collections at once. It never moves, changes or deletes a
     <message>
         <source>&amp;Revisar los libros</source>
         <translation>Re&amp;view books</translation>
+    </message>
+    <message>
+        <source>C&amp;opiar al eReader…</source>
+        <translation>C&amp;opy to e-reader…</translation>
+    </message>
+    <message>
+        <source>No se ha encontrado ningún eReader.
+
+Conéctalo con su cable y enciéndelo. Si pregunta si quieres conectarlo al ordenador, di que sí. Espera unos segundos y vuelve a intentarlo.
+
+Algunos modelos recientes no se conectan como una memoria, y el programa todavía no puede copiar en ellos.</source>
+        <translation>No e-reader was found.
+
+Connect it with its cable and turn it on. If it asks whether to connect to the computer, say yes. Wait a few seconds and try again.
+
+Some recent models do not connect as a USB drive, and the program cannot copy to them yet.</translation>
     </message>
 </context>
 <context>

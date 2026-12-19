@@ -32,6 +32,8 @@ public:
     QPushButton *openButton() const { return open_; }
     QPushButton *folderButton() const { return folder_; }
     QPushButton *editButton() const { return edit_; }
+    QPushButton *copyButton() const { return copy_; }
+    QPushButton *selectionCopyButton() const { return selectionCopy_; }
     QPushButton *selectionEditButton() const { return selectionEdit_; }
     QPushButton *selectionGroupButton() const { return selectionGroup_; }
     QString titleText() const { return title_->text(); }
@@ -42,6 +44,7 @@ signals:
     void authorClicked(const libros::NamedRef &author);
     void seriesClicked(const libros::NamedRef &series);
     void tagClicked(const libros::NamedRef &tag);
+    void copyRequested();
     void editRequested();
     void groupRequested();
     void confirmRequested();
@@ -62,9 +65,11 @@ private:
     QLabel *authors_;
     QPushButton *open_;
     QPushButton *folder_;
+    QPushButton *copy_;
     QPushButton *edit_;
     QWidget *selection_;
     QLabel *selectionText_;
+    QPushButton *selectionCopy_;
     QPushButton *selectionEdit_;
     QPushButton *selectionGroup_;
     int selectionCount_ = 0;

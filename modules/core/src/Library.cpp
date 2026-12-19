@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <mutex>
 #include <system_error>
 
@@ -44,8 +45,9 @@ Library::Library(const QString &catalogPath, std::shared_ptr<const ReaderRegistr
     quick_ = new Worker(catalogPath, opening);
     slow_ = new Worker(catalogPath, opening);
     scanner_ = new Worker(catalogPath, opening);
-    Worker *const workers[] { quick_, slow_, scanner_ };
-    for (int i = 0; i < 3; ++i) {
+    copier_ = new Worker(catalogPath, opening);
+    Worker *const workers[] { quick_, slow_, scanner_, copier_ };
+    for (int i = 0; i < 4; ++i) {
         workers[i]->moveToThread(&threads_[i]);
         // Se destruye en su hilo, que es donde hay que cerrar su conexión.
         connect(&threads_[i], &QThread::finished, workers[i], &QObject::deleteLater);
@@ -59,6 +61,7 @@ Library::~Library()
 {
     closing_ = true;
     *cancel_ = true;
+    *copyCancel_ = true;
     for (QThread &t : threads_)
         t.quit();
     for (QThread &t : threads_)
@@ -290,6 +293,46 @@ void Library::deleteSearch(qint64 id)
         emit savedSearchesReady(store.savedSearches());
     });
 }
+
+void Library::loadDevices()
+{
+    post(copier_, [this, volumes = listVolumes](Store &) {
+        QList<Device> devices;
+        const QList<Volume> all = volumes();
+        for (const Volume &volume : all) {
+            if (const std::optional<Device> device = identifyDevice(volume))
+                devices.append(*device);
+        }
+        // Los reconocidos, delante.
+        std::stable_sort(devices.begin(), devices.end(), [](const Device &a, const Device &b) {
+            return a.kind != DeviceKind::Other && b.kind == DeviceKind::Other;
+        });
+        emit devicesReady(devices);
+    });
+}
+
+void Library::copyToDevice(const QList<qint64> &workIds, const Device &device)
+{
+    copyCancel_ = std::make_shared<std::atomic<bool>>(false);
+    // Sin `post`: si algo falla, quien espera tiene que saber que ha terminado.
+    QMetaObject::invokeMethod(
+        copier_,
+        [this, workIds, device, volumes = listVolumes, cancel = copyCancel_] {
+            if (closing_)
+                return;
+            CopySummary summary;
+            try {
+                summary = libros::copyToDevice(copier_->store(), *readers_, device, workIds, volumes, cancel.get(),
+                    [this](const CopyProgress &progress) { emit copyProgress(progress); });
+            } catch (const std::exception &) {
+                summary.stop = CopySummary::Stop::Failed;
+            }
+            emit copyDone(summary);
+        },
+        Qt::QueuedConnection);
+}
+
+void Library::cancelCopy() { *copyCancel_ = true; }
 
 void Library::addFolder(const QString &path)
 {

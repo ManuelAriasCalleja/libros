@@ -955,6 +955,18 @@ std::optional<FileLocation> Store::fileLocation(qint64 fileId)
     return location;
 }
 
+QList<WorkFile> Store::workFiles(qint64 workId)
+{
+    QList<WorkFile> files;
+    run(QStringLiteral("SELECT c.raiz || '/' || f.ruta, f.formato, f.estado = 'presente' FROM fichero f "
+                       "JOIN edicion e ON e.id = f.edicion JOIN coleccion c ON c.id = f.coleccion "
+                       "WHERE e.obra = ? AND f.estado <> 'desaparecido' ORDER BY f.id"),
+        { workId }, [&](QSqlQuery &q) {
+            files.append({ q.value(0).toString(), q.value(1).toString(), q.value(2).toBool() });
+        });
+    return files;
+}
+
 QList<SearchRow> Store::rows(const QList<qint64> &workIds)
 {
     QList<SearchRow> rows;

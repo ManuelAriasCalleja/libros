@@ -101,6 +101,7 @@ BookPanel::BookPanel(covers::CoverLoader &covers, QWidget *parent)
     open_ = new QPushButton(content_);
     open_->setDefault(true);
     folder_ = new QPushButton(content_);
+    copy_ = new QPushButton(content_);
     edit_ = new QPushButton(content_);
     fileLabel_ = new QLabel(content_);
     files_ = new QComboBox(content_);
@@ -118,6 +119,7 @@ BookPanel::BookPanel(covers::CoverLoader &covers, QWidget *parent)
     layout->addWidget(authors_);
     layout->addWidget(open_);
     layout->addWidget(folder_);
+    layout->addWidget(copy_);
     layout->addWidget(edit_);
     layout->addWidget(fileLabel_);
     layout->addWidget(files_);
@@ -129,11 +131,13 @@ BookPanel::BookPanel(covers::CoverLoader &covers, QWidget *parent)
     selectionText_ = new QLabel(selection_);
     selectionText_->setAlignment(Qt::AlignCenter);
     selectionText_->setWordWrap(true);
+    selectionCopy_ = new QPushButton(selection_);
     selectionEdit_ = new QPushButton(selection_);
     selectionGroup_ = new QPushButton(selection_);
     auto *selectionLayout = new QVBoxLayout(selection_);
     selectionLayout->addStretch(1);
     selectionLayout->addWidget(selectionText_);
+    selectionLayout->addWidget(selectionCopy_);
     selectionLayout->addWidget(selectionEdit_);
     selectionLayout->addWidget(selectionGroup_);
     selectionLayout->addStretch(1);
@@ -147,6 +151,8 @@ BookPanel::BookPanel(covers::CoverLoader &covers, QWidget *parent)
 
     connect(open_, &QPushButton::clicked, this, [this] { emit openRequested(selectedFile(), OpenMode::Read); });
     connect(folder_, &QPushButton::clicked, this, [this] { emit openRequested(selectedFile(), OpenMode::ShowInFolder); });
+    connect(copy_, &QPushButton::clicked, this, &BookPanel::copyRequested);
+    connect(selectionCopy_, &QPushButton::clicked, this, &BookPanel::copyRequested);
     connect(edit_, &QPushButton::clicked, this, &BookPanel::editRequested);
     connect(selectionEdit_, &QPushButton::clicked, this, &BookPanel::editRequested);
     connect(selectionGroup_, &QPushButton::clicked, this, &BookPanel::groupRequested);
@@ -165,7 +171,9 @@ void BookPanel::retranslate()
     hint_->setText(tr("Elige un libro de la lista para ver sus datos."));
     open_->setText(tr("A&brir"));
     folder_->setText(tr("&Mostrar en carpeta"));
+    copy_->setText(tr("C&opiar al eReader…"));
     edit_->setText(tr("&Corregir los datos…"));
+    selectionCopy_->setText(tr("C&opiar al eReader…"));
     selectionEdit_->setText(tr("&Corregir los datos…"));
     selectionGroup_->setText(tr("&Agrupar: son el mismo libro"));
     if (selectionCount_ > 1)
@@ -242,6 +250,7 @@ void BookPanel::showBook(const BookView &book)
     files_->setVisible(files_->count() > 1);
     open_->setEnabled(files_->count() > 0);
     folder_->setEnabled(files_->count() > 0);
+    copy_->setEnabled(files_->count() > 0);
 
     details_->setText(details());
     description_->setText(book.description);

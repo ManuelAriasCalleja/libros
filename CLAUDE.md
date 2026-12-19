@@ -28,7 +28,7 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 
 - `modules/core` (`libros_core`): `Store` (todo el SQL; las correcciones en `StoreEdit.cpp` y la
   agrupación en `StoreDuplicates.cpp`), `Resolve` (de las fuentes a lo que se enseña), `Migrations` (el esquema), `Scanner`,
-  `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, y lo que normaliza:
+  `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, `Devices` y `DeviceCopy` (copiar al eReader), y lo que normaliza:
   `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. Qt Core y Qt Sql; nunca Qt Widgets.
 - `modules/formats` (`libros_formats`): un lector por formato y las fuentes de metadatos externos
   (Calibre). El núcleo no los conoce: `FormatReader` y `MetadataSource` son las interfaces.

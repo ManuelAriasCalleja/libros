@@ -1,6 +1,7 @@
 // La ventana, sin pantalla: lo que ve y hace quien la usa.
 
 #include "AuthorsDialog.hpp"
+#include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DuplicatesDialog.hpp"
 #include "EditDialog.hpp"
@@ -62,6 +63,7 @@ struct Fixture {
     QStringList questions;
     bool answer = true;
     QString folder;
+    QList<Volume> volumes; // los eReaders conectados
 
     Fixture()
     {
@@ -83,6 +85,8 @@ struct Fixture {
         library.reset();
         covers = std::make_unique<covers::CoverLoader>(path(QStringLiteral("cache")), readers);
         library = std::make_unique<Library>(path(QStringLiteral("datos/c.sqlite")), readers);
+        // Nunca los de verdad: las pruebas no escriben en lo que haya conectado.
+        library->listVolumes = [this] { return volumes; };
         settings = std::make_unique<Settings>(path(QStringLiteral("ajustes.ini")));
         window = std::make_unique<MainWindow>(*library, *covers, *settings, opener);
         window->askFolder = [this] { return folder; };
@@ -123,6 +127,15 @@ struct Fixture {
     void book(const QString &file, const QString &title, const QString &author) const
     {
         write(QStringLiteral("libros/") + file, simpleEpub(title, author));
+    }
+
+    // Conecta un eReader, que es una carpeta con las de su marca.
+    void connectReader(const QStringList &folders, const QString &label)
+    {
+        QDir(dir.path()).mkpath(label);
+        for (const QString &name : folders)
+            QDir(dir.path()).mkpath(label + QLatin1Char('/') + name);
+        volumes.append({ path(label), label, true, false, 5'000'000'000 });
     }
 
     void threeBooks() const
@@ -1037,6 +1050,77 @@ private slots:
     }
 
     // Con miles de libros solo se piden los datos de los que se ven.
+    void copyingToTheReader()
+    {
+        Fixture f;
+        f.threeBooks();
+        const auto before = f.snapshot();
+        f.connectReader({ QStringLiteral(".kobo") }, QStringLiteral("KOBOeReader"));
+        f.startWithBooks(3);
+        TRY_TITLES(albatros, faro, goleta);
+        f.select({ 0, 2 });
+        QTest::mouseClick(f.window->panel()->selectionCopyButton(), Qt::LeftButton);
+        auto *dialog = f.dialog<CopyDialog>();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->devicesBox()->count(), 1);
+        QVERIFY(dialog->devicesBox()->currentText().startsWith(QStringLiteral("Kobo")));
+        // Hasta que no se dice que sí, nada.
+        QVERIFY(!QFileInfo::exists(f.path(QStringLiteral("KOBOeReader/Libros"))));
+        QTest::mouseClick(dialog->copyButton(), Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->isFinished(), 15000);
+        QCOMPARE(QDir(f.path(QStringLiteral("KOBOeReader/Libros"))).entryList(QDir::Files),
+            (QStringList { QStringLiteral("Albatros - Eva Nadal.epub"), QStringLiteral("La goleta - Julio Ferrán.epub") }));
+        QVERIFY(dialog->resultText().contains(QStringLiteral("2")));
+        QVERIFY(dialog->resultText().contains(QStringLiteral("Kobo")));
+        QVERIFY(!dialog->skippedList()->isVisible());
+        dialog->closeButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->findChildren<CopyDialog *>().isEmpty(), 15000);
+        // La selección sigue, los libros no se han tocado y no hay nada que deshacer.
+        QCOMPARE(f.window->selectedWorks().size(), 2);
+        QCOMPARE(f.snapshot(), before);
+        QVERIFY(f.undoText().isEmpty());
+        QCOMPARE(f.errors.size(), 0);
+    }
+
+    void withoutAReaderItIsExplained()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        QAction *copy = f.action(QStringLiteral("Copiar al eReader…"));
+        QVERIFY(copy);
+        f.window->coverList()->selectionModel()->clear();
+        QTRY_VERIFY_WITH_TIMEOUT(!copy->isEnabled(), 15000); // sin ningún libro elegido
+        f.chooseRow(1, faro);
+        QVERIFY(copy->isEnabled());
+        copy->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(f.errors.size(), 1, 15000);
+        QVERIFY(f.errors.first().contains(QStringLiteral("eReader")));
+        QVERIFY(f.window->findChildren<CopyDialog *>().isEmpty());
+    }
+
+    void booksTheReaderCannotOpenAreListed()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.connectReader({ QStringLiteral("documents"), QStringLiteral("system/thumbnails") }, QStringLiteral("Kindle"));
+        f.connectReader({}, QStringLiteral("MEMORIA"));
+        f.startWithBooks(3);
+        f.chooseRow(1, faro);
+        QTest::mouseClick(f.window->panel()->copyButton(), Qt::LeftButton);
+        auto *dialog = f.dialog<CopyDialog>();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->devicesBox()->count(), 2);
+        QCOMPARE(dialog->devicesBox()->currentIndex(), 0); // el reconocido
+        dialog->copyButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->isFinished(), 15000);
+        QVERIFY(dialog->skippedList()->isVisible());
+        QCOMPARE(dialog->skippedList()->count(), 1);
+        QVERIFY(dialog->skippedList()->item(0)->text().contains(faro));
+        QVERIFY(dialog->skippedList()->item(0)->text().contains(QStringLiteral("EPUB")));
+        QVERIFY(QDir(f.path(QStringLiteral("Kindle/documents"))).isEmpty());
+    }
+
     void onlyVisibleRowsAreLoaded()
     {
         Fixture f;

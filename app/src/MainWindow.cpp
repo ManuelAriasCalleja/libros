@@ -1,5 +1,6 @@
 #include "MainWindow.hpp"
 
+#include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DuplicatesDialog.hpp"
 #include "EditDialog.hpp"
@@ -30,6 +31,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 namespace libros {
 
@@ -281,6 +283,7 @@ QWidget *MainWindow::buildLibrary()
         if (file)
             library_.prepareOpen(file, mode);
     });
+    connect(panel_, &BookPanel::copyRequested, this, &MainWindow::copySelected);
     connect(panel_, &BookPanel::editRequested, this, &MainWindow::editSelected);
     connect(panel_, &BookPanel::groupRequested, this, &MainWindow::groupSelected);
     connect(panel_, &BookPanel::confirmRequested, this, &MainWindow::confirmSelected);
@@ -318,6 +321,9 @@ void MainWindow::buildMenus()
     updateAction_ = collectionsMenu_->addAction(QString(), this, [this] { library_.scanAll(); });
     updateAction_->setShortcut(QKeySequence(Qt::Key_F5));
     collectionsMenu_->addSeparator();
+    copyAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::copySelected);
+    copyAction_->setShortcut(QKeySequence(Qt::Key_F7));
+    collectionsMenu_->addSeparator();
     moveAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::moveSelectedCollection);
     removeAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::removeSelectedCollection);
     collectionsMenu_->addSeparator();
@@ -328,6 +334,7 @@ void MainWindow::buildMenus()
         const bool one = filters_->selectedCollection().has_value();
         moveAction_->setEnabled(one);
         removeAction_->setEnabled(one);
+        updateActions();
     });
 
     editMenu_ = menuBar()->addMenu(QString());
@@ -385,6 +392,7 @@ void MainWindow::buildMenus()
         search_->selectAll();
     });
     addAction(find);
+    updateActions();
 }
 
 void MainWindow::connectLibrary()
@@ -463,6 +471,12 @@ void MainWindow::connectLibrary()
             editWanted_ = false;
             showEditor(books);
         }
+    });
+    connect(&library_, &Library::devicesReady, this, [this](const QList<Device> &devices) {
+        // Se olvida antes de enseñar nada: un diálogo abierto deja pasar otras respuestas.
+        const QList<qint64> ids = std::exchange(copyWanted_, {});
+        if (!ids.isEmpty())
+            showCopy(devices, ids);
     });
     connect(&library_, &Library::duplicatesReady, this, [this](const QList<DuplicateGroup> &groups) {
         bar_->setDuplicates(int(groups.size()));
@@ -551,6 +565,7 @@ void MainWindow::retranslate()
     collectionsMenu_->setTitle(tr("&Libros"));
     addAction_->setText(tr("&Añadir carpeta…"));
     updateAction_->setText(tr("Act&ualizar"));
+    copyAction_->setText(tr("C&opiar al eReader…"));
     moveAction_->setText(tr("&Cambiar de sitio la colección…"));
     removeAction_->setText(tr("&Quitar la colección…"));
     preferencesAction_->setText(tr("&Preferencias…"));
@@ -725,7 +740,7 @@ QList<qint64> MainWindow::selectedWorks() const
 void MainWindow::updateActions()
 {
     const qsizetype count = list_->selectionModel()->selectedRows().size();
-    for (QAction *action : { editAction_, confirmAction_, resetAction_ })
+    for (QAction *action : { copyAction_, editAction_, confirmAction_, resetAction_ })
         action->setEnabled(count > 0);
     groupAction_->setEnabled(count > 1);
     splitAction_->setEnabled(count == 1);
@@ -738,10 +753,33 @@ void MainWindow::showBookMenu(const QPoint &position)
     if (selectedWorks().isEmpty())
         return;
     QMenu menu(this);
+    menu.addAction(copyAction_);
+    menu.addSeparator();
     menu.addActions({ editAction_, confirmAction_, resetAction_ });
     menu.addSeparator();
     menu.addActions({ groupAction_, splitAction_ });
     menu.exec(position);
+}
+
+void MainWindow::copySelected()
+{
+    // Los que hay elegidos ahora: la lista puede cambiar mientras se buscan los eReaders.
+    copyWanted_ = selectedWorks();
+    if (!copyWanted_.isEmpty())
+        library_.loadDevices();
+}
+
+void MainWindow::showCopy(const QList<Device> &devices, const QList<qint64> &workIds)
+{
+    if (devices.isEmpty()) {
+        showError(tr("No se ha encontrado ningún eReader.\n\nConéctalo con su cable y enciéndelo. Si pregunta si quieres "
+                     "conectarlo al ordenador, di que sí. Espera unos segundos y vuelve a intentarlo.\n\nAlgunos modelos "
+                     "recientes no se conectan como una memoria, y el programa todavía no puede copiar en ellos."));
+        return;
+    }
+    auto *dialog = new CopyDialog(library_, devices, workIds, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
 }
 
 void MainWindow::editSelected()
@@ -987,6 +1025,7 @@ void MainWindow::onResults(quint64 ticket, const QList<qint64> &ids)
     } else {
         list_->selectionModel()->clear();
         panel_->clear();
+        updateActions(); // si ya no había nada elegido, la lista no avisa
         if (keep)
             view->verticalScrollBar()->setValue(scroll);
         else

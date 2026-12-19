@@ -26,7 +26,7 @@ build-release/app/libros
 
 La primera vez pide la carpeta de los libros; después los pone al día al arrancar. Con el
 teclado: `Ctrl+F` buscar, flecha abajo o Intro para pasar a la lista, Intro para abrir, `F5`
-actualizar, `F2` corregir, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista, `Ctrl++` y `Ctrl+-` el tamaño de la letra.
+actualizar, `F2` corregir, `F7` copiar al eReader, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista, `Ctrl++` y `Ctrl+-` el tamaño de la letra.
 
 ### Línea de órdenes
 

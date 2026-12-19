@@ -99,6 +99,13 @@ struct FileLocation {
     QString collection;
 };
 
+// Un fichero de un libro, para copiarlo.
+struct WorkFile {
+    QString path; // absoluta
+    QString format;
+    bool readable = true; // falso si tiene algún problema
+};
+
 struct FileView {
     qint64 id = 0;
     QString collection;
@@ -292,6 +299,8 @@ public:
     QList<SearchRow> rows(const QList<qint64> &workIds);
     Facets facets();
     std::optional<FileLocation> fileLocation(qint64 fileId);
+    // Sin los desaparecidos.
+    QList<WorkFile> workFiles(qint64 workId);
     qint64 countMatches(const QString &match);
     std::optional<BookView> book(qint64 workId);
     QList<QList<FileView>> exactDuplicates();

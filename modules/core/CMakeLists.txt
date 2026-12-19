@@ -3,6 +3,8 @@
 
 add_library(libros_core STATIC
     src/AuthorNames.cpp
+    src/DeviceCopy.cpp
+    src/Devices.cpp
     src/DirectoryWalker.cpp
     src/Errors.cpp
     src/FileNames.cpp

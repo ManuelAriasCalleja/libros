@@ -2,11 +2,13 @@
 // el trabajo se hace en hilos propios y quien llama no espera nunca (NF-7). Los métodos se
 // llaman desde el hilo del objeto, y las señales llegan a él.
 //
-// Hay tres hilos, cada uno con su conexión al catálogo: uno para lo que responde al usuario
+// Hay cuatro hilos, cada uno con su conexión al catálogo: uno para lo que responde al usuario
 // (buscar, filas, ficha), otro para lo que puede tardar (facetas, abrir ficheros, añadir
-// colecciones) y otro para escanear.
+// colecciones), otro para escanear y otro para copiar al eReader.
 #pragma once
 
+#include "libros/DeviceCopy.hpp"
+#include "libros/Devices.hpp"
 #include "libros/FormatReader.hpp"
 #include "libros/Scanner.hpp"
 #include "libros/Search.hpp"
@@ -29,7 +31,7 @@ class Library : public QObject {
 
 public:
     Library(const QString &catalogPath, std::shared_ptr<const ReaderRegistry> readers, QObject *parent = nullptr);
-    // Para el escaneo, si lo hay, y espera a que guarde lo leído.
+    // Para el escaneo y la copia, si los hay, y espera a que el primero guarde lo leído.
     ~Library() override;
 
     QString catalogPath() const { return catalogPath_; }
@@ -65,6 +67,13 @@ public:
     void saveSearch(const QString &name, const QString &data);
     void deleteSearch(qint64 id);
 
+    // Los eReaders conectados. Copiar responde siempre con `copyDone`, también si no se puede.
+    void loadDevices();
+    void copyToDevice(const QList<qint64> &workIds, const Device &device);
+    void cancelCopy();
+    // Para las pruebas, que no tienen un eReader. Se cambia antes de pedir nada.
+    VolumeLister listVolumes = mountedVolumes;
+
     void addFolder(const QString &path);
     void moveCollection(qint64 id, const QString &path);
     void removeCollection(qint64 id);
@@ -96,6 +105,10 @@ signals:
     void authorsReady(const QList<libros::AuthorInfo> &authors, const QList<QList<qint64>> &similar);
     void savedSearchesReady(const QList<libros::SavedSearch> &searches);
 
+    void devicesReady(const QList<libros::Device> &devices);
+    void copyProgress(const libros::CopyProgress &progress);
+    void copyDone(const libros::CopySummary &summary);
+
     // Ha cambiado la lista de colecciones.
     void collectionsChanged();
 
@@ -120,12 +133,14 @@ private:
     // Cada escaneo lleva su marca de cancelación: cancelar afecta a los pedidos hasta ese
     // momento, en curso o en espera, y no a los que se pidan después.
     std::shared_ptr<std::atomic<bool>> cancel_ = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> copyCancel_ = std::make_shared<std::atomic<bool>>(false);
     std::atomic<bool> closing_ { false };
     int scansPending_ = 0;
-    QThread threads_[3];
+    QThread threads_[4];
     Worker *quick_ = nullptr;
     Worker *slow_ = nullptr;
     Worker *scanner_ = nullptr;
+    Worker *copier_ = nullptr;
 };
 
 } // namespace libros
