@@ -47,6 +47,8 @@
 #include <QWheelEvent>
 #include <QXmlStreamReader>
 
+#include <functional>
+
 using namespace libros;
 using namespace libros::test;
 
@@ -67,6 +69,22 @@ struct FakeOpener : Opener {
         return works;
     }
 };
+
+// Que se cumpla y se siga cumpliendo. Al cambiar de tamaño, Qt recoloca la lista de portadas 100 ms después, y entre
+// eso y volver al sitio hay un instante en que no está: mirar una sola vez, tras un rato fijo, puede caer justo ahí.
+bool settles(const std::function<bool()> &condition)
+{
+    QElapsedTimer since;
+    return QTest::qWaitFor(
+        [&] {
+            if (!condition())
+                since.invalidate();
+            else if (!since.isValid())
+                since.start();
+            return since.isValid() && since.elapsed() >= 200;
+        },
+        15000);
+}
 
 struct Fixture {
     QTemporaryDir dir;
@@ -2338,9 +2356,8 @@ private slots:
         QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(f.window->model()->index(200, 1)).center());
         QCOMPARE(f.window->selectedWorks().size(), 1);
         f.window->setCoverView(true);
-        QTest::qWait(100);
         QListView *list = f.window->coverList();
-        QVERIFY(list->viewport()->rect().intersects(list->visualRect(f.window->model()->index(200, 0))));
+        QVERIFY(settles([&] { return list->viewport()->rect().intersects(list->visualRect(f.window->model()->index(200, 0))); }));
         QTest::keyClick(list, Qt::Key_Right);
         QCOMPARE(list->currentIndex().row(), 201);
     }
@@ -2367,13 +2384,11 @@ private slots:
                 f.window->table()->visualRect(f.window->model()->index(200, 1)).center());
             QCOMPARE(f.window->selectedWorks().size(), 1);
             f.window->setCoverView(true);
-            QTest::qWait(100);
-            QVERIFY2(visible(200), qPrintable(QStringLiteral("a las portadas, %1").arg(size.width())));
+            QVERIFY2(settles([&] { return visible(200); }), qPrintable(QStringLiteral("a las portadas, %1").arg(size.width())));
         }
         for (const QSize size : { QSize(1600, 700), QSize(950, 700), QSize(1300, 1000), QSize(1100, 420) }) {
             f.window->resize(size);
-            QTest::qWait(100);
-            QVERIFY2(visible(200), qPrintable(QStringLiteral("con las portadas, %1").arg(size.width())));
+            QVERIFY2(settles([&] { return visible(200); }), qPrintable(QStringLiteral("con las portadas, %1").arg(size.width())));
         }
     }
 
