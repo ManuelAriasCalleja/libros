@@ -8,6 +8,7 @@
 
 #include <QDir>
 #include <QElapsedTimer>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -113,6 +114,48 @@ qint64 residentMemory()
 #endif
 
 } // namespace
+
+// Deja parado el hilo que busca, como si la búsqueda fuera muy lenta, hasta que se destruye o se suelta.
+class HeldSearch {
+public:
+    explicit HeldSearch(Library &library)
+        : library_(library)
+    {
+        // Directa: se ejecuta en el hilo que busca, que se queda esperando dentro de la señal.
+        connection_ = QObject::connect(&library, &Library::searchDone, &library, [state = state_] {
+            if (state->first.exchange(false)) {
+                state->inside.release();
+                state->gate.acquire();
+            }
+        }, Qt::DirectConnection);
+    }
+    ~HeldSearch() { release(); }
+    HeldSearch(const HeldSearch &) = delete;
+    HeldSearch &operator=(const HeldSearch &) = delete;
+
+    // Dice si ha quedado parado.
+    bool hold()
+    {
+        library_.search({});
+        return state_->inside.tryAcquire(1, 60000);
+    }
+    void release()
+    {
+        QObject::disconnect(connection_);
+        state_->first = false;
+        state_->gate.release();
+    }
+
+private:
+    struct State {
+        std::atomic<bool> first { true };
+        QSemaphore inside;
+        QSemaphore gate;
+    };
+    Library &library_;
+    std::shared_ptr<State> state_ = std::make_shared<State>();
+    QMetaObject::Connection connection_;
+};
 
 class TestLibrary : public QObject {
     Q_OBJECT
@@ -411,20 +454,41 @@ private slots:
         Fixture f;
         f.write(QStringLiteral("a/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
         f.addAndScan(QStringLiteral("a"));
-        SignalRecorder done(f.library.get(), &Library::searchDone);
         // Con el hilo ocupado, para que las cincuenta se acumulen: si no, uno rápido puede ir
         // contestándolas según llegan, y tampoco estaría mal.
-        const QList<qint64> ids = f.search({ QStringLiteral("uno") });
-        QCOMPARE(ids.size(), 1);
-        done.clear();
-        f.library->loadRows(QList<qint64>(30000, ids.first()));
+        HeldSearch held(*f.library);
+        QVERIFY(held.hold());
+        QTest::qWait(0); // la respuesta de la que lo ocupa no cuenta
+        SignalRecorder done(f.library.get(), &Library::searchDone);
         quint64 last = 0;
         for (int i = 0; i < 50; ++i)
             last = f.library->search({ QStringLiteral("u") });
+        held.release();
         QVERIFY(done.wait(60000));
         QTest::qWait(200);
         QCOMPARE(done.size(), 1);
         QCOMPARE(std::get<0>(done.first()), last);
+    }
+
+    // Una búsqueda lenta no puede dejar sin ficha ni sin filas lo que ya está en la lista (NF-7).
+    void aSlowSearchDoesNotStopTheRest()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
+        f.addAndScan(QStringLiteral("a"));
+        const QList<qint64> ids = f.search({ QStringLiteral("uno") });
+        QCOMPARE(ids.size(), 1);
+        HeldSearch held(*f.library);
+        QVERIFY(held.hold());
+        SignalRecorder rows(f.library.get(), &Library::rowsReady);
+        SignalRecorder books(f.library.get(), &Library::bookReady);
+        SignalRecorder facets(f.library.get(), &Library::facetsReady);
+        f.library->loadRows(ids);
+        f.library->loadBook(ids.first());
+        f.library->loadFacets();
+        QVERIFY(rows.wait());
+        QVERIFY(books.wait());
+        QVERIFY(facets.wait());
     }
 
     void filters()
