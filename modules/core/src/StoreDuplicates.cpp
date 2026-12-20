@@ -1,5 +1,6 @@
 // Libros que parecen el mismo: encontrarlos, agruparlos y separarlos (M-6).
 
+#include "SearchCache.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Resolve.hpp"
 #include "libros/Store.hpp"
@@ -9,7 +10,6 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QScopeGuard>
 #include <QSet>
 #include <QSqlQuery>
 
@@ -67,22 +67,24 @@ std::pair<qint64, qint64> ordered(qint64 a, qint64 b) { return { std::min(a, b),
 QList<DuplicateGroup> Store::duplicateGroups()
 {
     // Todo de la misma foto del catálogo.
-    run(QStringLiteral("BEGIN"));
-    const auto end = qScopeGuard([this] {
-        try {
-            run(QStringLiteral("COMMIT"));
-        } catch (const Error &) {
-        }
-    });
+    const Snapshot snapshot(*this);
 
     std::vector<Node> nodes;
     QHash<qint64, size_t> at;
-    run(QStringLiteral("SELECT id, titulo FROM obra WHERE visible = 1 ORDER BY titulo_orden, id"), {},
-        [&](QSqlQuery &q) {
-            at.insert(q.value(0).toLongLong(), nodes.size());
-            nodes.push_back({ q.value(0).toLongLong(), q.value(1).toString(),
-                titleSortKey(moveTrailingArticle(q.value(1).toString()), QString()), {} });
-        });
+    const std::vector<qint64> &byTitleOrder = worksInOrder(SortOrder::Title);
+    nodes.reserve(byTitleOrder.size());
+    at.reserve(qsizetype(byTitleOrder.size()));
+    for (const qint64 id : byTitleOrder) {
+        at.insert(id, nodes.size());
+        nodes.push_back({ id, {}, {}, {} });
+    }
+    // Los títulos, en el orden en que están en el disco: en el suyo hay que ir saltando por toda la tabla.
+    run(QStringLiteral("SELECT id, titulo FROM obra WHERE +visible = 1"), {}, [&](QSqlQuery &q) {
+        if (const auto it = at.constFind(q.value(0).toLongLong()); it != at.constEnd()) {
+            nodes[*it].name = q.value(1).toString();
+            nodes[*it].title = titleSortKey(nodes[*it].name, QString());
+        }
+    });
     run(QStringLiteral("SELECT obra, autor FROM obra_autor WHERE papel = 'autor' ORDER BY obra, autor"), {},
         [&](QSqlQuery &q) {
             if (const auto it = at.constFind(q.value(0).toLongLong()); it != at.constEnd())
@@ -104,7 +106,7 @@ QList<DuplicateGroup> Store::duplicateGroups()
     }
     std::pair<qint64, qint64> lastHash { 0, -1 };
     size_t lastNode = 0;
-    run(QStringLiteral("SELECT f.huella_completa, f.tamano, e.obra FROM fichero f JOIN edicion e ON e.id = f.edicion "
+    run(QStringLiteral("SELECT f.huella_completa, f.tamano, e.obra FROM fichero f CROSS JOIN edicion e ON e.id = f.edicion "
                        "WHERE f.huella_completa IS NOT NULL AND f.estado <> 'desaparecido' "
                        "ORDER BY f.huella_completa, f.tamano"),
         {}, [&](QSqlQuery &q) {
@@ -127,11 +129,15 @@ QList<DuplicateGroup> Store::duplicateGroups()
         QString lastIsbn;
         QList<size_t> run_;
         const auto flush = [&] {
-            for (qsizetype i = 0; i < run_.size(); ++i) {
-                for (qsizetype j = i + 1; j < run_.size(); ++j) {
-                    if (!nodes[run_[i]].title.isEmpty() && nodes[run_[i]].title == nodes[run_[j]].title)
-                        same.join(run_[i], run_[j]);
-                }
+            // Por el título y no por parejas: un ISBN de relleno lo pueden llevar miles.
+            QHash<QString, size_t> titles;
+            for (const size_t i : std::as_const(run_)) {
+                if (nodes[i].title.isEmpty() || run_.size() < 2)
+                    continue;
+                if (const auto it = titles.constFind(nodes[i].title); it != titles.constEnd())
+                    same.join(i, *it);
+                else
+                    titles.insert(nodes[i].title, i);
             }
             if (run_.size() > 1)
                 doubtful.append(run_);
@@ -145,7 +151,8 @@ QList<DuplicateGroup> Store::duplicateGroups()
                 if (q.value(0).toString() != lastIsbn)
                     flush();
                 lastIsbn = q.value(0).toString();
-                if (!run_.contains(*it))
+                // Las de una misma obra van seguidas.
+                if (run_.isEmpty() || run_.last() != *it)
                     run_.append(*it);
             });
         flush();
@@ -241,20 +248,22 @@ QList<DuplicateGroup> Store::duplicateGroups()
 
 QList<qint64> Store::likelyDuplicatesOf(qint64 workId)
 {
-    // Tres consultas que van cada una por su índice: en una sola, con «o», recorría el catálogo entero.
+    // Tres consultas que van cada una por su índice: en una sola, con «o», recorría el catálogo entero. Y los
+    // CROSS JOIN, para que empiece por ellas y no por todos los libros.
     QList<qint64> ids;
     run(QStringLiteral(
-            "SELECT o.id FROM obra o WHERE o.visible = 1 AND o.id <> ? AND o.id IN ("
-            "  SELECT t.id FROM obra t WHERE t.visible = 1 AND t.titulo_orden <> '' "
+            "SELECT o.id FROM ("
+            "  SELECT t.id AS obra FROM obra t WHERE t.visible = 1 AND t.titulo_orden <> '' "
             "     AND t.titulo_orden = (SELECT titulo_orden FROM obra WHERE id = ?) AND EXISTS ("
-            "     SELECT 1 FROM obra_autor a JOIN obra_autor b ON b.autor = a.autor "
+            "     SELECT 1 FROM obra_autor a CROSS JOIN obra_autor b ON b.autor = a.autor "
             "     WHERE a.obra = t.id AND b.obra = ? AND a.papel = 'autor' AND b.papel = 'autor')"
-            "  UNION SELECT e2.obra FROM fichero f JOIN edicion e ON e.id = f.edicion "
-            "     JOIN fichero g ON g.huella_completa = f.huella_completa AND g.tamano = f.tamano "
-            "     JOIN edicion e2 ON e2.id = g.edicion "
+            "  UNION SELECT e2.obra FROM edicion e CROSS JOIN fichero f ON f.edicion = e.id "
+            "     CROSS JOIN fichero g ON g.huella_completa = f.huella_completa AND g.tamano = f.tamano "
+            "     CROSS JOIN edicion e2 ON e2.id = g.edicion "
             "     WHERE e.obra = ? AND f.huella_completa IS NOT NULL AND g.estado <> 'desaparecido'"
-            "  UNION SELECT e2.obra FROM edicion e JOIN edicion e2 ON e2.isbn = e.isbn AND e2.isbn <> '' "
-            "     WHERE e.obra = ? AND e.isbn <> '') ORDER BY o.id LIMIT 50"),
+            "  UNION SELECT e2.obra FROM edicion e CROSS JOIN edicion e2 ON e2.isbn = e.isbn AND e2.isbn <> '' "
+            "     WHERE e.obra = ? AND e.isbn <> ''"
+            ") p CROSS JOIN obra o ON o.id = p.obra WHERE o.visible = 1 AND o.id <> ? ORDER BY o.id LIMIT 50"),
         { workId, workId, workId, workId, workId },
         [&](QSqlQuery &q) { ids.append(q.value(0).toLongLong()); });
     ids.removeIf([&](qint64 other) { return areDistinct(workId, other); });
@@ -318,26 +327,6 @@ qint64 Store::markDistinct(const QList<qint64> &works, QJsonArray &pairs)
     for (const qint64 work : works)
         run(QStringLiteral("INSERT OR IGNORE INTO distinto_grupo (grupo, obra) VALUES (?, ?)"), { group, work });
     return group;
-}
-
-// Los repetidos no salen de una consulta: se calculan y se dejan en una tabla temporal, para
-// filtrar por ella hasta que el catálogo cambie.
-void Store::fillProbableDuplicates()
-{
-    // La de antes de calcularlos: si otro hilo cambia algo mientras tanto, no valen.
-    const qint64 data = scalar(QStringLiteral("PRAGMA data_version")).toLongLong() * 1'000'000'000;
-    const auto changes = [this] { return scalar(QStringLiteral("SELECT total_changes()")).toLongLong(); };
-    if (data + changes() == probablesVersion_)
-        return;
-    const QList<DuplicateGroup> groups = duplicateGroups();
-    run(QStringLiteral("CREATE TEMP TABLE IF NOT EXISTS probables (obra INTEGER PRIMARY KEY)"));
-    run(QStringLiteral("DELETE FROM temp.probables"));
-    for (const DuplicateGroup &group : groups) {
-        for (const qint64 id : group.workIds)
-            run(QStringLiteral("INSERT OR IGNORE INTO temp.probables (obra) VALUES (?)"), { id });
-    }
-    // Lo que se acaba de escribir también cuenta como cambios de esta conexión.
-    probablesVersion_ = data + changes();
 }
 
 int Store::groupWorks(const QList<QList<qint64>> &groups)

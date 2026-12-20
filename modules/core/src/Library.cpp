@@ -49,13 +49,14 @@ Library::Library(const QString &catalogPath, std::shared_ptr<const ReaderRegistr
     , readers_(std::move(readers))
 {
     const auto opening = std::make_shared<std::mutex>();
+    searcher_ = new Worker(catalogPath, opening);
     quick_ = new Worker(catalogPath, opening);
     slow_ = new Worker(catalogPath, opening);
     scanner_ = new Worker(catalogPath, opening);
     opener_ = new Worker(catalogPath, opening);
     copier_ = new Worker(catalogPath, opening);
-    Worker *const workers[] { quick_, slow_, scanner_, opener_, copier_ };
-    for (int i = 0; i < 5; ++i) {
+    Worker *const workers[] { quick_, slow_, scanner_, opener_, copier_, searcher_ };
+    for (int i = 0; i < 6; ++i) {
         workers[i]->moveToThread(&threads_[i]);
         // Se destruye en su hilo, que es donde hay que cerrar su conexión.
         connect(&threads_[i], &QThread::finished, workers[i], &QObject::deleteLater);
@@ -88,8 +89,8 @@ Library::~Library()
     *copyCancel_ = true;
     // De uno en uno: SQLite recoge el diario al cerrar la última conexión, y si dos se cierran a la
     // vez, ninguna es la última.
-    Worker *const workers[] { quick_, slow_, scanner_, opener_, copier_ };
-    for (int i = 0; i < 5; ++i) {
+    Worker *const workers[] { quick_, slow_, scanner_, opener_, copier_, searcher_ };
+    for (int i = 0; i < 6; ++i) {
         // Detrás de lo que tenga pendiente: las lecturas ya no valen y se saltan, pero lo que el usuario
         // ha corregido se guarda antes de cerrar.
         QThread *thread = &threads_[i];
@@ -143,6 +144,15 @@ void Library::postWrite(Worker *worker, Task task)
         Qt::QueuedConnection);
 }
 
+void Library::postLatest(std::atomic<quint64> &latest, Task task)
+{
+    const quint64 ticket = ++latest;
+    post(slow_, [&latest, ticket, task = std::move(task)](Store &store) {
+        if (ticket == latest)
+            task(store);
+    });
+}
+
 void Library::releaseMemorySoon()
 {
     QMetaObject::invokeMethod(
@@ -168,7 +178,7 @@ void Library::open()
 quint64 Library::search(const SearchQuery &query)
 {
     const quint64 ticket = ++lastTicket_;
-    post(quick_, [this, ticket, query](Store &store) {
+    post(searcher_, [this, ticket, query](Store &store) {
         if (ticket != lastTicket_)
             return; // se ha seguido escribiendo
         const QList<qint64> ids = searchIds(store, query);
@@ -195,7 +205,7 @@ void Library::loadBook(qint64 workId)
 
 void Library::loadFacets()
 {
-    post(slow_, [this](Store &store) { emit facetsReady(store.facets()); });
+    postLatest(facetsTicket_, [this](Store &store) { emit facetsReady(store.facets()); });
 }
 
 void Library::loadIssues()
@@ -366,12 +376,12 @@ void Library::loadHistory()
 
 void Library::loadDuplicates()
 {
-    post(slow_, [this](Store &store) { emit duplicatesReady(store.duplicateGroups()); });
+    postLatest(duplicatesTicket_, [this](Store &store) { emit duplicatesReady(store.duplicateGroups()); });
 }
 
 void Library::loadAuthors()
 {
-    post(slow_, [this](Store &store) {
+    postLatest(authorsTicket_, [this](Store &store) {
         const QList<AuthorInfo> authors = store.authors();
         emit authorsReady(authors, similarAuthors(authors));
     });

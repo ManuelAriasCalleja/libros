@@ -1,5 +1,6 @@
 // Las correcciones del usuario y su historial: la parte del almacén que las guarda y las deshace.
 
+#include "SearchCache.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Resolve.hpp"
 #include "libros/Store.hpp"
@@ -1071,22 +1072,34 @@ int Store::resetBooks(const QList<qint64> &workIds)
 
 QList<AuthorInfo> Store::authors()
 {
-    QList<AuthorInfo> list;
-    run(QStringLiteral("SELECT a.id, a.nombre, a.nombre_orden, n FROM (SELECT oa.autor AS autor, "
-                       "count(DISTINCT oa.obra) AS n FROM obra_autor oa JOIN obra o ON o.id = oa.obra "
-                       "WHERE o.visible = 1 GROUP BY oa.autor) JOIN autor a ON a.id = autor"),
-        {}, [&](QSqlQuery &q) {
-            list.append({ q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(),
-                q.value(3).toLongLong() });
-        });
-    QHash<qint64, QString> keys;
-    for (const AuthorInfo &a : std::as_const(list))
-        keys.insert(a.id, fold(a.sort));
-    std::sort(list.begin(), list.end(), [&](const AuthorInfo &a, const AuthorInfo &b) {
-        const QString &ka = *keys.constFind(a.id);
-        const QString &kb = *keys.constFind(b.id);
-        return ka != kb ? ka < kb : a.id < b.id;
+    const Snapshot snapshot(*this);
+    const std::shared_ptr<const WorkSet> hidden = hiddenWorks();
+    // Del índice salen ya juntas las obras de cada autor, y las repetidas (autor y también ilustrador),
+    // seguidas.
+    QHash<qint64, qint64> books;
+    std::pair<qint64, qint64> last;
+    run(QStringLiteral("SELECT autor, obra FROM obra_autor ORDER BY autor, obra"), {}, [&](QSqlQuery &q) {
+        const std::pair<qint64, qint64> one { q.value(0).toLongLong(), q.value(1).toLongLong() };
+        if (one != last && !hidden->contains(one.second))
+            ++books[one.first];
+        last = one;
     });
+    std::vector<std::pair<QString, AuthorInfo>> found;
+    found.reserve(size_t(books.size()));
+    run(QStringLiteral("SELECT id, nombre, nombre_orden FROM autor"), {}, [&](QSqlQuery &q) {
+        const qint64 id = q.value(0).toLongLong();
+        if (const qint64 count = books.value(id)) {
+            const QString sort = q.value(2).toString();
+            found.push_back({ fold(sort), { id, q.value(1).toString(), sort, count } });
+        }
+    });
+    std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
+        return a.first != b.first ? a.first < b.first : a.second.id < b.second.id;
+    });
+    QList<AuthorInfo> list;
+    list.reserve(qsizetype(found.size()));
+    for (auto &[key, author] : found)
+        list.append(std::move(author));
     return list;
 }
 

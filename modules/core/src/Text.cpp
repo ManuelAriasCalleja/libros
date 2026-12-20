@@ -44,6 +44,26 @@ QString expandSpecial(char32_t c)
 
 QString fold(const QString &text)
 {
+    // Sin tildes ni nada raro, que es lo más corriente, no hay nada que descomponer.
+    if (std::all_of(text.cbegin(), text.cend(), [](QChar c) { return c.unicode() < 0x80; })) {
+        QString out;
+        out.reserve(text.size());
+        bool pending = false;
+        for (const QChar q : text) {
+            const char16_t c = q.unicode();
+            const bool upper = c >= u'A' && c <= u'Z';
+            if (!upper && !(c >= u'a' && c <= u'z') && !(c >= u'0' && c <= u'9')) {
+                pending = true;
+                continue;
+            }
+            if (pending && !out.isEmpty())
+                out += QLatin1Char(' ');
+            pending = false;
+            out += QChar(upper ? char16_t(c + (u'a' - u'A')) : c);
+        }
+        return out;
+    }
+
     const QString decomposed = text.normalized(QString::NormalizationForm_KD).toLower();
     QString out;
     out.reserve(decomposed.size());
@@ -123,6 +143,8 @@ QString titleSortKey(const QString &title, const QString &language)
 
 QString moveTrailingArticle(const QString &title)
 {
+    if (!title.contains(QLatin1String(", ")))
+        return title;
     static const QRegularExpression re(
         QStringLiteral("^(.+), (el|la|los|las|un|una|unos|unas|the|a|an|le|les)$"),
         QRegularExpression::CaseInsensitiveOption);

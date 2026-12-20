@@ -22,10 +22,12 @@ add_library(libros_core STATIC
     src/Resolve.cpp
     src/Scanner.cpp
     src/Search.cpp
+    src/SearchCache.hpp
     src/SimilarAuthors.cpp
     src/Store.cpp
     src/StoreDuplicates.cpp
     src/StoreEdit.cpp
+    src/StoreSearch.cpp
     src/Text.cpp
     src/Values.cpp
 )

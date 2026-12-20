@@ -41,6 +41,7 @@ add_library(libros_gui STATIC
     src/PreferencesDialog.hpp
     src/ScanBar.cpp
     src/ScanBar.hpp
+    src/SelectedRows.hpp
     src/Session.cpp
     src/Session.hpp
     src/Settings.cpp

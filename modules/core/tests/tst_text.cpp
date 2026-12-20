@@ -25,6 +25,22 @@ private slots:
         QCOMPARE(fold(QStringLiteral("¿?")), QString());
     }
 
+    // Los textos sin tildes van por un camino más corto, que tiene que llegar al mismo sitio. Una tilde suelta al
+    // final obliga a ir por el largo, y no deja nada.
+    void foldIsTheSameWithAndWithoutTheShortcut()
+    {
+        QString all;
+        for (char16_t c = 0; c < 0x80; ++c)
+            all += QChar(c);
+        const QChar accent(0x0301);
+        QCOMPARE(fold(all), fold(all + accent));
+        for (char16_t c = 0; c < 0x80; ++c) {
+            const QString text = QStringLiteral("Ab") + QChar(c) + QStringLiteral("9z") + QChar(c) + QChar(c);
+            QCOMPARE(fold(text), fold(text + accent));
+            QCOMPARE(fold(QString(QChar(c))), fold(QString(QChar(c)) + accent));
+        }
+    }
+
     void pathKeyComparesLikeBothSystems()
     {
         QCOMPARE(pathKey(QStringLiteral("A/Edición.EPUB")), pathKey(QStringLiteral("a/edición.epub")));

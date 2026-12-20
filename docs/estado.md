@@ -29,7 +29,7 @@ año; autor y serie desde la ficha), ficha con «Abrir» y «Mostrar en carpeta�
 problemas, preferencias, español e inglés.
 
 - **`Library`** (en el núcleo) es lo único con lo que habla la ventana: todo se pide y se
-  responde con señales, desde cinco hilos con su propia conexión.
+  responde con señales, desde seis hilos con su propia conexión.
 - **El modelo de la lista** recibe todos los resultados como números y pide los datos de cada
   libro, y su portada, cuando se van a pintar.
 - **Las portadas** se guardan en la caché por huella de contenido, y la caché se recorta al
@@ -105,6 +105,31 @@ con su **editor**.
 
 `WindowsHandlers` **no se ha probado en Windows**: solo se ha comprobado que no tiene errores con las
 cabeceras de MinGW. Las listas de los buenos son una opinión: están en la tabla de `Viewers.cpp`.
+
+## Hecho: que un catálogo grande no la bloquee
+
+El 20 de diciembre de 2026, con un catálogo del tamaño del de diseño, al elegir una colección o una carpeta la
+lista dejaba de responder durante minutos. Los filtros y el orden iban en una sola consulta, y SQLite, que sin
+estadísticas decide a ciegas, recorría todos los ficheros de la colección por cada libro.
+
+- **Cada filtro es ahora una consulta sencilla** que da sus libros sin ordenar, y los conjuntos se cruzan en
+  memoria (`StoreSearch.cpp`). El orden es una lista ya hecha que se recorre una vez. Ningún filtro cuesta más
+  que una pasada por una tabla.
+- **Lo calculado se guarda hasta que cambia el catálogo** (`SearchCache`), lo cambie esta conexión u otra:
+  cambiar el orden o seguir escribiendo con un filtro puesto ya no repite el trabajo.
+- **Buscar tiene su propio hilo**: aunque una búsqueda tarde, la ficha y las filas siguen llegando.
+- De los recuentos, los repetidos y los autores, si se piden varias veces seguidas, solo se hace la última.
+- La ficha recorría el catálogo entero para encontrar los repetidos de un libro. Ya no.
+- Con todos los libros elegidos, la ventana los miraba uno a uno varias veces (`SelectedRows.hpp`).
+
+Medido en Release, la primera vez y las siguientes: colección o carpeta, de no acabar en 4 s a 130 ms y 20 ms;
+los demás filtros, de 390 ms a 125 ms y 20 ms; la ficha, de 20 ms a 1 ms; los recuentos, de 750 ms a 330 ms. Lo
+más lento que queda es el filtro de libros repetidos la primera vez tras un cambio: 0,7 s, en su hilo. La
+ventana no se bloquea más de 80 ms, y eso al arrancar.
+
+`tst_store::everyFilterGivesWhatItSays` compara cada filtro con la consulta más directa posible, y
+`noFilterIsSlow` vigila los tiempos. La versión de depuración tarda varias veces más: para usar el programa a
+diario, la Release.
 
 ## Descartada: fase 4, texto completo
 

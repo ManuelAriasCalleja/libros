@@ -12,6 +12,7 @@
 #include "IssuesDialog.hpp"
 #include "MainWindow.hpp"
 #include "PreferencesDialog.hpp"
+#include "SelectedRows.hpp"
 #include "Session.hpp"
 #include "SignalRecorder.hpp"
 
@@ -36,6 +37,7 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QStandardItemModel>
 #include <QStyleOptionViewItem>
 #include <QTemporaryDir>
 #include <QTest>
@@ -712,6 +714,42 @@ private slots:
         dialog.show();
         QTest::qWait(1);
         QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QString::number(timer.elapsed())));
+    }
+
+    // Contar lo elegido da lo mismo que preguntárselo a Qt, y con todo elegido no se nota.
+    void selectedRowsAreCountedByRanges()
+    {
+        QStandardItemModel model(60000, 4);
+        QItemSelectionModel selection(&model);
+        const auto same = [&] {
+            QList<int> rows;
+            const QModelIndexList indexes = selection.selectedRows();
+            for (const QModelIndex &index : indexes)
+                rows << index.row();
+            return selectedRowsOf(&selection) == rows;
+        };
+        const auto select = [&](int from, int to, QItemSelectionModel::SelectionFlags how) {
+            selection.select(QItemSelection(model.index(from, 0), model.index(to, 0)), how);
+        };
+        QVERIFY(same());
+        select(7, 7, QItemSelectionModel::ClearAndSelect); // una celda no es una fila
+        QCOMPARE(selectedRowsOf(&selection), QList<int>());
+        QVERIFY(same());
+        const auto rows = QItemSelectionModel::Select | QItemSelectionModel::Rows;
+        select(20, 40, rows);
+        select(5, 9, rows);
+        select(30, 50, rows); // encima de otro
+        select(25, 26, QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+        select(40, 60, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
+        QVERIFY(same());
+        QVERIFY(!selectedRowsOf(&selection).isEmpty());
+        select(0, 59999, rows);
+        QVERIFY(same());
+        QElapsedTimer timer;
+        timer.start();
+        for (int i = 0; i < 4; ++i)
+            QCOMPARE(selectedRowsOf(&selection).size(), 60000);
+        QVERIFY2(timer.elapsed() < allowed(50), qPrintable(QString::number(timer.elapsed())));
     }
 
     void sameFolderTwiceIsExplained()

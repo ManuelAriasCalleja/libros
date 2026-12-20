@@ -1,5 +1,7 @@
 #include "AuthorsDialog.hpp"
 
+#include "SelectedRows.hpp"
+
 #include "libros/Text.hpp"
 
 #include <QComboBox>
@@ -207,15 +209,15 @@ void AuthorsDialog::setAuthors(const QList<AuthorInfo> &authors, const QList<QLi
 QList<AuthorInfo> AuthorsDialog::selected() const
 {
     QList<AuthorInfo> list;
-    const QModelIndexList rows = view_->selectionModel()->selectedRows();
-    for (const QModelIndex &index : rows)
-        list << model_->author(index.row());
+    const QList<int> rows = selectedRowsOf(view_->selectionModel());
+    for (const int row : rows)
+        list << model_->author(row);
     return list;
 }
 
 void AuthorsDialog::updateButtons()
 {
-    const qsizetype count = view_->selectionModel()->selectedRows().size();
+    const qsizetype count = selectedRowsOf(view_->selectionModel()).size();
     merge_->setEnabled(count > 1);
     rename_->setEnabled(count == 1);
     show_->setEnabled(count == 1);

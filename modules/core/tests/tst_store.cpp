@@ -9,11 +9,15 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <mutex>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -74,6 +78,94 @@ QStringList titles(Store &store, const QString &text, SortOrder order = SortOrde
     for (const SearchRow &row : result.rows)
         out << row.title;
     return out;
+}
+
+// Lo que tiene que dar cada filtro, dicho de la manera más directa, aunque no sirva para un catálogo grande: de cada
+// libro se pregunta si cumple.
+QString plainCondition(const SearchFilter &f)
+{
+    QString where = QStringLiteral("o.visible = 1");
+    const auto year = [](int y) { return QStringLiteral("%1").arg(y, 4, 10, QLatin1Char('0')); };
+    if (f.collectionId || !f.folder.isEmpty() || !f.format.isEmpty()) {
+        QString file = QStringLiteral("f.estado <> 'desaparecido'");
+        if (f.collectionId)
+            file += QStringLiteral(" AND f.coleccion = %1").arg(*f.collectionId);
+        if (!f.folder.isEmpty())
+            file += QStringLiteral(" AND f.ruta_clave LIKE '%1/%'").arg(pathKey(f.folder));
+        if (!f.format.isEmpty())
+            file += QStringLiteral(" AND f.formato = '%1'").arg(f.format);
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id WHERE e.obra = o.id AND %1)").arg(file);
+    }
+    if (!f.language.isEmpty())
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM edicion e WHERE e.obra = o.id AND e.idioma = '%1')").arg(f.language);
+    if (f.authorId)
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM obra_autor a WHERE a.obra = o.id AND a.autor = %1)").arg(*f.authorId);
+    if (f.seriesId)
+        where += QStringLiteral(" AND o.serie = %1").arg(*f.seriesId);
+    if (f.tagId)
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM obra_etiqueta t WHERE t.obra = o.id AND t.etiqueta = %1)").arg(*f.tagId);
+    if (f.yearFrom)
+        where += QStringLiteral(" AND o.fecha_orden >= '%1'").arg(year(f.yearFrom));
+    if (f.yearTo)
+        where += QStringLiteral(" AND o.fecha_orden <> '' AND o.fecha_orden < '%1'").arg(year(f.yearTo + 1));
+    switch (f.maintenance) {
+    case Maintenance::None:
+    case Maintenance::ProbableDuplicates: // se mira aparte
+        break;
+    case Maintenance::Incomplete:
+        where += QStringLiteral(" AND o.datos_incompletos = 1");
+        break;
+    case Maintenance::NoCover:
+        where += QStringLiteral(" AND NOT EXISTS (SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id WHERE e.obra = o.id "
+                                "AND (f.portada <> '' OR f.firma_externa <> 0 OR f.formato IN ('cbz', 'cbr')))");
+        break;
+    case Maintenance::NoAuthor:
+        where += QStringLiteral(" AND NOT EXISTS (SELECT 1 FROM obra_autor a WHERE a.obra = o.id AND a.papel = 'autor')");
+        break;
+    case Maintenance::NoLanguage:
+        where += QStringLiteral(" AND NOT EXISTS (SELECT 1 FROM edicion e WHERE e.obra = o.id AND e.idioma <> '')");
+        break;
+    case Maintenance::ExactDuplicates:
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id JOIN fichero g "
+                                "ON g.huella_completa = f.huella_completa AND g.tamano = f.tamano AND g.id <> f.id "
+                                "WHERE e.obra = o.id AND f.estado <> 'desaparecido' AND g.estado <> 'desaparecido')");
+        break;
+    case Maintenance::Corrected:
+        where += QStringLiteral(" AND (EXISTS (SELECT 1 FROM correccion c WHERE c.obra = o.id) OR EXISTS "
+                                "(SELECT 1 FROM correccion c JOIN edicion e ON e.id = c.edicion WHERE e.obra = o.id))");
+        break;
+    case Maintenance::Grouped:
+        where += QStringLiteral(" AND (SELECT count(*) FROM edicion e WHERE e.obra = o.id) > 1");
+        break;
+    }
+    return where;
+}
+
+constexpr std::array allOrders { SortOrder::Title, SortOrder::Author, SortOrder::Series, SortOrder::Published, SortOrder::Added };
+
+QList<qint64> numbers(const QVariant &joined)
+{
+    QList<qint64> ids;
+    const QStringList parts = joined.toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &part : parts)
+        ids << part.toLongLong();
+    return ids;
+}
+
+QList<qint64> plainSearch(Store &store, const SearchFilter &filter, SortOrder order, const QString &match)
+{
+    static const char *const orders[] { "o.titulo_orden, o.id", "o.autor_orden, o.titulo_orden, o.id",
+        "o.serie_orden IS NULL, o.serie_orden, o.posicion_serie, o.titulo_orden, o.id",
+        "o.fecha_orden DESC, o.titulo_orden, o.id", "o.incorporada DESC, o.id DESC" };
+    QString where = plainCondition(filter);
+    QVariantList values;
+    if (!match.isEmpty()) {
+        where += QStringLiteral(" AND o.id IN (SELECT rowid FROM indice_metadatos WHERE indice_metadatos MATCH ?)");
+        values << match;
+    }
+    return numbers(store.scalar(QStringLiteral("SELECT group_concat(id, ',') FROM (SELECT o.id AS id FROM obra o WHERE %1 ORDER BY %2)")
+                                    .arg(where, QLatin1String(orders[int(order)])),
+        values));
 }
 
 } // namespace
@@ -384,6 +476,255 @@ private slots:
                 QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QStringLiteral("%1 ms").arg(timer.elapsed())));
             }
         }
+    }
+
+    // Buscar no es una consulta, sino varias que se cruzan: tienen que dar lo mismo que preguntar libro por libro.
+    void everyFilterGivesWhatItSays()
+    {
+        Fixture f;
+        QDir(f.dir.path()).mkpath(QStringLiteral("otros"));
+        const qint64 other = f.store->addCollection(QStringLiteral("Otros"), f.dir.filePath(QStringLiteral("otros"))).id;
+        std::mt19937 random(20261220);
+        const auto below = [&](int n) { return int(random() % unsigned(n)); };
+        const QStringList folders { QString(), QStringLiteral("Novela"), QStringLiteral("Ensayo"), QStringLiteral("novela corta") };
+        const QStringList formats { QStringLiteral("epub"), QStringLiteral("pdf"), QStringLiteral("cbz") };
+        const QStringList languages { QString(), QStringLiteral("es"), QStringLiteral("en"), QStringLiteral("ca") };
+        const QStringList words { QStringLiteral("faro"), QStringLiteral("El mar"), QStringLiteral("Árbol"), QStringLiteral("invierno") };
+        const QStringList people { QString(), QStringLiteral("Julio Ferrán"), QStringLiteral("Eva Nadal"), QStringLiteral("Ana Pérez") };
+        QList<qint64> files;
+        {
+            Store::Transaction t(*f.store);
+            for (int i = 0; i < 400; ++i) {
+                const QString folder = folders[below(4)];
+                FileData data = file((folder.isEmpty() ? QString() : folder + QLatin1Char('/')) + QStringLiteral("%1.x").arg(i), quint64(i));
+                data.format = formats[below(3)];
+                data.externalSignature = below(8) == 0 ? 7 : 0;
+                ResolvedBook b = book(words[below(4)] + QLatin1Char(' ') + words[below(4)], people[below(4)],
+                    below(3) == 0 ? QStringLiteral("Serie %1").arg(below(4)) : QString());
+                if (below(4) == 0)
+                    b.people.append({ parseAuthor(QStringLiteral("Eva Nadal")), Role::Illustrator });
+                b.missingAuthor = b.people.isEmpty();
+                b.seriesIndex = b.series.isEmpty() ? std::nullopt : std::optional<double>(below(5));
+                b.extracted.language = languages[below(4)];
+                b.extracted.date = below(3) == 0 ? QString() : QStringLiteral("%1-05").arg(1990 + below(20));
+                b.extracted.tags = below(2) == 0 ? QStringList() : QStringList { QStringLiteral("Tema %1").arg(below(4)) };
+                b.extracted.isbn = below(6) == 0 ? QStringLiteral("978000000%1").arg(below(9)) : QString();
+                b.extracted.coverPath = below(2) == 0 ? QString() : QStringLiteral("portada.jpg");
+                b.current = b.extracted;
+                files << f.store->insertBook(below(3) == 0 ? other : f.collection.id, data, b);
+            }
+            for (const qint64 id : std::as_const(files)) {
+                if (below(3) == 0)
+                    f.store->setFullHash(id, quint64(below(40)));
+                if (below(10) == 0)
+                    f.store->markMissing(id);
+            }
+            t.commit();
+        }
+        const QList<qint64> all = f.store->searchIds({}, SortOrder::Added);
+        for (int i = 0; i < 25; ++i)
+            f.store->groupWorks({ { all[2 * i], all[2 * i + 1] } });
+        for (int i = 60; i < 80; ++i) {
+            BookEdit edit;
+            edit.language = QStringLiteral("fr");
+            f.store->editBooks({ all[i] }, edit);
+        }
+        f.store->setCollectionAvailable(other, false);
+
+        const auto one = [&](const char *table) {
+            return f.store->scalar(QStringLiteral("SELECT id FROM %1 ORDER BY id LIMIT 1 OFFSET %2").arg(QLatin1String(table)).arg(below(3))).toLongLong();
+        };
+        int found = 0;
+        for (int i = 0; i < 600; ++i) {
+            SearchFilter filter;
+            // Primero de uno en uno, y luego unos cuantos a la vez.
+            const auto wants = [&](int which) { return i < 220 ? i % 11 == which : below(5) == 0; };
+            if (wants(0))
+                filter.collectionId = below(2) == 0 ? other : f.collection.id;
+            if (wants(1)) {
+                filter.collectionId = below(2) == 0 ? other : f.collection.id;
+                filter.folder = folders[1 + below(3)];
+            }
+            if (wants(2))
+                filter.format = formats[below(3)];
+            if (wants(3))
+                filter.language = languages[1 + below(3)];
+            if (wants(4))
+                filter.authorId = one("autor");
+            if (wants(5))
+                filter.seriesId = one("serie");
+            if (wants(6))
+                filter.tagId = one("etiqueta");
+            if (wants(7))
+                filter.yearFrom = 1990 + below(20);
+            if (wants(8))
+                filter.yearTo = 1990 + below(20);
+            if (wants(9) || wants(10))
+                filter.maintenance = Maintenance(1 + below(8));
+            const QString match = below(3) == 0 ? matchExpression(words[below(4)]) : QString();
+            const SortOrder order = allOrders[size_t(below(5))];
+
+            QList<qint64> expected = plainSearch(*f.store, filter, order, match);
+            if (filter.maintenance == Maintenance::ProbableDuplicates) {
+                QSet<qint64> likely;
+                const QList<DuplicateGroup> groups = f.store->duplicateGroups();
+                for (const DuplicateGroup &group : groups)
+                    likely.unite(QSet<qint64>(group.workIds.cbegin(), group.workIds.cend()));
+                expected.removeIf([&](qint64 id) { return !likely.contains(id); });
+            }
+            found += expected.isEmpty() ? 0 : 1;
+            QVERIFY2(f.store->searchIds(match, order, filter) == expected,
+                qPrintable(QStringLiteral("%1: %2").arg(i).arg(plainCondition(filter))));
+        }
+        QVERIFY2(found > 300, qPrintable(QString::number(found))); // que no estén casi todos vacíos
+
+        // Y cada recuento del panel dice los que salen al elegirlo.
+        const auto count = [&](const SearchFilter &filter) { return qint64(f.store->searchIds({}, SortOrder::Title, filter).size()); };
+        const Facets facets = f.store->facets();
+        QCOMPARE(facets.books, count({}));
+        QCOMPARE(facets.collections.size(), 2);
+        QCOMPARE(facets.formats.size(), 3);
+        QCOMPARE(facets.languages.size(), 4);
+        for (const CollectionFacet &c : facets.collections) {
+            SearchFilter filter;
+            filter.collectionId = c.collection.id;
+            QCOMPARE(c.count, count(filter));
+            QCOMPARE(c.folders.size(), 3);
+            for (const Facet &folder : c.folders) {
+                filter.folder = folder.name;
+                QCOMPARE(folder.count, count(filter));
+            }
+        }
+        for (const Facet &facet : facets.formats) {
+            SearchFilter filter;
+            filter.format = facet.name;
+            QCOMPARE(facet.count, count(filter));
+        }
+        for (const Facet &facet : facets.languages) {
+            SearchFilter filter;
+            filter.language = facet.name;
+            QCOMPARE(facet.count, count(filter));
+        }
+        for (const Facet &facet : facets.tags) {
+            SearchFilter filter;
+            filter.tagId = facet.id;
+            QCOMPARE(facet.count, count(filter));
+        }
+        const QList<AuthorInfo> authors = f.store->authors();
+        QCOMPARE(authors.size(), 3);
+        for (const AuthorInfo &author : authors) {
+            SearchFilter filter;
+            filter.authorId = author.id;
+            QCOMPARE(author.books, count(filter));
+        }
+    }
+
+    // Lo que se guarda de una búsqueda para la siguiente no puede quedarse viejo, lo cambie quien lo cambie.
+    void searchesFollowTheCatalog()
+    {
+        Fixture f;
+        const auto add = [&](Store &store, const QString &name) {
+            return store.insertBook(f.collection.id, file(name, 1), book(name, QStringLiteral("Eva Nadal")));
+        };
+        SearchFilter filter;
+        filter.collectionId = f.collection.id;
+        const auto count = [&] {
+            const qsizetype filtered = f.store->searchIds({}, SortOrder::Title, filter).size();
+            return filtered == f.store->searchIds({}, SortOrder::Title).size() ? filtered : -1;
+        };
+        add(*f.store, QStringLiteral("uno"));
+        QCOMPARE(count(), 1);
+        const qint64 two = add(*f.store, QStringLiteral("dos")); // esta conexión
+        QCOMPARE(count(), 2);
+        const auto another = Store::open(f.store->path());
+        add(*another, QStringLiteral("tres")); // otra
+        QCOMPARE(count(), 3);
+        {
+            Store::Transaction t(*f.store);
+            add(*f.store, QStringLiteral("cuatro"));
+            QCOMPARE(count(), 4); // sin acabar
+        }
+        QCOMPARE(count(), 3); // y deshecho
+        another->markMissing(two);
+        QCOMPARE(count(), 2);
+        filter.maintenance = Maintenance::ProbableDuplicates;
+        QCOMPARE(f.store->searchIds({}, SortOrder::Title, filter).size(), 0);
+        add(*another, QStringLiteral("uno "));
+        QCOMPARE(f.store->searchIds({}, SortOrder::Title, filter).size(), 2);
+    }
+
+    // Ningún filtro puede costar un paso por cada libro y fichero: con un catálogo grande son minutos, y la
+    // ventana deja de responder a lo que se busca.
+    void noFilterIsSlow()
+    {
+        Fixture f;
+        QDir(f.dir.path()).mkpath(QStringLiteral("otros"));
+        const qint64 other = f.store->addCollection(QStringLiteral("Otros"), f.dir.filePath(QStringLiteral("otros"))).id;
+        constexpr int books = 20000;
+        {
+            Store::Transaction t(*f.store);
+            for (int i = 0; i < books; ++i) {
+                ResolvedBook b = book(QStringLiteral("Libro número %1").arg(i / 2), QStringLiteral("Ana Pérez %1").arg(i % 500), QStringLiteral("Serie %1").arg(i % 100));
+                b.extracted.isbn = QStringLiteral("9780000000002"); // de relleno: todos el mismo
+                b.extracted.date = QString::number(1950 + i % 70);
+                b.current = b.extracted;
+                const qint64 id = f.store->insertBook(i % 10 == 0 ? other : f.collection.id,
+                    file(QStringLiteral("carpeta %1/%2.epub").arg(i % 3).arg(i), quint64(i)), b);
+                f.store->setFullHash(id, quint64(i / 3));
+            }
+            t.commit();
+        }
+        QElapsedTimer timer;
+        const auto tooSlow = [&](qint64 ms) { return timer.elapsed() >= allowed(ms); };
+        const auto took = [&](const char *what) { return qPrintable(QStringLiteral("%1: %2 ms").arg(QLatin1String(what)).arg(timer.elapsed())); };
+
+        QList<std::pair<const char *, SearchFilter>> filters { { "ninguno", {} } };
+        const auto add = [&](const char *name, const std::function<void(SearchFilter &)> &set) {
+            SearchFilter filter;
+            set(filter);
+            filters.append({ name, filter });
+        };
+        add("colección", [&](SearchFilter &s) { s.collectionId = f.collection.id; });
+        add("carpeta", [&](SearchFilter &s) { s.collectionId = f.collection.id; s.folder = QStringLiteral("carpeta 1"); });
+        add("formato", [&](SearchFilter &s) { s.collectionId = f.collection.id; s.format = QStringLiteral("epub"); });
+        add("idioma", [&](SearchFilter &s) { s.language = QStringLiteral("es"); });
+        add("autor", [&](SearchFilter &s) { s.authorId = 1; });
+        add("serie", [&](SearchFilter &s) { s.seriesId = 1; });
+        add("etiqueta", [&](SearchFilter &s) { s.tagId = 1; });
+        add("años", [&](SearchFilter &s) { s.yearFrom = 1960; s.yearTo = 1999; });
+        for (int i = 1; i <= int(Maintenance::Grouped); ++i) {
+            if (Maintenance(i) != Maintenance::ProbableDuplicates)
+                add("mantenimiento", [&](SearchFilter &s) { s.maintenance = Maintenance(i); });
+        }
+        for (const auto &[name, filter] : std::as_const(filters)) {
+            for (const SortOrder order : allOrders) {
+                for (const char *text : { "", "libro" }) {
+                    const std::unique_ptr<Store> fresh = Store::open(f.store->path()); // sin nada guardado
+                    SearchQuery q;
+                    q.text = QString::fromUtf8(text);
+                    q.order = order;
+                    q.filter = filter;
+                    timer.start();
+                    search(*fresh, q);
+                    QVERIFY2(!tooSlow(400), took(name));
+                }
+            }
+        }
+        const QList<qint64> ids = f.store->searchIds({}, SortOrder::Title);
+        QCOMPARE(ids.size(), books);
+        timer.start();
+        for (int i = 0; i < 50; ++i)
+            QVERIFY(f.store->book(ids[i * 300]));
+        QVERIFY2(!tooSlow(1000), took("ficha"));
+        timer.start();
+        f.store->facets();
+        QVERIFY2(!tooSlow(1000), took("recuentos"));
+        timer.start();
+        f.store->authors();
+        QVERIFY2(!tooSlow(1000), took("autores"));
+        timer.start();
+        f.store->duplicateGroups();
+        QVERIFY2(!tooSlow(2000), took("repetidos"));
     }
 
     // Un nombre de fichero de prueba con los caracteres más incómodos (NF-12).

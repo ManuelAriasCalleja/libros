@@ -8,6 +8,7 @@
 #include "IssuesDialog.hpp"
 #include "PlainText.hpp"
 #include "PreferencesDialog.hpp"
+#include "SelectedRows.hpp"
 #include "VerticalScrollArea.hpp"
 #include "WheelZoom.hpp"
 
@@ -748,8 +749,8 @@ qint64 MainWindow::currentWork() const
 
 qint64 MainWindow::chosenWork() const
 {
-    const QModelIndexList rows = list_->selectionModel()->selectedRows();
-    return rows.size() == 1 ? model_->workId(rows.first().row()) : 0;
+    const QList<int> rows = selectedRowsOf(list_->selectionModel());
+    return rows.size() == 1 ? model_->workId(rows.first()) : 0;
 }
 
 // --- Textos y letra ----------------------------------------------------------------------
@@ -1083,15 +1084,16 @@ void MainWindow::showAbout()
 QList<qint64> MainWindow::selectedWorks() const
 {
     QList<qint64> ids;
-    const QModelIndexList rows = list_->selectionModel()->selectedRows();
-    for (const QModelIndex &index : rows)
-        ids << model_->workId(index.row());
+    const QList<int> rows = selectedRowsOf(list_->selectionModel());
+    ids.reserve(rows.size());
+    for (const int row : rows)
+        ids << model_->workId(row);
     return ids;
 }
 
 void MainWindow::updateActions()
 {
-    const qsizetype count = list_->selectionModel()->selectedRows().size();
+    const qsizetype count = selectedRowsOf(list_->selectionModel()).size();
     for (QAction *action : { copyAction_, editAction_, confirmAction_, resetAction_ })
         action->setEnabled(count > 0);
     groupAction_->setEnabled(count > 1);
@@ -1169,7 +1171,7 @@ bool MainWindow::confirmMany(const QString &question, qsizetype count, qsizetype
 
 bool MainWindow::isPanelCurrent() const
 {
-    return panel_->isShowingSelection() ? list_->selectionModel()->selectedRows().size() > 1
+    return panel_->isShowingSelection() ? selectedRowsOf(list_->selectionModel()).size() > 1
                                         : panel_->workId() && panel_->workId() == chosenWork();
 }
 
@@ -1484,7 +1486,7 @@ void MainWindow::onCurrentChanged()
 {
     if (restoring_)
         return;
-    const int count = int(list_->selectionModel()->selectedRows().size());
+    const int count = int(selectedRowsOf(list_->selectionModel()).size());
     const qint64 id = chosenWork();
     if (count > 1) {
         panel_->showSelection(count);
@@ -1532,7 +1534,7 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
                     QWidget *view = views_->currentWidget();
                     view->setFocus();
                     // Al recibir el foco, la vista se sitúa en el primero, pero no lo elige.
-                    if (list_->selectionModel()->selectedRows().isEmpty()) {
+                    if (selectedRowsOf(list_->selectionModel()).isEmpty()) {
                         const QModelIndex current = list_->currentIndex();
                         list_->selectionModel()->setCurrentIndex(current.isValid() ? current : model_->index(0, 0),
                             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);

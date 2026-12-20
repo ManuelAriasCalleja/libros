@@ -16,13 +16,19 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 class QJsonObject;
 class QJsonValue;
 class QSqlQuery;
 
 namespace libros {
+
+class WorkSet;
+struct SearchCache;
 
 struct Collection {
     qint64 id = 0;
@@ -264,6 +270,20 @@ public:
         bool open_ = true;
     };
 
+    // Mientras dure, todas las lecturas son de la misma foto del catálogo, aunque otro hilo lo cambie. Se
+    // pueden anidar, y dentro de una transacción no hacen nada.
+    class Snapshot {
+    public:
+        explicit Snapshot(Store &store);
+        ~Snapshot();
+        Snapshot(const Snapshot &) = delete;
+        Snapshot &operator=(const Snapshot &) = delete;
+
+    private:
+        Store &store_;
+        bool own_;
+    };
+
     // Colecciones. Añadir o mover una que se solape con otra, o que contenga el catálogo,
     // es un error: una carpeta no puede estar en dos colecciones.
     Collection addCollection(const QString &name, const QString &root);
@@ -417,7 +437,18 @@ private:
     std::optional<Change> topOf(const QString &table);
     void clearHistory();
     QString workTitle(qint64 workId);
-    void fillProbableDuplicates();
+
+    // Para buscar, siempre dentro de una `Snapshot`.
+    SearchCache &searchCache();
+    const std::vector<qint64> &worksInOrder(SortOrder order);
+    // Las obras que da la consulta, que tiene que ser sencilla: una columna, sin ordenar, por un índice o
+    // recorriendo una tabla.
+    std::shared_ptr<const WorkSet> worksWhere(const QString &sql, const QVariantList &values = {});
+    std::shared_ptr<const WorkSet> rememberedSet(const QString &key, const std::function<void(WorkSet &)> &fill);
+    std::shared_ptr<const WorkSet> hiddenWorks();
+    std::shared_ptr<const WorkSet> worksWithIdenticalFile();
+    std::shared_ptr<const WorkSet> probableDuplicates();
+
     QList<qint64> likelyDuplicatesOf(qint64 workId);
     KnownFile knownFileFrom(QSqlQuery &query);
     static FileLocation locationFrom(const QSqlQuery &query, int first);
@@ -427,7 +458,9 @@ private:
     std::unordered_map<std::string, std::unique_ptr<QSqlQuery>> statements_;
     qint64 redoing_ = 0; // lo que se está rehaciendo
     QList<qint64> redoWorks_; // los números que tienen que volver a tener los libros que cree
-    qint64 probablesVersion_ = -1; // de qué versión del catálogo es la tabla temporal de repetidos
+    std::unique_ptr<SearchCache> searchCache_;
+    bool inTransaction_ = false;
+    qint64 rollbacks_ = 0;
 };
 
 } // namespace libros

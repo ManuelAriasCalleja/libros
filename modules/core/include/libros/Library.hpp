@@ -2,10 +2,10 @@
 // el trabajo se hace en hilos propios y quien llama no espera nunca (NF-7). Los métodos se
 // llaman desde el hilo del objeto, y las señales llegan a él.
 //
-// Hay cinco hilos, cada uno con su conexión al catálogo: uno para lo que responde al usuario
-// (buscar, filas, ficha), otro para lo que puede tardar (facetas, correcciones, añadir
-// colecciones), otro para escanear, otro para ver si un fichero está antes de abrirlo y otro para
-// copiar al eReader.
+// Hay seis hilos, cada uno con su conexión al catálogo: uno para buscar; otro para lo que se enseña de
+// lo encontrado (filas, ficha), que así no espera a una búsqueda lenta; otro para lo que puede tardar
+// (facetas, correcciones, añadir colecciones), otro para escanear, otro para ver si un fichero está
+// antes de abrirlo y otro para copiar al eReader.
 #pragma once
 
 #include "libros/Backups.hpp"
@@ -149,6 +149,9 @@ private:
     using Task = std::function<void(Store &)>;
     void post(Worker *worker, Task task);
     void postWrite(Worker *worker, Task task);
+    // De lo que se pide entero cada vez (facetas, repetidos, autores), si se vuelve a pedir antes de que le
+    // toque, solo se hace el último: los demás se pisarían, y harían esperar a las correcciones.
+    void postLatest(std::atomic<quint64> &latest, Task task);
     // Al rato del último trabajo, para no hacerlo entre una letra y otra de las que se escriben.
     void releaseMemorySoon();
     void change(std::function<int(Store &)> operation);
@@ -169,7 +172,11 @@ private:
     bool backupFailed_ = false; // solo lo usa el hilo del escaneo
     QTimer releaseTimer_;
     std::atomic<bool> releaseQueued_ { false };
-    QThread threads_[5];
+    std::atomic<quint64> facetsTicket_ { 0 };
+    std::atomic<quint64> duplicatesTicket_ { 0 };
+    std::atomic<quint64> authorsTicket_ { 0 };
+    QThread threads_[6];
+    Worker *searcher_ = nullptr;
     Worker *quick_ = nullptr;
     Worker *slow_ = nullptr;
     Worker *scanner_ = nullptr;

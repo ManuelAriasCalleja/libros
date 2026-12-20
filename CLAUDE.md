@@ -26,8 +26,8 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 
 ## Cómo está repartido
 
-- `modules/core` (`libros_core`): `Store` (todo el SQL; las correcciones en `StoreEdit.cpp` y la
-  agrupación en `StoreDuplicates.cpp`), `Resolve` (de las fuentes a lo que se enseña), `Migrations` (el esquema), `Scanner`,
+- `modules/core` (`libros_core`): `Store` (todo el SQL; las correcciones en `StoreEdit.cpp`, la
+  agrupación en `StoreDuplicates.cpp` y buscar en `StoreSearch.cpp`), `Resolve` (de las fuentes a lo que se enseña), `Migrations` (el esquema), `Scanner`,
   `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, `Devices` y `DeviceCopy` (copiar al eReader), y lo que normaliza:
   `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. `CatalogFile` mira el catálogo sin abrirlo y lleva
   los candados. Qt Core y Qt Sql; nunca Qt Widgets.
@@ -53,7 +53,9 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 5. **Un reescaneo nunca pisa una corrección** (tabla `correccion`).
 6. **Una migración publicada no se toca.** La 1 y la 2 ya están en uso, y la 3 y la 4 están en la rama: todo cambio
    del esquema va en una migración nueva, probada con una copia de un catálogo de verdad.
-7. En las consultas con `MATCH`, `CROSS JOIN` desde el índice de texto: ver `Store::search`.
+7. **SQLite no tiene estadísticas y elige a ciegas.** Un filtro nuevo es una consulta sencilla que da sus obras
+   (`worksWhere`, en `StoreSearch.cpp`), no otra condición en una grande. Al unir tablas, `CROSS JOIN` desde la que
+   tiene que ir primero. Se añade a `everyFilterGivesWhatItSays` y a `noFilterIsSlow`.
 8. Al cambiar lo que extrae un lector, subir su `version()`.
 9. **Nada de las colecciones reales entra en el repositorio**: ni catálogos, ni títulos, autores
    o carpetas, ni cuántos libros hay; tampoco en pruebas, comentarios, documentación o mensajes
