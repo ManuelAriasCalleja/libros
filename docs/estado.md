@@ -86,6 +86,26 @@ elegidos.
 Probado con carpetas que imitan las de cada marca, **no con un eReader de verdad**. Los que se conectan
 por MTP, como los Kindle más recientes, no se ven como un disco y no se pueden usar.
 
+## Hecho: con qué programa se abre cada libro
+
+Pedido por Manuel el 20 de diciembre de 2026. Va más allá de I-4, que dice «la aplicación asociada en el
+sistema»: si nadie la ha elegido, esa es la primera de una lista, y con Calibre instalado los epub se abrían
+con su **editor**.
+
+- `Viewers` decide, y no depende del sistema: los que sirven para leer, primero; entre ellos, el que el
+  usuario haya puesto en su escritorio; después, por la lista de los buenos de cada formato. Los editores y
+  los gestores de bibliotecas solo salen si no hay otra cosa.
+- En Preferencias, «Programas para abrir los libros»: solo los formatos que hay en el catálogo y que abre
+  más de un programa. Si el elegido se desinstala, se vuelve al más adecuado.
+- `DesktopEntries` lee los lanzadores de Linux, y `WindowsHandlers` pregunta a Windows por los de «Abrir
+  con». Si no se encuentra ninguno, se deja al sistema, como antes.
+- **LibreOffice se abre con `--view`**: si no, deja un `.~lock.*#` en la carpeta de los libros (E-11). Word
+  hace algo parecido, y no tiene una opción para evitarlo.
+- El visor de Calibre abre formatos que su lanzador no declara (azw3, lit, lrf, chm…): se le ofrecen.
+
+`WindowsHandlers` **no se ha probado en Windows**: solo se ha comprobado que no tiene errores con las
+cabeceras de MinGW. Las listas de los buenos son una opinión: están en la tabla de `Viewers.cpp`.
+
 ## Descartada: fase 4, texto completo
 
 El usuario no quiere localizar libros por su contenido (2026-11-30). No hay código: la columna

@@ -66,6 +66,11 @@ El tamaño de la letra y el de las portadas van cada uno por su lado: `Ctrl++`, 
 (normal) para la letra, y `Alt++`, `Alt+-` o el deslizador de arriba para las portadas. `Ctrl` y la
 rueda del ratón cambian las portadas sobre ellas, y la letra en lo demás.
 
+«Abrir» usa el programa más adecuado de los instalados para ese tipo de libro, y nunca un editor si hay
+un lector. Si hay varios, en Preferencias se elige cuál. Para novelas (epub, mobi, azw3, fb2) va bien
+[Foliate](https://johnfactotum.github.io/foliate/), solo en Linux, o el visor de Calibre; para PDF y
+cómics, Okular en Linux y SumatraPDF en Windows.
+
 ### Línea de órdenes
 
 Usa el mismo catálogo que la ventana.

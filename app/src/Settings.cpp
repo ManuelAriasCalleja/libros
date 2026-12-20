@@ -35,6 +35,18 @@ bool Settings::coverView() const { return settings_.value(QStringLiteral("portad
 void Settings::setCoverView(bool on) { settings_.setValue(QStringLiteral("portadas"), on); }
 int Settings::sortOrder() const { return settings_.value(QStringLiteral("orden"), 0).toInt(); }
 void Settings::setSortOrder(int order) { settings_.setValue(QStringLiteral("orden"), order); }
+QString Settings::viewer(const QString &format) const
+{
+    return settings_.value(QStringLiteral("abrir_con/") + format).toString();
+}
+void Settings::setViewer(const QString &format, const QString &id)
+{
+    const QString key = QStringLiteral("abrir_con/") + format;
+    if (id.isEmpty())
+        settings_.remove(key);
+    else
+        settings_.setValue(key, id);
+}
 QByteArray Settings::geometry() const { return settings_.value(QStringLiteral("ventana")).toByteArray(); }
 void Settings::setGeometry(const QByteArray &data) { settings_.setValue(QStringLiteral("ventana"), data); }
 QByteArray Settings::splitter() const { return settings_.value(QStringLiteral("paneles")).toByteArray(); }

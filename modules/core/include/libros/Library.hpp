@@ -110,7 +110,7 @@ signals:
     void bookGone(qint64 workId);
     void facetsReady(const libros::Facets &facets);
     void issuesReady(const QList<libros::Issue> &issues);
-    void fileReady(const QString &path, libros::OpenMode mode);
+    void fileReady(const QString &path, const QString &format, libros::OpenMode mode);
 
     void booksReady(const QList<libros::BookView> &books);
     // Se ha hecho, o deshecho, una operación: el catálogo ha cambiado.

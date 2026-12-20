@@ -343,6 +343,17 @@
     </message>
 </context>
 <context>
+    <name>Viewers</name>
+    <message>
+        <source>Visor de Calibre</source>
+        <translation>Calibre viewer</translation>
+    </message>
+    <message>
+        <source>Editor de Calibre</source>
+        <translation>Calibre editor</translation>
+    </message>
+</context>
+<context>
     <name>libros::AuthorsDialog</name>
     <message>
         <source>Autores</source>
@@ -1578,6 +1589,14 @@ Corrections made after that date will no longer be shown. The current catalog is
     <message>
         <source>Cancelar</source>
         <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Programas para abrir los libros</source>
+        <translation>Programs for opening books</translation>
+    </message>
+    <message>
+        <source>El más adecuado (%1)</source>
+        <translation>Most suitable (%1)</translation>
     </message>
 </context>
 <context>

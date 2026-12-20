@@ -36,6 +36,8 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 - `modules/covers` (`libros_covers`): portadas en miniatura. Qt Gui, sin ventanas.
 - `app` (`libros_gui` + ejecutable `libros`): la ventana. Solo habla con `Library` (núcleo) y con
   `CoverLoader`; ni SQL ni ficheros de libros.
+  Con qué programa se abre cada formato lo decide `Viewers`; los encuentran `DesktopEntries` (Linux) y
+  `WindowsHandlers` (Windows).
 - `cli`: `libros-cli`, con sus pruebas (`tst_cli` ejecuta el programa).
 
 ## Reglas de trabajo

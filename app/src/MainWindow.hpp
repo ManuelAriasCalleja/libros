@@ -219,6 +219,7 @@ private:
     bool reveal_ = false; // hay que poner a la vista el libro actual en cuanto las portadas tengan su tamaño
     bool refreshPending_ = false;
     qint64 issues_ = 0;
+    QStringList formats_; // los que hay en el catálogo
     bool issuesWanted_ = false;
     bool duplicatesWanted_ = false;
     std::optional<DuplicateGroup> duplicatesOf_; // los del libro de la ficha, tal como los da ella

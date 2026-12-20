@@ -604,6 +604,9 @@ void MainWindow::connectLibrary()
     connect(&library_, &Library::facetsReady, this, [this](const Facets &facets) {
         issues_ = facets.issues;
         bar_->setIssues(issues_);
+        formats_.clear();
+        for (const Facet &format : facets.formats)
+            formats_ << format.name;
         // Si se ha quitado la última colección, se vuelve al principio.
         if (facets.collections.isEmpty() && !library_.isScanning()) {
             showPage(welcome_);
@@ -619,8 +622,8 @@ void MainWindow::connectLibrary()
             showIssues(issues);
         issuesWanted_ = false;
     });
-    connect(&library_, &Library::fileReady, this, [this](const QString &path, OpenMode mode) {
-        if (mode == OpenMode::Read && !opener_.open(path))
+    connect(&library_, &Library::fileReady, this, [this](const QString &path, const QString &format, OpenMode mode) {
+        if (mode == OpenMode::Read && !opener_.open(path, format, settings_.viewer(format)))
             report(tr("No hay ningún programa instalado que abra este tipo de libro."));
         else if (mode == OpenMode::ShowInFolder && !opener_.showInFolder(path))
             report(tr("No se ha podido abrir la carpeta del libro."));
@@ -973,9 +976,18 @@ void MainWindow::moveSelectedCollection()
 
 void MainWindow::showPreferences()
 {
-    PreferencesDialog dialog(settings_.language(), settings_.fontSize(), this);
+    // Solo se pregunta por los formatos que hay y que se pueden abrir con más de un programa.
+    QList<FormatViewers> choices;
+    const QMap<QString, QList<Viewer>> viewers = opener_.viewers(formats_);
+    for (const QString &format : std::as_const(formats_)) {
+        if (viewers.value(format).size() > 1)
+            choices.append({ format, viewers.value(format), settings_.viewer(format) });
+    }
+    PreferencesDialog dialog(settings_.language(), settings_.fontSize(), choices, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
+    for (const FormatViewers &choice : std::as_const(choices))
+        settings_.setViewer(choice.format, dialog.viewer(choice.format));
     settings_.setFontSize(dialog.fontSize());
     applyFont();
     if (dialog.language() != settings_.language()) {

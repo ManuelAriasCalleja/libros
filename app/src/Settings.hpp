@@ -27,6 +27,9 @@ public:
     void setCoverView(bool on);
     int sortOrder() const;
     void setSortOrder(int order);
+    // El programa con el que el usuario quiere abrir un formato; vacío: el más adecuado.
+    QString viewer(const QString &format) const;
+    void setViewer(const QString &format, const QString &id);
     QByteArray geometry() const;
     void setGeometry(const QByteArray &data);
     QByteArray splitter() const;

@@ -222,7 +222,7 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
         std::error_code error;
         const std::filesystem::path path = toNativePath(location->path);
         if (std::filesystem::exists(path, error)) {
-            emit fileReady(location->path, mode);
+            emit fileReady(location->path, location->format, mode);
             return;
         }
         const std::optional<Collection> collection = [&]() -> std::optional<Collection> {

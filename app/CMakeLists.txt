@@ -20,6 +20,8 @@ add_library(libros_gui STATIC
     src/CoverDelegate.hpp
     src/CoverPainter.cpp
     src/CoverPainter.hpp
+    src/DesktopEntries.cpp
+    src/DesktopEntries.hpp
     src/DuplicatesDialog.cpp
     src/DuplicatesDialog.hpp
     src/EditDialog.cpp
@@ -44,6 +46,8 @@ add_library(libros_gui STATIC
     src/Settings.cpp
     src/Settings.hpp
     src/VerticalScrollArea.hpp
+    src/Viewers.cpp
+    src/Viewers.hpp
     src/WheelZoom.cpp
     src/WheelZoom.hpp
 )
@@ -52,6 +56,10 @@ target_link_libraries(libros_gui PUBLIC Libros::core Libros::formats Libros::cov
 if(Qt6DBus_FOUND AND UNIX AND NOT APPLE)
     target_link_libraries(libros_gui PRIVATE Qt6::DBus)
     target_compile_definitions(libros_gui PRIVATE LIBROS_HAVE_DBUS)
+endif()
+if(WIN32)
+    target_sources(libros_gui PRIVATE src/WindowsHandlers.cpp src/WindowsHandlers.hpp)
+    target_link_libraries(libros_gui PRIVATE ole32 shell32 shlwapi uuid)
 endif()
 
 # En la biblioteca y no en el ejecutable, para que también los tengan las pruebas.
@@ -81,7 +89,7 @@ qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libro
         src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CopyDialog.cpp
         src/CoverDelegate.cpp src/DuplicatesDialog.cpp
         src/EditDialog.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
-        src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/Session.cpp src/main.cpp
+        src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/Session.cpp src/Viewers.cpp src/main.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Backups.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Export.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/FormatReader.cpp

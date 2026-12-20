@@ -5,6 +5,7 @@
 #include "BackupsDialog.hpp"
 #include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
+#include "DesktopEntries.hpp"
 #include "DuplicatesDialog.hpp"
 #include "EditDialog.hpp"
 #include "EpubBuilder.hpp"
@@ -56,12 +57,24 @@ namespace {
 
 struct FakeOpener : Opener {
     QStringList opened;
+    QStringList formats; // y con qué programa, si lo ha elegido el usuario
+    QStringList with;
     QStringList shown;
+    QMap<QString, QList<Viewer>> installed;
     bool works = true;
-    bool open(const QString &path) override
+    bool open(const QString &path, const QString &format, const QString &viewer) override
     {
         opened << path;
+        formats << format;
+        with << viewer;
         return works;
+    }
+    QMap<QString, QList<Viewer>> viewers(const QStringList &wanted) override
+    {
+        QMap<QString, QList<Viewer>> found;
+        for (const QString &format : wanted)
+            found.insert(format, installed.value(format));
+        return found;
     }
     bool showInFolder(const QString &path) override
     {
@@ -289,6 +302,67 @@ struct Fixture {
         return out;
     }
 };
+
+// Un escritorio de Linux inventado: sus lanzadores y sus listas de programas predeterminados.
+struct Desktop {
+    QTemporaryDir dir;
+
+    void write(const QString &file, const QByteArray &data) const
+    {
+        QDir().mkpath(QFileInfo(dir.filePath(file)).absolutePath());
+        QFile f(dir.filePath(file));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+
+    QString program(const QString &name) const
+    {
+#ifdef Q_OS_WIN
+        return dir.filePath(QStringLiteral("bin/%1.exe").arg(name));
+#else
+        return dir.filePath(QStringLiteral("bin/") + name);
+#endif
+    }
+
+    // Un lanzador y su programa, que tiene que existir y poderse ejecutar; no se ejecuta.
+    void add(const QString &id, const QByteArray &title, const QByteArray &name, const QByteArray &types,
+        const QByteArray &categories, const QByteArray &arguments = "%U", const QByteArray &more = {},
+        const QString &folder = QStringLiteral("sistema"))
+    {
+        const QString file = this->program(QString::fromUtf8(name));
+        QDir().mkpath(QFileInfo(file).absolutePath());
+        if (!QFile::exists(file)) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("MZ");
+            f.close();
+            QVERIFY(QFile::setPermissions(file, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        }
+        write(folder + QStringLiteral("/applications/") + id,
+            "# un comentario\n[Desktop Entry]\nType=Application\nName=" + title + "\nExec=\"" + file.toUtf8() + "\" "
+                + arguments + "\nMimeType=" + types + "\nCategories=" + categories + "\n" + more
+                + "\n[Desktop Action otra]\nName=Otra cosa\nExec=otra\n");
+    }
+
+    DesktopEntries entries(const QString &locale = QStringLiteral("es_ES")) const
+    {
+        return DesktopEntries({ { dir.filePath(QStringLiteral("usuario/mimeapps.list")) },
+            { dir.filePath(QStringLiteral("sistema/applications/mimeapps.list")) },
+            { dir.filePath(QStringLiteral("usuario/applications")), dir.filePath(QStringLiteral("sistema/applications")) },
+            locale });
+    }
+
+    // Los que se ofrecen para un formato, por su nombre.
+    QStringList names(const QString &format) const
+    {
+        QStringList out;
+        for (const Viewer &viewer : rankViewers(format, entries().viewers(format)))
+            out << viewer.name;
+        return out;
+    }
+};
+
+const QByteArray epubType = "application/epub+zip;";
 
 } // namespace
 
@@ -969,6 +1043,260 @@ private slots:
         PreferencesDialog chosen(QStringLiteral("en"), 14);
         QCOMPARE(chosen.language(), QStringLiteral("en"));
         QCOMPARE(chosen.fontSize(), 14);
+    }
+
+    // Con Calibre recién instalado, el primero de la lista del sistema para los epub es su editor.
+    void theEditorIsNeverTheReader()
+    {
+        Desktop d;
+        d.add(QStringLiteral("calibre-ebook-edit.desktop"), "E-book editor", "ebook-edit", epubType, "Office;WordProcessor");
+        // Solo hay eso: mejor que nada.
+        QCOMPARE(d.names(QStringLiteral("epub")), QStringList { QStringLiteral("Editor de Calibre") });
+        d.add(QStringLiteral("calibre-gui.desktop"), "calibre", "calibre", epubType, "Office;");
+        d.add(QStringLiteral("calibre-ebook-viewer.desktop"), "E-book viewer", "ebook-viewer", epubType, "Office;Viewer;");
+        QCOMPARE(d.names(QStringLiteral("epub")), QStringList { QStringLiteral("Visor de Calibre") });
+        // Ni aunque lo diga el sistema.
+        d.write(QStringLiteral("usuario/mimeapps.list"),
+            "[Default Applications]\napplication/epub+zip=calibre-ebook-edit.desktop\n");
+        QCOMPARE(d.names(QStringLiteral("epub")), QStringList { QStringLiteral("Visor de Calibre") });
+        // Uno hecho para leer novelas, delante.
+        d.add(QStringLiteral("com.github.johnfactotum.Foliate.desktop"), "Foliate", "foliate", epubType, "Office;Viewer;");
+        QCOMPARE(d.names(QStringLiteral("epub")),
+            (QStringList { QStringLiteral("Foliate"), QStringLiteral("Visor de Calibre") }));
+        // Pero lo que el usuario haya elegido en su escritorio, si sirve para leer, va antes.
+        d.write(QStringLiteral("usuario/mimeapps.list"),
+            "[Default Applications]\napplication/epub+zip=no-esta.desktop;calibre-ebook-viewer.desktop;\n");
+        QCOMPARE(d.names(QStringLiteral("epub")),
+            (QStringList { QStringLiteral("Visor de Calibre"), QStringLiteral("Foliate") }));
+    }
+
+    void whichProgramsAreOffered()
+    {
+        Desktop d;
+        const QByteArray pdf = "application/pdf;";
+        const QString format = QStringLiteral("pdf");
+        d.add(QStringLiteral("gimp.desktop"), "Dibujo", "gimp", pdf, "Graphics;2DGraphics;RasterGraphics;");
+        d.add(QStringLiteral("firefox.desktop"), "Navegador", "firefox", pdf + "text/html;", "Network;WebBrowser;");
+        d.add(QStringLiteral("visor.desktop"), "Document Viewer", "evince", pdf, "Office;Viewer;VectorGraphics;", "%U",
+            "Name[es]=Visor de documentos");
+        d.add(QStringLiteral("otro.desktop"), "Visor de documentos", "atril", pdf, "Office;Viewer;");
+        // Los de Okular no salen en el menú, y hay uno por formato.
+        d.add(QStringLiteral("okular_pdf.desktop"), "Okular", "okular", pdf, "Graphics;Viewer;", "%U", "NoDisplay=true");
+        d.add(QStringLiteral("okular_mas.desktop"), "Okular", "okular", pdf, "Graphics;Viewer;", "%U", "NoDisplay=true");
+        d.add(QStringLiteral("vim.desktop"), "Vim", "vim", pdf + "text/plain;", "Utility;", "%F", "Terminal=true");
+        d.add(QStringLiteral("quitado.desktop"), "Quitado", "quitado", pdf, "Viewer;");
+        d.add(QStringLiteral("desinstalado.desktop"), "Desinstalado", "desinstalado", pdf, "Viewer;");
+        QVERIFY(QFile::remove(d.program(QStringLiteral("desinstalado"))));
+        d.add(QStringLiteral("tapado.desktop"), "Tapado", "tapado", pdf, "Viewer;");
+        d.write(QStringLiteral("usuario/applications/tapado.desktop"), "[Desktop Entry]\nType=Application\nHidden=true\n");
+        d.add(QStringLiteral("kde/anadido.desktop"), "Añadido", "anadido", "", "");
+        d.write(QStringLiteral("usuario/mimeapps.list"),
+            "[Added Associations]\napplication/pdf=kde-anadido.desktop;\n"
+            "[Removed Associations]\napplication/pdf=quitado.desktop;\n");
+        QCOMPARE(d.names(format),
+            (QStringList { QStringLiteral("Okular"), QStringLiteral("Visor de documentos (evince)"),
+                QStringLiteral("Visor de documentos (atril)"), QStringLiteral("Añadido"), QStringLiteral("Navegador") }));
+        QCOMPARE(d.names(QStringLiteral("html")), QStringList { QStringLiteral("Navegador") });
+        // Lo que no abre nadie, y lo que no es ningún formato.
+        QCOMPARE(d.names(QStringLiteral("epub")), QStringList());
+        QCOMPARE(d.names(QStringLiteral("xyz")), QStringList());
+    }
+
+    // El visor de Calibre abre formatos que su lanzador no dice; el sistema no sabría con qué abrirlos.
+    void calibreOpensMoreThanItSays()
+    {
+        Desktop d;
+        d.add(QStringLiteral("calibre-ebook-viewer.desktop"), "E-book viewer", "ebook-viewer", epubType, "Office;Viewer;");
+        for (const char *format : { "azw3", "lit", "lrf", "chm", "pdb", "fb2", "cbr" })
+            QCOMPARE(d.names(QLatin1String(format)), QStringList { QStringLiteral("Visor de Calibre") });
+        QCOMPARE(d.names(QStringLiteral("pdf")), QStringList());
+    }
+
+    // Para los textos hay sobre todo editores: se ofrecen, pero detrás de los que son para leer.
+    void plainTextAndDocuments()
+    {
+        Desktop d;
+        const QByteArray types = "text/plain;application/msword;";
+        d.add(QStringLiteral("kate.desktop"), "Kate", "kate", "text/plain;", "Utility;TextEditor;Development;");
+        d.add(QStringLiteral("gedit.desktop"), "gedit", "gedit", types, "Utility;TextEditor;");
+        d.write(QStringLiteral("usuario/mimeapps.list"), "[Default Applications]\ntext/plain=kate.desktop\n");
+        QCOMPARE(d.names(QStringLiteral("txt")), (QStringList { QStringLiteral("Kate"), QStringLiteral("gedit") }));
+        d.add(QStringLiteral("okular_txt.desktop"), "Okular", "okular", "text/plain;", "Graphics;Viewer;");
+        d.add(QStringLiteral("writer.desktop"), "Writer", "libreoffice", types, "Office;WordProcessor;", "--writer %U");
+        QCOMPARE(d.names(QStringLiteral("txt")),
+            (QStringList { QStringLiteral("Okular"), QStringLiteral("Kate"), QStringLiteral("gedit") }));
+        QCOMPARE(d.names(QStringLiteral("doc")), QStringList { QStringLiteral("Writer") });
+    }
+
+    void launchCommands_data()
+    {
+        QTest::addColumn<QByteArray>("arguments");
+        QTest::addColumn<QStringList>("expected");
+        const QString path = QStringLiteral("/libros/Año 1/50% \"uno\".epub");
+        const QString url = QStringLiteral("file:///libros/A%C3%B1o%201/50%25%20%22uno%22.epub");
+        QTest::newRow("ruta") << QByteArray("%f") << QStringList { path };
+        QTest::newRow("rutas") << QByteArray("--nueva %F") << QStringList { QStringLiteral("--nueva"), path };
+        QTest::newRow("url") << QByteArray("%u") << QStringList { url };
+        QTest::newRow("urls") << QByteArray("%U") << QStringList { url };
+        QTest::newRow("sin código") << QByteArray("-x") << QStringList { QStringLiteral("-x"), path };
+        QTest::newRow("los demás") << QByteArray("%i %c --p=100%% %d %f")
+                                   << QStringList { QStringLiteral("--icon"), QStringLiteral("libro"),
+                                          QStringLiteral("El lector"), QStringLiteral("--p=100%"), path };
+        QTest::newRow("comillas") << QByteArray(R"("con espacio" "a \\"b\\" \\$c" "" %f)")
+                                  << QStringList { QStringLiteral("con espacio"), QStringLiteral("a \"b\" $c"), QString(),
+                                         path };
+    }
+
+    void launchCommands()
+    {
+        QFETCH(QByteArray, arguments);
+        QFETCH(QStringList, expected);
+        Desktop d;
+        d.add(QStringLiteral("lector.desktop"), "El lector", "lector", epubType, "Viewer;", arguments, "Icon=libro");
+        const std::optional<Command> command = d.entries().command(
+            QStringLiteral("lector.desktop"), QStringLiteral("/libros/Año 1/50% \"uno\".epub"));
+        QVERIFY(command);
+        QCOMPARE(command->program, d.program(QStringLiteral("lector")));
+        QCOMPARE(command->arguments, expected);
+    }
+
+    // E-11: LibreOffice deja un fichero de bloqueo junto a lo que abre, salvo en modo de lectura.
+    void libreOfficeOpensReadOnly()
+    {
+        Desktop d;
+        const QString path = QStringLiteral("/libros/a.doc");
+        const QString url = QStringLiteral("file:///libros/a.doc");
+        d.add(QStringLiteral("writer.desktop"), "Writer", "libreoffice", "application/msword;", "WordProcessor;", "--writer %U");
+        QCOMPARE(d.entries().command(QStringLiteral("writer.desktop"), path)->arguments,
+            (QStringList { QStringLiteral("--writer"), QStringLiteral("--view"), url }));
+        d.add(QStringLiteral("flatpak.desktop"), "Writer", "flatpak", "application/msword;", "WordProcessor;",
+            "run --command=libreoffice --file-forwarding org.libreoffice.LibreOffice --writer @@u %U @@");
+        const QStringList arguments = d.entries().command(QStringLiteral("flatpak.desktop"), path)->arguments;
+        QCOMPARE(arguments.mid(4),
+            (QStringList { QStringLiteral("--writer"), QStringLiteral("--view"), QStringLiteral("@@u"), url,
+                QStringLiteral("@@") }));
+    }
+
+    void programsBehindALauncher()
+    {
+        Desktop d;
+        d.add(QStringLiteral("a.desktop"), "Foliate", "flatpak", epubType, "Viewer;",
+            "run --branch=stable --command=foliate --file-forwarding com.ejemplo.Foliate @@u %U @@");
+        d.add(QStringLiteral("b.desktop"), "Otro", "flatpak", epubType, "Viewer;", "run --branch=stable org.ejemplo.Lector %U");
+        d.add(QStringLiteral("c.desktop"), "Snap", "env", epubType, "Viewer;", "A=b C=d /snap/bin/thorium %U");
+        QMap<QString, QString> programs;
+        for (const Viewer &viewer : d.entries().viewers(QStringLiteral("epub")))
+            programs.insert(viewer.id, viewer.program);
+        QCOMPARE(programs.value(QStringLiteral("a.desktop")), QStringLiteral("foliate"));
+        QCOMPARE(programs.value(QStringLiteral("b.desktop")), QStringLiteral("lector"));
+        QCOMPARE(programs.value(QStringLiteral("c.desktop")), QStringLiteral("thorium"));
+        QCOMPARE(programName(QStringLiteral("C:\\Programas\\SumatraPDF.EXE")), QStringLiteral("sumatrapdf"));
+    }
+
+    void damagedLaunchers()
+    {
+        Desktop d;
+        for (const QByteArray &data : { QByteArray(), QByteArray("[Desktop Entry"), QByteArray("=\n[]\nExec\n"),
+                 QByteArray(5000, '\xff'), QByteArray("[Desktop Entry]\nType=Application\nMimeType=application/epub+zip;\n"),
+                 QByteArray("[Desktop Entry]\nType=Application\nExec=\"sin cerrar %f\nMimeType=application/epub+zip;\n"),
+                 QByteArray("[Desktop Entry]\nType=Application\nExec=\\\nMimeType=application/epub+zip;\n") }) {
+            d.write(QStringLiteral("sistema/applications/roto.desktop"), data);
+            d.write(QStringLiteral("usuario/mimeapps.list"), data);
+            QCOMPARE(d.names(QStringLiteral("epub")), QStringList());
+            QVERIFY(!d.entries().command(QStringLiteral("no-esta.desktop"), QStringLiteral("/a")));
+        }
+    }
+
+    // Se elige en las preferencias, solo para los formatos que tienen más de un programa.
+    void choosingTheProgram()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("libros/Sur/Notas - Eva Nadal.pdf"), "%PDF-1.4\n%%EOF\n");
+        f.opener.installed = {
+            { QStringLiteral("epub"),
+                { { QStringLiteral("uno"), QStringLiteral("Lector uno"), {}, {} },
+                    { QStringLiteral("dos"), QStringLiteral("Lector dos"), {}, {} } } },
+            { QStringLiteral("pdf"), { { QStringLiteral("tres"), QStringLiteral("Lector tres"), {}, {} } } },
+        };
+        f.startWithBooks(4);
+        const auto preferences = [&](const std::function<void(PreferencesDialog &)> &change, bool accept) {
+            bool seen = false;
+            QTimer::singleShot(0, f.window.get(), [&] {
+                auto *dialog = f.dialog<PreferencesDialog>();
+                if (!dialog)
+                    return;
+                seen = true;
+                change(*dialog);
+                accept ? dialog->accept() : dialog->reject();
+            });
+            f.action(QStringLiteral("Preferencias…"))->trigger();
+            return seen;
+        };
+        const auto openWith = [&] {
+            f.opener.with.clear();
+            f.window->panel()->openButton()->click();
+            (void)QTest::qWaitFor([&] { return !f.opener.with.isEmpty(); }, 15000);
+            return f.opener.with.value(0, QStringLiteral("nada"));
+        };
+        f.window->coverList()->setCurrentIndex(f.window->model()->index(0, 0));
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), albatros, 15000);
+        QCOMPARE(openWith(), QString());
+        QCOMPARE(f.opener.formats.last(), QStringLiteral("epub"));
+
+        const QString epub = QStringLiteral("epub");
+        QVERIFY(preferences(
+            [&](PreferencesDialog &dialog) {
+                QVERIFY(!dialog.viewerBox(QStringLiteral("pdf")));
+                QComboBox *box = dialog.viewerBox(epub);
+                QVERIFY(box);
+                QCOMPARE(box->count(), 3);
+                QCOMPARE(box->currentText(), QStringLiteral("El más adecuado (Lector uno)"));
+                // Al bajar con la rueda no se cambia sin querer.
+                QWheelEvent wheel(QPointF(5, 5), box->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, -120),
+                    Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QApplication::sendEvent(box, &wheel);
+                QCOMPARE(box->currentIndex(), 0);
+                box->setCurrentIndex(2);
+            },
+            true));
+        QCOMPARE(openWith(), QStringLiteral("dos"));
+        // Cancelar no cambia nada, y lo elegido se recuerda.
+        QVERIFY(preferences(
+            [&](PreferencesDialog &dialog) {
+                QCOMPARE(dialog.viewer(epub), QStringLiteral("dos"));
+                dialog.viewerBox(epub)->setCurrentIndex(1);
+            },
+            false));
+        QCOMPARE(openWith(), QStringLiteral("dos"));
+        QCOMPARE(Settings(f.path(QStringLiteral("ajustes.ini"))).viewer(epub), QStringLiteral("dos"));
+        // Si se desinstala, vuelve a valer el más adecuado.
+        const QList<Viewer> left { f.opener.installed.value(epub).first() };
+        QCOMPARE(chooseViewer(left, QStringLiteral("dos"))->id, QStringLiteral("uno"));
+        QVERIFY(!chooseViewer({}, QStringLiteral("dos")));
+        QVERIFY(preferences([&](PreferencesDialog &dialog) { dialog.viewerBox(epub)->setCurrentIndex(0); }, true));
+        QCOMPARE(openWith(), QString());
+    }
+
+    // Con muchos formatos, las preferencias caben en la pantalla.
+    void manyFormatsFitInThePreferences()
+    {
+        QList<FormatViewers> formats;
+        for (int i = 0; i < 22; ++i)
+            formats.append({ QStringLiteral("f%1").arg(i),
+                { { QStringLiteral("a"), QStringLiteral("Visor de documentos"), {}, {} },
+                    { QStringLiteral("b"), QStringLiteral("Okular"), {}, {} } },
+                i == 3 ? QStringLiteral("b") : QStringLiteral("desinstalado") });
+        PreferencesDialog dialog(QString(), 0, formats);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QVERIFY2(dialog.height() <= 600, qPrintable(QString::number(dialog.height())));
+        QCOMPARE(dialog.viewer(QStringLiteral("f3")), QStringLiteral("b"));
+        QCOMPARE(dialog.viewer(QStringLiteral("f4")), QString());
+        // Y no se corta nada por la derecha.
+        const auto *area = dialog.findChild<QScrollArea *>();
+        QVERIFY(area);
+        QTRY_VERIFY(area->viewport()->width() >= area->widget()->minimumSizeHint().width());
     }
 
     // La selección no debe tapar la portada.

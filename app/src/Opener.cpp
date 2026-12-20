@@ -1,5 +1,11 @@
 #include "Opener.hpp"
 
+#ifdef Q_OS_WIN
+#include "WindowsHandlers.hpp"
+#else
+#include "DesktopEntries.hpp"
+#endif
+
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -14,7 +20,46 @@
 
 namespace libros {
 
-bool DesktopOpener::open(const QString &path) { return QDesktopServices::openUrl(QUrl::fromLocalFile(path)); }
+bool DesktopOpener::open(const QString &path, const QString &format, const QString &viewer)
+{
+#ifdef Q_OS_WIN
+    const QList<Viewer> ranked = rankViewers(format, windowsViewers(format));
+    const Viewer *chosen = chooseViewer(ranked, viewer);
+    if (chosen && openWithWindowsViewer(*chosen, format, path))
+        return true;
+#else
+    const DesktopEntries entries(DesktopEntries::systemPlaces());
+    const QList<Viewer> ranked = rankViewers(format, entries.viewers(format));
+    const Viewer *chosen = chooseViewer(ranked, viewer);
+    if (const std::optional<Command> command = chosen ? entries.command(chosen->id, path) : std::nullopt) {
+        QProcess process;
+        process.setProgram(command->program);
+        process.setArguments(command->arguments);
+        process.setWorkingDirectory(QDir::homePath());
+        // Lo que diga por la consola no es de este programa.
+        process.setStandardOutputFile(QProcess::nullDevice());
+        process.setStandardErrorFile(QProcess::nullDevice());
+        if (process.startDetached())
+            return true;
+    }
+#endif
+    // Sin ninguno conocido, lo que diga el sistema.
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
+QMap<QString, QList<Viewer>> DesktopOpener::viewers(const QStringList &formats)
+{
+    QMap<QString, QList<Viewer>> result;
+#ifdef Q_OS_WIN
+    for (const QString &format : formats)
+        result.insert(format, rankViewers(format, windowsViewers(format)));
+#else
+    const DesktopEntries entries(DesktopEntries::systemPlaces());
+    for (const QString &format : formats)
+        result.insert(format, rankViewers(format, entries.viewers(format)));
+#endif
+    return result;
+}
 
 bool DesktopOpener::showInFolder(const QString &path)
 {
