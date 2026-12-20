@@ -7,6 +7,16 @@ Hechas las fases 1 (núcleo y línea de órdenes), 2 (ventana) y 3 (corregir, ag
 curso, la 5 (otros formatos, copias de seguridad, exportación e instaladores). Las especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
 pendiente en [`docs/estado.md`](docs/estado.md).
 
+## Descargar
+
+- **[Descargar para Windows](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-instalar-windows.exe)** (Windows 10 u 11, de 64 bits)
+- **[Descargar para Linux](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-instalar-linux.run)** (Debian 12, Ubuntu 24.04,
+  Fedora o posteriores), o el [paquete sin instalador](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-linux-x86_64.tar.gz)
+
+En Windows basta con abrir el fichero descargado y seguir los pasos. Si sale «Windows protegió su PC», es
+porque el instalador no está firmado: **Más información** y luego **Ejecutar de todas formas**. En Linux,
+ver [más abajo](#instalar-en-linux).
+
 ## Compilar
 
 Hace falta CMake 3.21, Ninja, Qt 6.4 o posterior y, en Linux, zlib
@@ -18,23 +28,24 @@ zlib se descarga sola al configurar.
 cmake --preset release && cmake --build build-release && ctest --preset release
 ```
 
-## Instalar sin compilar
+## Instalar en Linux
 
-La compilación remota (`gh workflow run compilar.yml`) deja como artefactos un instalador de Windows
-y, para Linux (Debian 12, Ubuntu 24.04, Fedora o posteriores), un instalador y un paquete.
-
-El instalador de Linux pone el programa en `~/.local/opt/libros`, sin permisos de administrador, y su
+El instalador pone el programa en `~/.local/opt/libros`, sin permisos de administrador, y su
 icono en el escritorio y en el menú. El catálogo está en otra carpeta y no se toca.
 
 ```bash
-sh Libros-0.1.0-instalar.run            # instala, o actualiza
-sh Libros-0.1.0-instalar.run --quitar   # desinstala; vale también ~/.local/opt/libros/desinstalar.sh
+sh Libros-instalar-linux.run            # instala, o actualiza
+sh Libros-instalar-linux.run --quitar   # desinstala; vale también ~/.local/opt/libros/desinstalar.sh
 ```
 
 El paquete se descomprime donde se quiera: el programa es `libros`. Con `poner-en-el-menu.sh` sale en
 el menú, con `--escritorio` también en el escritorio, y con `--quitar` deja de salir.
 
-Para hacerlos sin la compilación remota, con Docker:
+## Hacer los instaladores
+
+Los hace y los prueba la compilación remota (`gh workflow run compilar.yml`), que los deja como
+artefactos. Los enlaces de arriba llevan a la última versión publicada en GitHub: al publicar otra, los
+ficheros tienen que llamarse igual. Los de Linux se pueden hacer también aquí, con Docker:
 
 ```bash
 mkdir -p salida && docker run --rm -v "$PWD":/src:ro -v "$PWD/salida":/out debian:12 \
