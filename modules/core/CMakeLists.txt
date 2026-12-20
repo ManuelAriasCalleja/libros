@@ -12,6 +12,8 @@ add_library(libros_core STATIC
     src/Errors.cpp
     src/Export.cpp
     src/FileNames.cpp
+    src/Folder.cpp
+    src/Folder.hpp
     src/FormatReader.cpp
     src/Hash.cpp
     src/Library.cpp

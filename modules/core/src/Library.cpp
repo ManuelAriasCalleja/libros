@@ -1,6 +1,6 @@
 #include "libros/Library.hpp"
 
-#include "NativePath.hpp"
+#include "Folder.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Memory.hpp"
 
@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <mutex>
-#include <system_error>
 
 namespace libros {
 
@@ -229,9 +228,11 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
         const std::optional<FileLocation> location = store.fileLocation(fileId);
         if (!location)
             throw Error(QCoreApplication::translate("Library", "Este libro ya no está en el catálogo."));
-        std::error_code error;
-        const std::filesystem::path path = toNativePath(location->path);
-        if (std::filesystem::exists(path, error)) {
+        const auto isThere = [](const QString &path) {
+            const Presence presence = presenceOf(path);
+            return presence == Presence::Present || presence == Presence::Forbidden;
+        };
+        if (isThere(location->path)) {
             emit fileReady(location->path, location->format, mode);
             return;
         }
@@ -242,7 +243,7 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
             }
             return std::nullopt;
         }();
-        const bool rootPresent = collection && std::filesystem::exists(toNativePath(collection->root), error);
+        const bool rootPresent = collection && isThere(collection->root);
         throw Error(rootPresent
                 ? QCoreApplication::translate(
                     "Library", "Este libro ya no está en su carpeta. Pulsa «Actualizar» para buscarlo de nuevo.")

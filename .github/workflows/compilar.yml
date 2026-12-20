@@ -134,6 +134,23 @@ jobs:
           path: salida/*.exe
           if-no-files-found: error
 
+  # El mismo instalador en un Windows más antiguo. La biblioteca de C con la que funciona el programa es la del
+  # sistema, y no en todos hace lo mismo.
+  instalador-windows-2022:
+    needs: windows-mingw
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador-windows
+          path: salida
+
+      - name: Probar el instalador
+        shell: pwsh
+        run: packaging\windows\probar.ps1 -Installer (Get-ChildItem salida\*.exe).FullName
+
   # El paquete y el instalador de Linux: se hacen en Debian 12 y se prueban en sistemas sin Qt, con
   # lo que trae cualquier escritorio.
   paquete-linux:

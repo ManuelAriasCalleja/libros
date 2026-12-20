@@ -2,6 +2,7 @@
 
 #include "../../core/tests/TimeLimit.hpp"
 #include "EpubBuilder.hpp"
+#include "libros/DirectoryWalker.hpp"
 #include "libros/Errors.hpp"
 #include "libros/Scanner.hpp"
 #include "libros/Search.hpp"
@@ -13,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -1291,6 +1293,30 @@ private slots:
 #endif
 
 #ifdef Q_OS_WIN
+    // Una unidad entera, como un USB: su raíz ya termina en barra.
+    void aWholeDriveIsWalked()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/x/dos.epub"), epub(QStringLiteral("Dos")));
+        QString drive;
+        for (char letter = 'Z'; letter > 'D' && drive.isEmpty(); --letter) {
+            if (!QDir(QStringLiteral("%1:/").arg(QLatin1Char(letter))).exists())
+                drive = QStringLiteral("%1:").arg(QLatin1Char(letter));
+        }
+        QVERIFY(!drive.isEmpty());
+        QCOMPARE(QProcess::execute(QStringLiteral("subst.exe"), { drive, QDir::toNativeSeparators(f.path(QStringLiteral("a"))) }), 0);
+        const auto undo = qScopeGuard([&] { QProcess::execute(QStringLiteral("subst.exe"), { drive, QStringLiteral("/D") }); });
+        const WalkResult walk = walkCollection(drive + QLatin1Char('/'), [](const QString &) { return FileKind::Book; });
+        QVERIFY(walk.rootAccessible);
+        QStringList found;
+        for (const WalkEntry &entry : walk.files)
+            found << entry.path;
+        found.sort();
+        QCOMPARE(found, QStringList({ QStringLiteral("uno.epub"), QStringLiteral("x/dos.epub") }));
+        QVERIFY(walk.unreadableDirs.isEmpty());
+    }
+
     // Los enlaces a carpetas de Windows, que con MinGW parecen carpetas corrientes.
     void folderLinksAreNotFollowed()
     {

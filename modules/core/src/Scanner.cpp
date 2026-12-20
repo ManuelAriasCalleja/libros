@@ -10,7 +10,7 @@
 #include "libros/WatchedFile.hpp"
 
 #include "CatalogFile.hpp"
-#include "NativePath.hpp"
+#include "Folder.hpp"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -24,7 +24,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
-#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -122,8 +121,7 @@ private:
 // cuenta como que falte.
 bool definitelyMissing(const QString &path)
 {
-    std::error_code error;
-    return std::filesystem::status(toNativePath(path), error).type() == std::filesystem::file_type::not_found;
+    return presenceOf(path) == Presence::Missing;
 }
 
 // Abre, saca la huella y lee los metadatos. Se ejecuta en los hilos de lectura: no toca el

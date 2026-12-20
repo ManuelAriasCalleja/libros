@@ -87,6 +87,9 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
     está el teclado (`currentWork`): no siempre es el mismo.
 18. Lo que viene de los libros no es ni HTML ni un atajo: `PlainText.hpp`.
 
+19. **Qué hay en una carpeta y si algo existe, con `Folder.hpp`**, no con `std::filesystem`: en el instalador de
+    Windows (MinGW) pasa por la biblioteca de C del sistema, que en muchos no admite las rutas `\\?\`.
+
 ## Convenciones
 
 Estilo de Qt, miembros con guion bajo al final, `.clang-format` (WebKit, 120 columnas). Los

@@ -131,6 +131,18 @@ ventana no se bloquea más de 80 ms, y eso al arrancar.
 `noFilterIsSlow` vigila los tiempos. La versión de depuración tarda varias veces más: para usar el programa a
 diario, la Release.
 
+## En curso: en Windows no encontraba ningún libro
+
+El 20 de diciembre de 2026, con el instalador 0.1.0, al elegir una carpeta no salía ningún fichero, ni de ella ni
+de las subcarpetas, y sin ningún aviso. Las pruebas remotas, en Windows Server 2025, pasaban.
+
+- **Lo que creemos que era, sin confirmar en ese ordenador**: para saber qué es cada fichero se usaba
+  `std::filesystem`, que con MinGW llama a la biblioteca de C de Windows (MSVCRT). En algunos Windows dice que no
+  existe nada cuya ruta empiece por `\\?\`, y el programa lo tomaba por ficheros recién borrados.
+- `Folder.cpp` pregunta ahora directamente a Windows, para recorrer las carpetas y para abrir un libro.
+- El instalador se prueba también en Windows Server 2022, con subcarpetas y con una unidad entera en FAT32, como
+  un USB.
+
 ## Descartada: fase 4, texto completo
 
 El usuario no quiere localizar libros por su contenido (2026-11-30). No hay código: la columna

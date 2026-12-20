@@ -1,5 +1,6 @@
 #include "libros/DirectoryWalker.hpp"
 
+#include "Folder.hpp"
 #include "NativePath.hpp"
 
 #include <QDateTime>
@@ -8,8 +9,6 @@
 #include <QFileInfo>
 
 #include <algorithm>
-#include <filesystem>
-#include <system_error>
 #include <vector>
 
 #ifdef Q_OS_WIN
@@ -23,29 +22,11 @@
 
 namespace libros {
 
-namespace fs = std::filesystem;
-
 namespace {
 
 // Por si hay enlaces que forman un ciclo y que el sistema no presenta como enlaces (las
 // «junctions» de Windows con algunas bibliotecas).
 constexpr int maxDepth = 100;
-
-// El nombre, y si se puede volver de él al original: en Linux un nombre es una ristra de
-// octetos cualquiera, y puede no ser texto válido.
-QString fromNativeName(const fs::path &name, bool &valid)
-{
-#ifdef Q_OS_WIN
-    valid = true;
-    return QString::fromStdWString(name.native());
-#else
-    const QByteArray raw = QByteArray::fromStdString(name.native());
-    const QString decoded = QFile::decodeName(raw);
-    // U+FFFE al principio se toma por una marca de orden de octetos, y se guardaría otra cosa.
-    valid = QFile::encodeName(decoded) == raw && !decoded.startsWith(QChar(0xFFFE));
-    return decoded;
-#endif
-}
 
 // Papeleras y carpetas del sistema, ajustes de Calibre y las piezas de las páginas web
 // guardadas: lo que hay en ellas no son libros de la colección.
@@ -61,31 +42,7 @@ bool isSystemFolder(const QString &name)
     });
 }
 
-// ¿Es un enlace a otra carpeta? Con MinGW, los de Windows se presentan como carpetas corrientes, y se
-// recorrería dos veces lo mismo, o sin acabar. Un marcador de OneDrive no lo es.
-bool isFolderLink([[maybe_unused]] const fs::path &folder)
-{
-#ifdef Q_OS_WIN
-    WIN32_FIND_DATAW data;
-    const HANDLE find = FindFirstFileW(folder.c_str(), &data);
-    if (find == INVALID_HANDLE_VALUE)
-        return false;
-    FindClose(find);
-    return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
-        && (data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT || data.dwReserved0 == IO_REPARSE_TAG_SYMLINK);
-#else
-    return false;
-#endif
-}
-
-struct Found {
-    QString name;
-    fs::file_type type;
-    bool valid;
-};
-
 struct Pending {
-    fs::path absolute;
     QString relative;
     int depth;
     bool program; // dentro de la carpeta de un programa instalado
@@ -135,7 +92,7 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
     const FolderIdentity identity = folderIdentity(root);
 
     std::vector<Pending> stack;
-    stack.push_back({ toNativePath(root), QString(), 0, false });
+    stack.push_back({ QString(), 0, false });
     const QString prefix = QDir::cleanPath(root) + (QDir::cleanPath(root).endsWith(QLatin1Char('/')) ? "" : "/");
 
     while (!stack.empty()) {
@@ -146,9 +103,13 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
         const Pending dir = stack.back();
         stack.pop_back();
 
-        std::error_code error;
-        fs::directory_iterator it(dir.absolute, error);
-        if (error) {
+        const FolderIdentity before = folderIdentity(prefix + dir.relative);
+        // Lo que empieza por punto es del sistema o de otros programas (papeleras, «._Título.epub» de macOS,
+        // control de versiones).
+        const FolderListing listing = listFolder(prefix + dir.relative,
+            [](const QString &name) { return !name.startsWith(QLatin1Char('.')) && !isSystemFolder(name); });
+        result.entriesSeen += listing.seen;
+        if (!listing.opened) {
             if (dir.depth == 0)
                 return result;
             result.unreadableDirs << dir.relative;
@@ -157,52 +118,32 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
         if (dir.depth == 0)
             result.rootAccessible = true;
 
-        // Primero los nombres: hasta haberlos visto todos no se sabe si es la carpeta de un
-        // programa.
-        std::vector<Found> found;
-        bool program = dir.program;
+        // Hasta haber visto todos los nombres no se sabe si es la carpeta de un programa. La raíz nunca lo
+        // es, aunque alguien haya dejado ahí una .dll.
+        const bool program = dir.program
+            || (dir.depth > 0 && std::any_of(listing.entries.cbegin(), listing.entries.cend(), [](const FolderEntry &entry) {
+                   return entry.name.endsWith(QLatin1String(".dll"), Qt::CaseInsensitive);
+               }));
         // De lo que se ha listado, ¿hay algo que no se ha podido mirar? Entonces no se sabe qué hay.
-        bool partial = false;
+        bool partial = !listing.complete;
         bool vanished = false;
-        const FolderIdentity before = folderIdentity(prefix + dir.relative);
-        const fs::directory_iterator end;
-        while (it != end) {
-            const fs::directory_entry &entry = *it;
-            ++result.entriesSeen;
-            bool valid = true;
-            const QString name = fromNativeName(entry.path().filename(), valid);
-            // Lo que empieza por punto es del sistema o de otros programas (papeleras,
-            // «._Título.epub» de macOS, control de versiones).
-            if (!name.startsWith(QLatin1Char('.')) && !isSystemFolder(name)) {
-                std::error_code statError;
-                const fs::file_type type = entry.symlink_status(statError).type();
-                if (type == fs::file_type::not_found)
-                    vanished = true;
-                else if (statError)
-                    partial = true;
-                else
-                    found.push_back({ name, type, valid });
-                // La raíz nunca es un programa, aunque alguien haya dejado ahí una .dll.
-                if (dir.depth > 0 && name.endsWith(QLatin1String(".dll"), Qt::CaseInsensitive))
-                    program = true;
-            }
-            it.increment(error);
-            if (error)
-                break;
-        }
 
-        for (const Found &f : found) {
+        for (const FolderEntry &f : listing.entries) {
+            if (f.type == EntryType::Vanished)
+                vanished = true;
+            if (f.type == EntryType::Unknown)
+                partial = true;
             const QString relative = dir.relative.isEmpty() ? f.name : dir.relative + QLatin1Char('/') + f.name;
             // Se siguen los enlaces a ficheros, pero no los enlaces a carpetas, que pueden
             // formar ciclos.
-            if (f.type == fs::file_type::directory) {
+            if (f.type == EntryType::Folder) {
                 if (!f.valid)
                     result.invalidNames << relative;
-                else if (const fs::path native = toNativePath(prefix + relative); dir.depth < maxDepth && !isFolderLink(native))
-                    stack.push_back({ native, relative, dir.depth + 1, program });
+                else if (dir.depth < maxDepth)
+                    stack.push_back({ relative, dir.depth + 1, program });
                 continue;
             }
-            if (f.type != fs::file_type::regular && f.type != fs::file_type::symlink)
+            if (f.type != EntryType::File && f.type != EntryType::Link)
                 continue;
             const FileKind what = kind(f.name);
             if (what == FileKind::Ignored || (what == FileKind::Ambiguous && program))
@@ -215,12 +156,10 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
             if (!info.isFile()) {
                 // Un enlace puede llevar a una carpeta o a una tubería, que no son libros; si lleva a un
                 // sitio donde no hay nada, puede ser un disco sin montar.
-                std::error_code statError;
-                const fs::file_type target = fs::status(toNativePath(prefix + relative), statError).type();
-                if (target == fs::file_type::not_found && f.type == fs::file_type::regular)
+                const Presence target = presenceOf(prefix + relative);
+                if (target == Presence::Missing && f.type == EntryType::File)
                     vanished = true;
-                else if (target == fs::file_type::not_found || target == fs::file_type::none
-                    || target == fs::file_type::unknown)
+                else if (target != Presence::Present)
                     result.unreadableFiles << relative;
                 continue;
             }
@@ -234,7 +173,7 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
         if (vanished && folderIdentity(prefix + dir.relative) != before)
             partial = true;
         // Un error a media carpeta: lo visto vale, pero lo no visto no se sabe si está.
-        if (error || partial)
+        if (partial)
             result.unreadableDirs << dir.relative;
     }
 

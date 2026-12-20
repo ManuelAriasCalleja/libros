@@ -7,6 +7,8 @@ $books = Join-Path $root 'mis libros'
 $catalog = Join-Path $root 'datos\catalogo.sqlite'
 New-Item -ItemType Directory -Force $books | Out-Null
 Set-Content -Path (Join-Path $books 'Nadal, Eva - El faro.txt') -Value 'hola'
+New-Item -ItemType Directory -Force (Join-Path $books 'Mar\Norte') | Out-Null
+Set-Content -Path (Join-Path $books 'Mar\Norte\Nadal, Eva - El puerto.txt') -Value 'adiós'
 
 $p = Start-Process -Wait -PassThru $Installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$app`"", "/LOG=`"$root\instalar.log`""
 if ($p.ExitCode -ne 0) { Get-Content "$root\instalar.log" -Tail 40; throw "El instalador ha fallado: $($p.ExitCode)" }
@@ -22,6 +24,25 @@ if ($LASTEXITCODE -ne 0) { throw "libros-cli no funciona: $LASTEXITCODE" }
 $found = (& $cli --catalogo $catalog buscar faro) -join "`n"
 $found | Out-Host
 if ($found -notmatch 'El faro') { throw 'La búsqueda no encuentra el libro' }
+$found = (& $cli --catalogo $catalog buscar puerto) -join "`n"
+if ($found -notmatch 'El puerto') { throw 'No se han mirado las subcarpetas' }
+
+# Un USB: una unidad entera, en FAT32. En una ruta sin eñes, que diskpart no las lee bien.
+$disk = Join-Path $env:RUNNER_TEMP 'usb.vhd'
+$steps = Join-Path $env:RUNNER_TEMP 'usb.txt'
+@("create vdisk file=`"$disk`" maximum=100 type=fixed", "select vdisk file=`"$disk`"", 'attach vdisk',
+    'create partition primary', 'format fs=fat32 quick', 'assign letter=U') | Set-Content -Encoding Ascii $steps
+diskpart /s $steps | Out-Host
+if (-not (Test-Path 'U:\')) { throw 'No se ha podido hacer el disco de prueba' }
+New-Item -ItemType Directory -Force 'U:\Novela' | Out-Null
+Set-Content -Path 'U:\Ferrán, Julio - La marea.txt' -Value 'uno'
+Set-Content -Path 'U:\Novela\Ferrán, Julio - El invierno.txt' -Value 'dos'
+& $cli --catalogo $catalog coleccion añadir 'U:\' 'USB' | Out-Host
+foreach ($title in 'La marea', 'El invierno') {
+    $found = (& $cli --catalogo $catalog buscar $title) -join "`n"
+    $found | Out-Host
+    if ($found -notmatch $title) { throw "No se encuentra «$title» en el USB" }
+}
 & $cli --catalogo $catalog copias hacer | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'La copia de seguridad no funciona' }
 
