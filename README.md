@@ -1,100 +1,140 @@
 # Libros
 
-Cataloga colecciones de libros electrónicos y permite encontrarlos al instante, **sin
-modificar nunca los ficheros**. C++20, Qt 6 y SQLite; Linux y Windows.
+A desktop catalog for e-book collections: it finds any book instantly, wherever it is,
+and **never modifies your book files**. For Windows and Linux, in English and Spanish.
 
-Hechas las fases 1 (núcleo y línea de órdenes), 2 (ventana) y 3 (corregir, agrupar y deshacer); en
-curso, la 5 (otros formatos, copias de seguridad, exportación e instaladores). Las especificaciones están en [`docs/especificaciones.md`](docs/especificaciones.md) y lo hecho y lo
-pendiente en [`docs/estado.md`](docs/estado.md).
+[![Latest release](https://img.shields.io/github/v/release/ManuelAriasCalleja/libros)](https://github.com/ManuelAriasCalleja/libros/releases/latest)
+![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-green)
 
-## Descargar
+## Downloads
 
-- **[Descargar para Windows](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-instalar-windows.exe)** (Windows 10 u 11, de 64 bits)
-- **[Descargar para Linux](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-instalar-linux.run)** (Debian 12, Ubuntu 24.04,
-  Fedora o posteriores), o el [paquete sin instalador](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-linux-x86_64.tar.gz)
+| System | Download | Notes |
+|--------|----------|-------|
+| **Windows** 10 (1809 or later) and 11, 64-bit | [**Libros-instalar-windows.exe**](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-instalar-windows.exe) | Installer. Open it and follow the steps; no administrator rights needed. |
+| **Linux** x86_64 (Debian 12, Ubuntu 24.04, Fedora, or later) | [**Libros-instalar-linux.run**](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-instalar-linux.run) | Installer. Run it with `sh Libros-instalar-linux.run`; no root needed. |
+| **Linux** x86_64, without installing | [**Libros-linux-x86_64.tar.gz**](https://github.com/ManuelAriasCalleja/libros/releases/latest/download/Libros-linux-x86_64.tar.gz) | Portable: extract it anywhere and run `libros`. |
 
-En Windows basta con abrir el fichero descargado y seguir los pasos. Si sale «Windows protegió su PC», es
-porque el instalador no está firmado: **Más información** y luego **Ejecutar de todas formas**. En Linux,
-ver [más abajo](#instalar-en-linux).
+> These links always download the latest version. Previous versions and release notes are on the
+> [releases page](https://github.com/ManuelAriasCalleja/libros/releases).
 
-## Compilar
+The installers are in Spanish. The program itself uses the language of your system, and you can change it in
+*Preferences*.
 
-Hace falta CMake 3.21, Ninja, Qt 6.4 o posterior y, en Linux, zlib
-(`sudo apt install cmake ninja-build qt6-base-dev qt6-tools-dev qt6-l10n-tools libqt6sql6-sqlite
-zlib1g-dev`). En Windows
-zlib se descarga sola al configurar.
+## Features
+
+- **All your collections in one catalog.** Add as many folders as you like. Books on a disconnected drive stay
+  in the catalog, marked as unavailable.
+- **Search as you type**, with filters by collection, folder, format, language, tag, year, author and series.
+  Searches can be saved.
+- **Many formats.** It reads the details inside EPUB, MOBI, AZW3, FB2, PDF and comic files, and catalogs others
+  (DjVu, DOCX, ODT, RTF, CHM, LIT, ZIP, RAR…) by file name. It also uses the details in Calibre libraries.
+- **Edit details** of one or many books. Your changes are kept in the catalog, not in the files, and a new scan
+  never overwrites them.
+- **Find duplicates**, group them, and merge different spellings of the same author. Nothing is grouped without
+  asking you.
+- **Undo and redo**, even after closing the program.
+- **Copy to an e-reader** connected as a USB drive: Kindle, Kobo, PocketBook, Tolino or Nook. Files are not
+  converted, and devices that connect through MTP, such as recent Kindles, are not supported.
+- **Open each book with the right program**, chosen among the ones you have installed.
+- **Automatic backups** of the catalog, and **export** to CSV or JSON.
+
+Libros searches titles, authors and other details, not the text of the books.
+
+## Installing on Windows
+
+Open the downloaded file and follow the steps. The installer is not signed, so Windows may show *“Windows
+protected your PC”*: click **More info**, then **Run anyway**.
+
+## Installing on Linux
+
+The installer puts the program in `~/.local/opt/libros` and adds its icon to the desktop and the menu:
 
 ```bash
+sh Libros-instalar-linux.run            # install or update
+sh Libros-instalar-linux.run --quitar   # uninstall; ~/.local/opt/libros/desinstalar.sh also works
+```
+
+If you prefer the `.tar.gz`, its `poner-en-el-menu.sh` script adds Libros to the menu; with `--escritorio`, to the
+desktop as well; with `--quitar`, it removes both.
+
+Updating or uninstalling, on either system, does not touch your catalog or your books.
+
+## Using it
+
+The first time, Libros asks for the folder where your books are. After that, it updates the catalog each time it
+starts.
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+F` | Search; then `Down` or `Enter` to go to the list |
+| `Enter` | Open the book |
+| `F2` | Edit details |
+| `F5` | Update the catalog |
+| `F7` | Copy to e-reader |
+| `Ctrl+G` | Group: they are the same book |
+| `Ctrl+Z` | Undo |
+| `Ctrl+1` / `Ctrl+2` | Show covers / list |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Larger / smaller / normal text |
+| `Alt++` / `Alt+-` | Larger / smaller covers |
+
+`Ctrl` and the mouse wheel resize the covers when the pointer is over them, and the text elsewhere.
+
+**Programs for reading.** For novels (EPUB, MOBI, AZW3, FB2), [Foliate](https://johnfactotum.github.io/foliate/)
+(Linux only) and the Calibre viewer work well; for PDF and comics, Okular on Linux and SumatraPDF on Windows. If you
+have several, choose one for each format in *Preferences*.
+
+**Where the catalog is.** In `~/.local/share/libros/catalogo.sqlite` on Linux and in `%LOCALAPPDATA%\libros` on
+Windows. Backups are next to it, in the `copias` folder, as gzip files.
+
+### Command line
+
+`libros-cli` uses the same catalog as the window. Its commands and messages are in Spanish.
+
+```bash
+libros-cli coleccion añadir <folder> "My books"   # add a collection and scan it
+libros-cli escanear                               # update all collections
+libros-cli buscar garcia marq                     # search
+libros-cli --orden autor --limite 50 buscar faro  # search, sorted by author, 50 results
+libros-cli ficha 42                               # show the details of a book
+libros-cli incidencias                            # files with problems
+libros-cli duplicados                             # duplicates
+libros-cli exportar list.csv faro                 # export to .csv or .json; without text, every book
+libros-cli copias                                 # list backups; also "copias hacer" (make one)
+                                                  # and "copias recuperar <file>" (restore one)
+```
+
+Use `--catalogo <file>` for a different catalog. Exit codes: 0, success; 1, error; 2, a collection is unavailable;
+3, interrupted.
+
+## Building from source
+
+Libros is written in C++20 with Qt 6 and SQLite. You need CMake 3.21, Ninja, Qt 6.4 or later and, on Linux, zlib (on
+Windows it is downloaded when configuring). On Debian and Ubuntu:
+
+```bash
+sudo apt install cmake ninja-build qt6-base-dev qt6-tools-dev qt6-l10n-tools libqt6sql6-sqlite zlib1g-dev
 cmake --preset release && cmake --build build-release && ctest --preset release
+build-release/app/libros
 ```
 
-## Instalar en Linux
+### Making the installers
 
-El instalador pone el programa en `~/.local/opt/libros`, sin permisos de administrador, y su
-icono en el escritorio y en el menú. El catálogo está en otra carpeta y no se toca.
-
-```bash
-sh Libros-instalar-linux.run            # instala, o actualiza
-sh Libros-instalar-linux.run --quitar   # desinstala; vale también ~/.local/opt/libros/desinstalar.sh
-```
-
-El paquete se descomprime donde se quiera: el programa es `libros`. Con `poner-en-el-menu.sh` sale en
-el menú, con `--escritorio` también en el escritorio, y con `--quitar` deja de salir.
-
-## Hacer los instaladores
-
-Los hace y los prueba la compilación remota (`gh workflow run compilar.yml`), que los deja como
-artefactos. Los enlaces de arriba llevan a la última versión publicada en GitHub: al publicar otra, los
-ficheros tienen que llamarse igual. Los de Linux se pueden hacer también aquí, con Docker:
+GitHub Actions builds and tests them (`gh workflow run compilar.yml`) and keeps them as artifacts. The download links
+above point to the latest release, so the files of every release must keep the same names. The Linux packages can
+also be built locally with Docker:
 
 ```bash
 mkdir -p salida && docker run --rm -v "$PWD":/src:ro -v "$PWD/salida":/out debian:12 \
     bash /src/packaging/linux/en-contenedor.sh 0.2.0
 ```
 
-## Usar
+### Project documents
 
-```bash
-build-release/app/libros
-```
+In Spanish: [specifications](docs/especificaciones.md), [current state](docs/estado.md) and
+[database schema](docs/diseno/esquema.md).
 
-La primera vez pide la carpeta de los libros; después los pone al día al arrancar. Con el
-teclado: `Ctrl+F` buscar, flecha abajo o Intro para pasar a la lista, Intro para abrir, `F5`
-actualizar, `F2` corregir, `F7` copiar al eReader, `Ctrl+G` agrupar, `Ctrl+Z` deshacer, `Ctrl+1` portadas, `Ctrl+2` lista.
+## License
 
-El tamaño de la letra y el de las portadas van cada uno por su lado: `Ctrl++`, `Ctrl+-` y `Ctrl+0`
-(normal) para la letra, y `Alt++`, `Alt+-` o el deslizador de arriba para las portadas. `Ctrl` y la
-rueda del ratón cambian las portadas sobre ellas, y la letra en lo demás.
-
-«Abrir» usa el programa más adecuado de los instalados para ese tipo de libro, y nunca un editor si hay
-un lector. Si hay varios, en Preferencias se elige cuál. Para novelas (epub, mobi, azw3, fb2) va bien
-[Foliate](https://johnfactotum.github.io/foliate/), solo en Linux, o el visor de Calibre; para PDF y
-cómics, Okular en Linux y SumatraPDF en Windows.
-
-### Línea de órdenes
-
-Usa el mismo catálogo que la ventana.
-
-```bash
-libros-cli coleccion añadir <carpeta> "Mis libros"   # añade y escanea
-libros-cli escanear                                 # pone al día todas
-libros-cli buscar garcia marq
-libros-cli --orden autor --limite 50 buscar faro
-libros-cli ficha 42
-libros-cli incidencias
-libros-cli duplicados
-libros-cli exportar lista.csv faro                   # o .json; sin texto, todos
-libros-cli copias                                   # y «copias hacer», «copias recuperar <fichero>»
-```
-
-Devuelve 0 si ha ido bien, 1 si no, 2 si alguna colección no está disponible y 3 si se ha interrumpido.
-
-El catálogo se guarda en `~/.local/share/libros/catalogo.sqlite` (en Windows,
-`%LOCALAPPDATA%\libros`); con `--catalogo` se usa otro. Las copias de seguridad, que se hacen solas,
-están a su lado, en `copias`: son ficheros gzip.
-
-## Licencia
-
-Software libre, con la licencia [GNU GPL versión 3](LICENSE) (solo esa versión). Copyright © 2026
-Manuel Arias Calleja. El código fuente está en <https://github.com/ManuelAriasCalleja/libros>. Las bibliotecas que llevan los paquetes, en
-[`packaging/LICENCIAS.txt`](packaging/LICENCIAS.txt).
+Free software under the [GNU GPL, version 3 only](LICENSE). Copyright © 2026 Manuel Arias Calleja. The libraries
+included in the packages are listed in [`packaging/LICENCIAS.txt`](packaging/LICENCIAS.txt).
