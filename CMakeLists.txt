@@ -7,7 +7,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Libros
-        VERSION 0.2.0
+        VERSION 0.3.0
         DESCRIPTION "Catálogo de colecciones de libros electrónicos en C++20 y Qt 6"
         LANGUAGES CXX)
 

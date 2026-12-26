@@ -129,7 +129,7 @@ also be built locally with Docker:
 
 ```bash
 mkdir -p salida && docker run --rm -v "$PWD":/src:ro -v "$PWD/salida":/out debian:12 \
-    bash /src/packaging/linux/en-contenedor.sh 0.2.0
+    bash /src/packaging/linux/en-contenedor.sh 0.3.0
 ```
 
 ### Project documents
