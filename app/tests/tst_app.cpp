@@ -1213,6 +1213,11 @@ private slots:
         QCOMPARE(arguments.mid(4),
             (QStringList { QStringLiteral("--writer"), QStringLiteral("--view"), QStringLiteral("@@u"), url,
                 QStringLiteral("@@") }));
+        for (const char *program : { "libreoffice25.2", "libreoffice.writer", "lowriter" }) {
+            d.add(QStringLiteral("otro.desktop"), "Writer", program, "application/msword;", "WordProcessor;", "%U");
+            QCOMPARE(d.entries().command(QStringLiteral("otro.desktop"), path)->arguments,
+                (QStringList { QStringLiteral("--view"), url }));
+        }
     }
 
     void programsBehindALauncher()

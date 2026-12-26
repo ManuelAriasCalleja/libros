@@ -202,9 +202,12 @@ QString readOnlyOption(const QString &program)
 {
     // Al abrir un documento para editarlo, LibreOffice deja a su lado un fichero de bloqueo: en la
     // carpeta de los libros no se crea nada (E-11). En modo de lectura no lo hace.
-    static const QStringList office { QStringLiteral("libreoffice"), QStringLiteral("soffice"),
-        QStringLiteral("swriter") };
-    return office.contains(program) ? QStringLiteral("--view") : QString();
+    // El de su web lleva la versión en el nombre («libreoffice25.2»), y el de Snap, el módulo
+    // («libreoffice.writer»).
+    static const QStringList office { QStringLiteral("soffice"), QStringLiteral("swriter"),
+        QStringLiteral("loffice"), QStringLiteral("lowriter") };
+    return program.startsWith(QLatin1String("libreoffice")) || office.contains(program) ? QStringLiteral("--view")
+                                                                                       : QString();
 }
 
 QString programName(const QString &path)
