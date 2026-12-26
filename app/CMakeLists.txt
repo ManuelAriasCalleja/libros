@@ -32,6 +32,8 @@ add_library(libros_gui STATIC
     src/IssuesDialog.hpp
     src/LanguageNames.cpp
     src/LanguageNames.hpp
+    src/Languages.cpp
+    src/Languages.hpp
     src/MainWindow.cpp
     src/MainWindow.hpp
     src/Opener.cpp
@@ -82,10 +84,11 @@ target_compile_definitions(libros PRIVATE LIBROS_VERSION="${PROJECT_VERSION}")
 # Sin consola detrás de la ventana en Windows.
 set_target_properties(libros PROPERTIES WIN32_EXECUTABLE TRUE)
 
-# Los textos van en español en el código; el inglés, en libros_en.ts. En libros_es.ts solo
+# Los textos van en español en el código; los demás idiomas, en su fichero. En libros_es.ts solo
 # están los plurales. Para ponerlos al día:
 #   cmake --build build --target libros_lupdate
 qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libros_es.ts
+        translations/libros_de.ts translations/libros_fr.ts translations/libros_it.ts translations/libros_pt.ts
     SOURCES
         src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CopyDialog.cpp
         src/CoverDelegate.cpp src/DuplicatesDialog.cpp

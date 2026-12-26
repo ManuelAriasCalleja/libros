@@ -12,7 +12,7 @@ public:
     // Con una ruta, para las pruebas.
     explicit Settings(const QString &file = {});
 
-    QString language() const; // «es», «en» o vacío: el del sistema
+    QString language() const; // el código de uno de `interfaceLanguages`, o vacío: el del sistema
     void setLanguage(const QString &code);
     int fontSize() const; // puntos; 0: el del sistema
     void setFontSize(int points);

@@ -64,8 +64,8 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 10. Compatibilidad: Qt 6.4 y GCC 13 (Ubuntu 24.04).
 
 11. Los textos de la ventana, con `tr` y en español. Después de cambiarlos, `lupdate` (el de Qt 6:
-    `/usr/lib/qt6/bin/lupdate`, o el objetivo `libros_lupdate`) y traducir `libros_en.ts`; en
-    `libros_es.ts` van solo los plurales. `tst_app` falla si queda alguno sin traducir.
+    `/usr/lib/qt6/bin/lupdate`, o el objetivo `libros_lupdate`) y traducir los de todos los idiomas de
+    `Languages.cpp`; en `libros_es.ts` van solo los plurales. `tst_app` falla si queda alguno sin traducir.
 12. Nunca lanzar el programa sin `--catalogo`, `--cache` y `--ajustes` en una carpeta temporal: sin
     ellos usa el catálogo de verdad de quien lo ejecuta.
 

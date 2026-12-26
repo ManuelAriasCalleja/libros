@@ -1,18 +1,25 @@
 #!/bin/sh
 # Instalador de Libros para Linux. Se ejecuta con «sh», o pulsando sobre él si se le da permiso:
 #   sh Libros-@VERSION@-instalar.run             instala, para este usuario
-#   sh Libros-@VERSION@-instalar.run --quitar    desinstala; los libros y el catálogo no se tocan
+#   sh Libros-@VERSION@-instalar.run --quitar    desinstala (o «--uninstall»); los libros y el catálogo no se tocan
 # Detrás de esta cabecera va el paquete, un .tar.gz.
 set -eu
+# Como en idioma.sh, que va dentro del paquete y aún no se puede leer.
+case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in
+es | es[_.@]* | ca | ca[_.@]* | gl | gl[_.@]* | eu | eu[_.@]* | ast | ast[_.@]* | an | an[_.@]*) in_spanish=1 ;;
+*) in_spanish= ;;
+esac
+t() { if [ -n "$in_spanish" ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
 if [ "$(uname -m)" != @MAQUINA@ ]; then
-    echo "Este instalador es para ordenadores @MAQUINA@." >&2
+    t "Este instalador es para ordenadores @MAQUINA@." "This installer is for @MAQUINA@ computers." >&2
     exit 1
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 if ! tail -n +@LINEA@ "$0" | tar -C "$work" -xzf - 2> /dev/null; then
-    echo "El instalador está estropeado o no se ha descargado entero. No se ha tocado nada." >&2
+    t "El instalador está estropeado o no se ha descargado entero. No se ha tocado nada." \
+        "The installer is damaged or was not fully downloaded. Nothing has been changed." >&2
     exit 1
 fi
 code=0

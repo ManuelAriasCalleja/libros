@@ -12,7 +12,8 @@ finish() {
 trap finish EXIT
 installer=$(readlink -f "$1")
 unset XDG_DATA_HOME XDG_CONFIG_HOME DISPLAY WAYLAND_DISPLAY SUDO_USER PKEXEC_UID
-export LC_ALL=C.UTF-8 HOME="$work/casa de Eva"
+unset LC_ALL LC_MESSAGES
+export LC_CTYPE=C.UTF-8 LANG=es_ES.UTF-8 HOME="$work/casa de Eva"
 dest=$HOME/.local/opt/libros
 menu=$HOME/.local/share/applications/libros.desktop
 icon="$HOME/Mi escritorio/libros.desktop"
@@ -162,6 +163,23 @@ mkdir "$HOME/Escritorio"
 install || die "no instala sin user-dirs.dirs"
 [ -x "$HOME/Escritorio/libros.desktop" ] || die "no pone el icono en Escritorio"
 install --quitar || die "no desinstala"
+
+# En inglés, para quien no tiene el sistema en una lengua de España; y las opciones, también.
+export LANG=fr_FR.UTF-8
+refuses "is not installed" --uninstall
+refuses "Usage:" --other
+SUDO_USER=eva refuses "without “sudo”"
+installer=$work/medio.run
+refuses "was not fully downloaded"
+installer=$good
+install || { cat "$work/salida"; die "no instala en inglés"; }
+grep -qF 'Libros has been installed.' "$work/salida" || die "no lo dice en inglés"
+grep -qF 'The Libros icon is on the desktop.' "$work/salida" || die "el icono, no lo dice en inglés"
+if grep -E 'instalado|está|menú' "$work/salida"; then die "mezcla los dos idiomas"; fi
+install --uninstall || die "no desinstala con --uninstall"
+grep -qF 'Libros has been uninstalled.' "$work/salida" || die "no dice en inglés que se ha desinstalado"
+[ ! -e "$dest" ] && [ ! -e "$menu" ] || die "--uninstall deja cosas"
+LANG=gl_ES.UTF-8 refuses "no está instalado" --quitar
 same "al final"
 no_leftovers
 echo "El instalador funciona."

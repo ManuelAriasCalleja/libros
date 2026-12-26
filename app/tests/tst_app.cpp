@@ -10,6 +10,7 @@
 #include "EditDialog.hpp"
 #include "EpubBuilder.hpp"
 #include "IssuesDialog.hpp"
+#include "Languages.hpp"
 #include "MainWindow.hpp"
 #include "PreferencesDialog.hpp"
 #include "SelectedRows.hpp"
@@ -44,6 +45,8 @@
 #include <QMap>
 #include <QElapsedTimer>
 #include <QLineEdit>
+#include <QRegularExpression>
+#include <QSet>
 #include <QTranslator>
 #include <QToolButton>
 #include <QTimer>
@@ -2811,19 +2814,19 @@ private slots:
         }
     }
 
-    // Cada atajo de los que se ven a la vez es de una sola cosa, en los dos idiomas.
+    // Cada atajo de los que se ven a la vez es de una sola cosa, en todos los idiomas.
     void mnemonicsDoNotClash_data()
     {
         QTest::addColumn<QString>("language");
-        QTest::newRow("es") << QStringLiteral("es");
-        QTest::newRow("en") << QStringLiteral("en");
+        for (const InterfaceLanguage &l : interfaceLanguages())
+            QTest::newRow(qPrintable(l.code)) << l.code;
     }
 
     void mnemonicsDoNotClash()
     {
         QFETCH(QString, language);
         QTranslator translator;
-        QVERIFY(language == QLatin1String("es") || translator.load(QStringLiteral(QM_DIR "/libros_en.qm")));
+        QVERIFY(language == QLatin1String("es") || translator.load(QStringLiteral(QM_DIR "/libros_%1.qm").arg(language)));
         if (language != QLatin1String("es"))
             QApplication::installTranslator(&translator);
         {
@@ -2878,11 +2881,57 @@ private slots:
         QApplication::removeTranslator(&translator);
     }
 
+    void languageOfTheWindow()
+    {
+        const auto chosen = [](const char *setting, const char *system) {
+            return interfaceLanguage(QLatin1String(setting), QLatin1String(system)).code;
+        };
+        QCOMPARE(chosen("", "fr_CA"), QStringLiteral("fr"));
+        QCOMPARE(chosen("", "pt_PT"), QStringLiteral("pt"));
+        QCOMPARE(chosen("", "gl_ES"), QStringLiteral("es"));
+        QCOMPARE(chosen("", "sv_SE"), QStringLiteral("en"));
+        QCOMPARE(chosen("", "C"), QStringLiteral("en"));
+        QCOMPARE(chosen("de", "es_ES"), QStringLiteral("de"));
+        QCOMPARE(chosen("xx", "it_IT"), QStringLiteral("it")); // uno que ya no exista
+        PreferencesDialog dialog(QStringLiteral("it"), 0);
+        QCOMPARE(dialog.language(), QStringLiteral("it"));
+    }
+
+    // Un %1 perdido se nota tarde: solo cuando sale ese aviso.
+    void translationsKeepTheirPlaces()
+    {
+        static const QRegularExpression place(QStringLiteral("%(\\d|Ln)"));
+        const auto places = [](const QString &text) {
+            QSet<QString> found;
+            for (auto it = place.globalMatch(text); it.hasNext();)
+                found.insert(it.next().captured());
+            return found;
+        };
+        for (const InterfaceLanguage &l : interfaceLanguages()) {
+            QFile ts(QStringLiteral(TRANSLATIONS_DIR "/libros_%1.ts").arg(l.code));
+            QVERIFY(ts.open(QIODevice::ReadOnly));
+            QXmlStreamReader xml(&ts);
+            QString source;
+            while (!xml.atEnd()) {
+                if (xml.readNext() != QXmlStreamReader::StartElement)
+                    continue;
+                if (xml.name() == QLatin1String("source")) {
+                    source = xml.readElementText();
+                } else if (xml.name() == QLatin1String("numerusform")
+                    || (xml.name() == QLatin1String("translation") && !source.contains(QLatin1String("%Ln")))) {
+                    const QString text = xml.readElementText();
+                    QVERIFY2(places(text) == places(source), qPrintable(l.code + QStringLiteral(": ") + text));
+                }
+            }
+            QVERIFY(!xml.hasError());
+        }
+    }
+
     void everyTextIsTranslated_data()
     {
         QTest::addColumn<QString>("file");
-        QTest::newRow("en") << QStringLiteral("libros_en.ts");
-        QTest::newRow("es") << QStringLiteral("libros_es.ts");
+        for (const InterfaceLanguage &l : interfaceLanguages())
+            QTest::newRow(qPrintable(l.code)) << QStringLiteral("libros_%1.ts").arg(l.code);
     }
 
     void everyTextIsTranslated()

@@ -1,5 +1,6 @@
 // libros — la aplicación de escritorio.
 
+#include "Languages.hpp"
 #include "MainWindow.hpp"
 #include "Opener.hpp"
 #include "Session.hpp"
@@ -20,29 +21,29 @@ using namespace libros;
 
 namespace {
 
-// Los textos del código están en español; el inglés, en un recurso. Quien tiene el sistema en
-// otra lengua de España ve el programa en español; los demás, en inglés.
+// Los textos y la forma de escribir los números y las fechas.
 class Translations {
 public:
     void apply(const QString &code)
     {
-        static const QStringList spanish { QStringLiteral("es"), QStringLiteral("ca"), QStringLiteral("gl"),
-            QStringLiteral("eu"), QStringLiteral("ast"), QStringLiteral("an") };
-        const QString system = QLocale::system().name().section(QLatin1Char('_'), 0, 0);
-        const bool inSpanish = code == QLatin1String("es") || (code.isEmpty() && spanish.contains(system));
-        QLocale::setDefault(inSpanish
-                ? QLocale(QLocale::Spanish, QLocale::Spain)
-                : (system == QLatin1String("en") ? QLocale::system() : QLocale(QLocale::English)));
+        const QString system = QLocale::system().name();
+        const InterfaceLanguage &language = interfaceLanguage(code, system);
+        // En español, siempre el de España; en los demás, el del sistema si es de ese idioma.
+        const bool own = language.code != QLatin1String("es") && system.section(QLatin1Char('_'), 0, 0) == language.code;
+        QLocale::setDefault(own ? QLocale::system() : language.locale);
         QCoreApplication::removeTranslator(&own_);
         QCoreApplication::removeTranslator(&qt_);
         // En español también hace falta: los plurales («1 libro», «2 libros») salen de ahí.
-        if (own_.load(inSpanish ? QStringLiteral(":/i18n/libros_es.qm") : QStringLiteral(":/i18n/libros_en.qm")))
+        if (own_.load(QStringLiteral(":/i18n/libros_%1.qm").arg(language.code)))
             QCoreApplication::installTranslator(&own_);
         // En el instalador de Windows están junto al programa, y con otro nombre.
         const QString installed = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
         const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/translations");
+        // Las de Qt en portugués solo son las de Brasil, también para quien lo tiene de otro sitio.
         if (qt_.load(QLocale(), QStringLiteral("qtbase"), QStringLiteral("_"), installed)
-            || qt_.load(QLocale(), QStringLiteral("qt"), QStringLiteral("_"), bundled))
+            || qt_.load(language.locale, QStringLiteral("qtbase"), QStringLiteral("_"), installed)
+            || qt_.load(QLocale(), QStringLiteral("qt"), QStringLiteral("_"), bundled)
+            || qt_.load(language.locale, QStringLiteral("qt"), QStringLiteral("_"), bundled))
             QCoreApplication::installTranslator(&qt_);
     }
 

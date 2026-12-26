@@ -28,14 +28,27 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Languages]
-Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+; El primero es el que se propone si el sistema no está en ninguno de ellos.
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
+Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
+Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [CustomMessages]
 es.DesktopIcon=Crear un icono en el escritorio
 en.DesktopIcon=Create a desktop icon
+de.DesktopIcon=Desktopsymbol erstellen
+fr.DesktopIcon=Créer une icône sur le bureau
+it.DesktopIcon=Crea un’icona sul desktop
+pt.DesktopIcon=Criar um ícone na área de trabalho
 es.Run=Abrir Libros
 en.Run=Open Libros
+de.Run=Libros öffnen
+fr.Run=Ouvrir Libros
+it.Run=Apri Libros
+pt.Run=Abrir o Libros
 
 [Tasks]
 Name: "desktop"; Description: "{cm:DesktopIcon}"; Flags: unchecked

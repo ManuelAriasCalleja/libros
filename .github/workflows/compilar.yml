@@ -111,7 +111,7 @@ jobs:
           # Con Qt 6.5 o posterior, los ejecutables quedan en la raíz de la compilación.
           cp build-release/libros.exe build-release/libros-cli.exe packaging/LICENCIAS.txt packaging/LGPL-3.txt paquete/
           cp LICENSE paquete/GPL-3.txt
-          windeployqt --release --compiler-runtime --no-opengl-sw --no-system-d3d-compiler --translations es,en paquete/libros.exe paquete/libros-cli.exe
+          windeployqt --release --compiler-runtime --no-opengl-sw --no-system-d3d-compiler --translations es,en,de,fr,it,pt_BR paquete/libros.exe paquete/libros-cli.exe
           # De los controladores de bases de datos, solo el de SQLite.
           find paquete/sqldrivers -name '*.dll' ! -name 'qsqlite.dll' -delete
 

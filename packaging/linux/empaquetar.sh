@@ -25,7 +25,7 @@ cp "$here/../LICENCIAS.txt" "$here/../LGPL-3.txt" "$root/"
 cp "$here/../../LICENSE" "$root/GPL-3.txt"
 
 # Para instalarlo y ponerlo en el menú y en el escritorio.
-cp "$here/instalar.sh" "$here/desinstalar.sh" "$here/poner-en-el-menu.sh" "$here/libros.desktop" \
+cp "$here/instalar.sh" "$here/desinstalar.sh" "$here/poner-en-el-menu.sh" "$here/idioma.sh" "$here/libros.desktop" \
     "$here/../../app/icons/libros-256.png" "$root/share/"
 
 # Los complementos que se usan; los que no estén en esta versión de Qt, no hacen falta.
@@ -44,7 +44,7 @@ done
 for needed in platforms/libqxcb.so sqldrivers/libqsqlite.so imageformats/libqjpeg.so; do
     [ -e "$root/plugins/$needed" ] || { echo "Falta $needed" >&2; exit 1; }
 done
-cp "$translations/qtbase_es.qm" "$root/translations/"
+for language in es de fr it pt_BR; do cp "$translations/qtbase_$language.qm" "$root/translations/"; done
 
 # Lo que tiene que ser del sistema: la biblioteca de C y lo que depende del servidor gráfico, de
 # los controladores o de la configuración del escritorio. libOpenGL no, que no todos la traen.

@@ -1,12 +1,13 @@
 #!/bin/bash
 # Instala Libros para este usuario, sin permisos de administrador: lo copia a ~/.local/opt/libros y
-# pone el icono en el escritorio y en el menú. Con «--quitar», lo desinstala.
+# pone el icono en el escritorio y en el menú. Con «--quitar» (o «--uninstall»), lo desinstala.
 #
 # El catálogo está en ~/.local/share/libros, que es otra carpeta: ni instalar ni desinstalar lo tocan.
 set -euo pipefail
 : "${HOME:?}"
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 from=$(dirname "$here")
+. "$here/idioma.sh"
 dest=$HOME/.local/opt/libros
 # Solo se sustituye o se borra una carpeta que haya puesto este programa; y, de ella, lo que puso: la
 # marca lleva la lista. Lo que alguien haya guardado dentro no es suyo.
@@ -34,7 +35,7 @@ fail() {
 
 cleanup() { if [ -n "$new" ]; then rm -rf "$new"; fi; }
 trap cleanup EXIT
-trap 'fail "No se ha podido terminar. Comprueba que queda sitio en el disco y que se puede escribir en tu carpeta personal."' ERR
+trap 'fail "$(t "No se ha podido terminar. Comprueba que queda sitio en el disco y que se puede escribir en tu carpeta personal." "This could not be completed. Check that there is free disk space and that your home folder is writable.")"' ERR
 
 is_running() {
     local exe real
@@ -73,32 +74,35 @@ recover() {
 }
 
 if [ -n "${SUDO_USER:-}${PKEXEC_UID:-}" ]; then
-    fail "Libros se instala para quien lo va a usar: vuelve a hacerlo sin «sudo»."
+    fail "$(t "Libros se instala para quien lo va a usar: vuelve a hacerlo sin «sudo»." "Libros is installed for the person who will use it: try again without “sudo”.")"
 fi
 
 case ${1:-} in
---quitar)
+--quitar | --uninstall)
     recover
-    if [ ! -e "$dest/$mark" ]; then fail "Libros no está instalado."; fi
-    if is_running; then fail "Libros está abierto. Ciérralo y vuelve a intentarlo."; fi
+    if [ ! -e "$dest/$mark" ]; then fail "$(t "Libros no está instalado." "Libros is not installed.")"; fi
+    if is_running; then fail "$(t "Libros está abierto. Ciérralo y vuelve a intentarlo." "Libros is open. Close it and try again.")"; fi
     "$dest/share/poner-en-el-menu.sh" --quitar > /dev/null
     remove_installed "$dest"
     kept=
     if [ -e "$dest" ]; then kept="
-En «$dest» quedan ficheros que no son de Libros. No se han tocado."; fi
-    say info "Libros se ha desinstalado. Tus libros y el catálogo no se han tocado.$kept"
+$(t "En «$dest» quedan ficheros que no son de Libros. No se han tocado." \
+        "Some files in “$dest” do not belong to Libros. They have not been touched.")"; fi
+    say info "$(t "Libros se ha desinstalado. Tus libros y el catálogo no se han tocado." \
+        "Libros has been uninstalled. Your books and the catalog have not been touched.")$kept"
     exit 0
     ;;
 '') ;;
-*) fail "Se usa: $(basename "$0") [--quitar]" ;;
+*) fail "$(t "Se usa: $(basename "$0") [--quitar]" "Usage: $(basename "$0") [--uninstall]")" ;;
 esac
 
 recover
-if [ "$(readlink -f "$dest")" = "$from" ]; then fail "Libros ya está instalado."; fi
+if [ "$(readlink -f "$dest")" = "$from" ]; then fail "$(t "Libros ya está instalado." "Libros is already installed.")"; fi
 if { [ -e "$dest" ] || [ -L "$dest" ]; } && [ ! -e "$dest/$mark" ]; then
-    fail "Ya hay una carpeta «$dest» que no ha puesto este instalador. No se ha tocado nada."
+    fail "$(t "Ya hay una carpeta «$dest» que no ha puesto este instalador. No se ha tocado nada." \
+        "There is already a folder “$dest” that was not created by this installer. Nothing has been changed.")"
 fi
-if is_running; then fail "Libros está abierto. Ciérralo y vuelve a intentarlo."; fi
+if is_running; then fail "$(t "Libros está abierto. Ciérralo y vuelve a intentarlo." "Libros is open. Close it and try again.")"; fi
 
 # Se prepara al lado y se cambia de golpe: si algo falla, se queda lo que había.
 mkdir -p "$(dirname "$dest")"
@@ -109,7 +113,8 @@ chmod 755 "$new"
 ln -sfn share/desinstalar.sh "$new/desinstalar.sh"
 contents "$new" > "$new/$mark"
 if ! QT_QPA_PLATFORM=offscreen "$new/bin/libros" --version > /dev/null 2>&1; then
-    fail "Libros no funciona en este ordenador: el sistema es demasiado antiguo o le falta alguna biblioteca. No se ha instalado nada."
+    fail "$(t "Libros no funciona en este ordenador: el sistema es demasiado antiguo o le falta alguna biblioteca. No se ha instalado nada." \
+        "Libros does not work on this computer: the system is too old or a library is missing. Nothing has been installed.")"
 fi
 old=
 if [ -e "$dest" ]; then
@@ -119,7 +124,7 @@ fi
 # «-T»: si otro lo está instalando a la vez, falla en lugar de meterse dentro.
 if ! mv -T "$new" "$dest"; then
     if [ -n "$old" ] && [ ! -e "$dest" ]; then mv -T "$old" "$dest"; fi
-    fail "No se ha podido terminar. Se queda lo que había."
+    fail "$(t "No se ha podido terminar. Se queda lo que había." "The installation could not be completed. The previous version has been kept.")"
 fi
 new=
 if [ -n "$old" ]; then
@@ -130,9 +135,10 @@ if [ -n "$old" ]; then
             mkdir -p "$dest/$(dirname "$file")" 2> /dev/null && mv -n "$old/$file" "$dest/$file" || true
         done
         find "$old" -depth -type d -empty -delete
-        if [ -e "$old" ]; then say info "En «$old» quedan ficheros que no son de Libros y no han cabido en su sitio."; fi
+        if [ -e "$old" ]; then say info "$(t "En «$old» quedan ficheros que no son de Libros y no han cabido en su sitio." \
+            "Some files that do not belong to Libros could not be put back in their place. They are in “$old”.")"; fi
     fi
 fi
 result=$("$dest/share/poner-en-el-menu.sh" --escritorio)
-say info "Libros se ha instalado.
+say info "$(t "Libros se ha instalado." "Libros has been installed.")
 $result"

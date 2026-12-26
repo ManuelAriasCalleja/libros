@@ -1,11 +1,12 @@
 #!/bin/bash
 # Pone Libros en el menú, solo para este usuario, sin copiar el programa: si se mueve la carpeta, hay
 # que volver a ejecutarlo.
-#   --escritorio   también un icono en el escritorio
-#   --quitar       quita los dos, si son de este programa
+#   --escritorio, --desktop   también un icono en el escritorio
+#   --quitar, --uninstall     quita los dos, si son de este programa
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 root=$(dirname "$here")
+. "$here/idioma.sh"
 menu=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 
 # La ruta, entre comillas y con lo que la norma de los .desktop obliga a escapar: \ " ` $ y %; y las
@@ -61,34 +62,37 @@ trust() {
 
 desktop=$(desktop_folder)
 case ${1:-} in
---quitar)
+--quitar | --uninstall)
     if is_ours "$menu/libros.desktop"; then rm -f "$menu/libros.desktop"; fi
     if [ -n "$desktop" ] && is_ours "$desktop/libros.desktop"; then rm -f "$desktop/libros.desktop"; fi
-    echo "Libros ya no está en el menú. El programa y el catálogo no se han tocado."
+    t "Libros ya no está en el menú. El programa y el catálogo no se han tocado." \
+        "Libros is no longer in the menu. The program and the catalog have not been touched."
     ;;
-'' | --escritorio)
+'' | --escritorio | --desktop)
     mkdir -p "$menu"
     if is_foreign "$menu/libros.desktop"; then
-        echo "En el menú ya hay un «libros.desktop» que no es de este programa. No se ha tocado."
+        t "En el menú ya hay un «libros.desktop» que no es de este programa. No se ha tocado." \
+            "The menu already has a “libros.desktop” that does not belong to this program. It has not been touched."
     else
         write_launcher "$menu/libros.desktop"
-        echo "Libros ya está en el menú."
+        t "Libros ya está en el menú." "Libros is now in the menu."
     fi
-    if [ "${1:-}" = --escritorio ]; then
+    if [ -n "${1:-}" ]; then
         icon=$desktop/libros.desktop
         if [ -z "$desktop" ]; then
-            echo "No hay carpeta de escritorio donde poner el icono."
+            t "No hay carpeta de escritorio donde poner el icono." "There is no desktop folder for the icon."
         elif is_foreign "$icon"; then
-            echo "En el escritorio ya hay un «libros.desktop» que no es de este programa. No se ha tocado."
+            t "En el escritorio ya hay un «libros.desktop» que no es de este programa. No se ha tocado." \
+                "The desktop already has a “libros.desktop” that does not belong to this program. It has not been touched."
         else
             write_launcher "$icon"
             trust "$icon"
-            echo "El icono de Libros está en el escritorio."
+            t "El icono de Libros está en el escritorio." "The Libros icon is on the desktop."
         fi
     fi
     ;;
 *)
-    echo "Se usa: $(basename "$0") [--escritorio | --quitar]" >&2
+    t "Se usa: $(basename "$0") [--escritorio | --quitar]" "Usage: $(basename "$0") [--desktop | --uninstall]" >&2
     exit 2
     ;;
 esac

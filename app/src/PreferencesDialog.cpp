@@ -1,6 +1,7 @@
 #include "PreferencesDialog.hpp"
 
 #include "LanguageNames.hpp"
+#include "Languages.hpp"
 #include "Settings.hpp"
 #include "VerticalScrollArea.hpp"
 
@@ -35,8 +36,8 @@ PreferencesDialog::PreferencesDialog(
     setWindowTitle(tr("Preferencias"));
     language_ = new QComboBox(this);
     language_->addItem(tr("El del ordenador"), QString());
-    language_->addItem(QStringLiteral("Español"), QStringLiteral("es"));
-    language_->addItem(QStringLiteral("English"), QStringLiteral("en"));
+    for (const InterfaceLanguage &l : interfaceLanguages())
+        language_->addItem(l.name, l.code);
     language_->setCurrentIndex(std::max(0, language_->findData(language)));
 
     font_ = new QSpinBox(this);
