@@ -99,7 +99,7 @@ con su **editor**.
   más de un programa. Si el elegido se desinstala, se vuelve al más adecuado.
 - `DesktopEntries` lee los lanzadores de Linux, y `WindowsHandlers` pregunta a Windows por los de «Abrir
   con». Si no se encuentra ninguno, se deja al sistema, como antes.
-- **LibreOffice se abre con `--view`**: si no, deja un `.~lock.*#` en la carpeta de los libros (E-11). Word
+- **LibreOffice se abre con `--view`**, se llame como se llame su programa (`libreoffice25.2`, `libreoffice.writer`): si no, deja un `.~lock.*#` en la carpeta de los libros (E-11). Word
   hace algo parecido, y no tiene una opción para evitarlo.
 - El visor de Calibre abre formatos que su lanzador no declara (azw3, lit, lrf, chm…): se le ofrecen.
 
@@ -143,12 +143,23 @@ de las subcarpetas, y sin ningún aviso. Las pruebas remotas, en Windows Server 
 - El instalador se prueba también en Windows Server 2022, con subcarpetas y con una unidad entera en FAT32, como
   un USB.
 
+## Hecho: idiomas
+
+Desde el 26 de diciembre de 2026, además de en español y en inglés, la ventana está en alemán, francés,
+italiano y portugués (el de Brasil). `Languages` dice cuáles hay y cuál toca. El instalador de Windows está en
+los seis; el de Linux y `libros-cli`, no: el primero, en español e inglés (`idioma.sh`), y el segundo, en español.
+
+Las cuatro traducciones nuevas **no las ha leído nadie que hable esas lenguas**. `tst_app` comprueba que no
+falte ningún texto, que no se pierda ningún `%1` y que los atajos no se repitan.
+
+La captura del README (`docs/captura.png`) es de libros inventados.
+
 ## Descartada: fase 4, texto completo
 
 El usuario no quiere localizar libros por su contenido (2026-11-30). No hay código: la columna
 `coleccion.texto_completo` se queda sin uso, y `indice_texto` no se crea.
 
-## En curso: fase 5, otros formatos y distribución (rama `fase-5`)
+## Fase 5, otros formatos y distribución
 
 Hecho:
 

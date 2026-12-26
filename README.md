@@ -1,11 +1,14 @@
 # Libros
 
 A desktop catalog for e-book collections: it finds any book instantly, wherever it is,
-and **never modifies your book files**. For Windows and Linux, in English and Spanish.
+and **never modifies your book files**. For Windows and Linux, in English,
+Spanish, German, French, Italian and Portuguese.
 
 [![Latest release](https://img.shields.io/github/v/release/ManuelAriasCalleja/libros)](https://github.com/ManuelAriasCalleja/libros/releases/latest)
 ![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-green)
+
+![The main window: book covers in the middle, collections and filters on the left, and the details of the selected book on the right](docs/captura.png)
 
 ## Downloads
 
@@ -18,8 +21,8 @@ and **never modifies your book files**. For Windows and Linux, in English and Sp
 > These links always download the latest version. Previous versions and release notes are on the
 > [releases page](https://github.com/ManuelAriasCalleja/libros/releases).
 
-The installers are in Spanish. The program itself uses the language of your system, and you can change it in
-*Preferences*.
+The program follows the language of your system, and you can change it in *Preferences*. The Windows installer is in the
+same six languages; the Linux installer, in English and Spanish.
 
 ## Features
 
@@ -51,12 +54,12 @@ protected your PC”*: click **More info**, then **Run anyway**.
 The installer puts the program in `~/.local/opt/libros` and adds its icon to the desktop and the menu:
 
 ```bash
-sh Libros-instalar-linux.run            # install or update
-sh Libros-instalar-linux.run --quitar   # uninstall; ~/.local/opt/libros/desinstalar.sh also works
+sh Libros-instalar-linux.run               # install or update
+sh Libros-instalar-linux.run --uninstall   # uninstall; ~/.local/opt/libros/desinstalar.sh also works
 ```
 
-If you prefer the `.tar.gz`, its `poner-en-el-menu.sh` script adds Libros to the menu; with `--escritorio`, to the
-desktop as well; with `--quitar`, it removes both.
+If you prefer the `.tar.gz`, its `poner-en-el-menu.sh` script adds Libros to the menu; with `--desktop`, to the
+desktop as well; with `--uninstall`, it removes both.
 
 Updating or uninstalling, on either system, does not touch your catalog or your books.
 
