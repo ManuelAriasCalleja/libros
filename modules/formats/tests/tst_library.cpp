@@ -274,6 +274,36 @@ private slots:
         QVERIFY(done && problem.isEmpty());
     }
 
+    // Con el aviso de un cambio salen «Deshacer» y «Rehacer»: antes tiene que haberse dicho qué. Si no, pulsarlos
+    // enseguida no hacía nada.
+    void theHistoryGoesBeforeTheNotice()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/Nadal, Eva - El faro.txt"), "uno");
+        f.addAndScan(QStringLiteral("a"));
+        const qint64 id = f.search({}).first();
+        // En el hilo que avisa, y no en este: lo que se mira es el orden.
+        std::atomic<bool> canUndo { false }, canRedo { false };
+        std::atomic<int> notices { 0 }, right { 0 };
+        connect(f.library.get(), &Library::historyReady, this, [&](bool has) { canUndo = has; }, Qt::DirectConnection);
+        connect(f.library.get(), &Library::undoneReady, this, [&](bool has) { canRedo = has; }, Qt::DirectConnection);
+        connect(
+            f.library.get(), &Library::changed, this,
+            [&](const Change &, bool undone) {
+                right += (undone ? canRedo && !canUndo : canUndo && !canRedo) ? 1 : 0;
+                ++notices;
+            },
+            Qt::DirectConnection);
+        BookEdit edit;
+        edit.title = QStringLiteral("Corregido");
+        f.library->edit({ id }, edit);
+        f.library->undo();
+        f.library->redo();
+        QTRY_COMPARE_WITH_TIMEOUT(notices.load(), 3, 15000);
+        QCOMPARE(right.load(), 3);
+        f.library.reset(); // antes que las variables
+    }
+
     // Lo que no cambia nada no se anuncia, y menos como si fuera otra cosa.
     void nothingChangedIsNotAnnounced()
     {

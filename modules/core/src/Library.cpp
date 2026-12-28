@@ -276,6 +276,14 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
     });
 }
 
+// Primero el historial: al avisar del cambio salen «Deshacer» y «Rehacer», y ya se tiene que saber qué.
+void Library::emitChanged(Store &store, const std::optional<Change> &change, bool undone)
+{
+    emitHistory(store);
+    if (change)
+        emit changed(*change, undone);
+}
+
 void Library::emitHistory(Store &store)
 {
     const std::optional<Change> last = store.lastChange();
@@ -289,12 +297,11 @@ void Library::change(std::function<int(Store &)> operation)
 {
     postWrite(slow_, [this, operation = std::move(operation)](Store &store) {
         if (operation(store) > 0) {
-            if (const std::optional<Change> last = store.lastChange())
-                emit changed(*last, false);
+            emitChanged(store, store.lastChange(), false);
         } else {
+            emitHistory(store);
             emit nothingChanged();
         }
-        emitHistory(store);
     });
 }
 
@@ -363,11 +370,12 @@ void Library::undo(qint64 changeId)
             return;
         }
         if (const std::optional<Change> change = store.undo(changeId)) {
-            emit changed(*change, true);
+            emitChanged(store, change, true);
             if (change->type == ChangeType::SaveSearch || change->type == ChangeType::DeleteSearch)
                 emit savedSearchesReady(store.savedSearches());
+        } else {
+            emitHistory(store);
         }
-        emitHistory(store);
     });
 }
 
@@ -386,10 +394,11 @@ void Library::redo(qint64 undoneId)
         }
         try {
             if (const std::optional<Change> change = store.redo(undoneId)) {
-                emit changed(*change, false);
+                emitChanged(store, change, false);
                 if (change->type == ChangeType::SaveSearch || change->type == ChangeType::DeleteSearch)
                     emit savedSearchesReady(store.savedSearches());
             } else {
+                emitHistory(store);
                 emit nothingChanged();
             }
         } catch (const Error &e) {
@@ -397,7 +406,6 @@ void Library::redo(qint64 undoneId)
                 emitHistory(store); // ya no se puede rehacer nada
             throw;
         }
-        emitHistory(store);
     });
 }
 
@@ -560,9 +568,7 @@ void Library::joinCopies(const QList<ConvertedCopy> &copies)
                 joined = store.groupWorks(store.joinableCopies(copies), true);
                 if (joined == 0)
                     return;
-                if (const std::optional<Change> last = store.lastChange())
-                    emit changed(*last, false);
-                emitHistory(store);
+                emitChanged(store, store.lastChange(), false);
             });
             emit copiesJoined(joined, int(copies.size()));
             releaseMemorySoon();
@@ -593,11 +599,8 @@ void Library::cleanUp(const QList<Discard> &discards)
                 Store &store = scanner_->store();
                 summary = libros::cleanUp(store, *trash, *readers_, discards, cancel.get(),
                     [this](const CleanupProgress &progress) { emit cleanupProgress(progress); });
-                if (summary.trashed + summary.deleted > 0 && summary.stop != CleanupSummary::Stop::Failed) {
-                    if (const std::optional<Change> last = store.lastChange())
-                        emit changed(*last, false);
-                    emitHistory(store);
-                }
+                if (summary.trashed + summary.deleted > 0 && summary.stop != CleanupSummary::Stop::Failed)
+                    emitChanged(store, store.lastChange(), false);
             } catch (const Error &e) {
                 summary.stop = CleanupSummary::Stop::Failed;
                 summary.message = e.message();
@@ -629,6 +632,7 @@ void Library::undoCleanup(qint64 changeId)
         if (last && last->id == changeId) {
             int lost = 0;
             const std::optional<Change> change = libros::undoCleanup(store, *trash, changeId, lost);
+            emitHistory(store);
             if (change && lost < change->count)
                 emit changed(*change, true);
             else
@@ -638,8 +642,9 @@ void Library::undoCleanup(qint64 changeId)
                     "No se han podido recuperar %Ln fichero(s): se borraron del todo, ya no están en la papelera o hay "
                     "otro en su sitio.",
                     nullptr, lost));
+        } else {
+            emitHistory(store);
         }
-        emitHistory(store);
     });
 }
 
@@ -657,6 +662,7 @@ void Library::redoCleanup(qint64 undoneId)
             const CleanupSummary summary
                 = libros::cleanUp(store, *trash, *readers_, store.discardsToRedo(undoneId), &closing_, {}, undoneId);
             const std::optional<Change> last = store.lastChange();
+            emitHistory(store);
             if (last && summary.trashed + summary.deleted > 0 && summary.stop != CleanupSummary::Stop::Failed)
                 emit changed(*last, false);
             else
@@ -667,8 +673,9 @@ void Library::redoCleanup(qint64 undoneId)
                 emit problem(QCoreApplication::translate("Library",
                     "No se han quitado %Ln fichero(s), porque han cambiado o no se puede.", nullptr,
                     int(summary.kept.size())));
+        } else {
+            emitHistory(store);
         }
-        emitHistory(store);
     });
 }
 
@@ -757,11 +764,8 @@ void Library::scanInBackground(qint64 collectionId)
                                   emit scanProgress(collection->name, progress);
                               });
                         emit scanDone(collection->name, summary);
-                        if (summary.finishedCleanup > 0) {
-                            if (const std::optional<Change> last = store.lastChange())
-                                emit changed(*last, false);
-                            emitHistory(store);
-                        }
+                        if (summary.finishedCleanup > 0)
+                            emitChanged(store, store.lastChange(), false);
                     }
                 } catch (const Error &e) {
                     emit problem(e.message());

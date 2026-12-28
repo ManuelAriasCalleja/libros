@@ -130,7 +130,8 @@ nota su prueba, y los otros dos no cambian nada porque hay otra protección detr
   programa moría, Calibre seguía solo y quedaban restos.
 - **Buscar**: el año, «sin portada», «corregidos» y las carpetas que solo se distinguen en las mayúsculas.
 - **La ventana**: datos anteriores a un cambio que llegaban tarde, el filtro de un autor al que se le cambia el nombre, una
-  búsqueda guardada de algo que ya no está, y pedir corregir dos libros seguidos.
+  búsqueda guardada de algo que ya no está, y pedir corregir dos libros seguidos. «Deshacer» y «Rehacer» no hacían nada si se
+  pulsaban en cuanto salían: el aviso llegaba antes que el historial.
 - **Windows**: los libros de una carpeta acabada en punto salían como desaparecidos. Ahora se dice que no se han podido leer.
 - **Abrir**: si una vez fallaba el catálogo, no se volvía a intentar; y no se avisaba de que faltaba el permiso.
 

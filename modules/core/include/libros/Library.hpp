@@ -191,6 +191,7 @@ private:
     void releaseMemorySoon();
     void change(std::function<int(Store &)> operation);
     void emitHistory(Store &store);
+    void emitChanged(Store &store, const std::optional<Change> &change, bool undone);
     // Los que quitan ficheros, o los devuelven, van en el hilo del escaneo y después de pararlo.
     void undoCleanup(qint64 changeId);
     void redoCleanup(qint64 undoneId);

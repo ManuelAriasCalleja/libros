@@ -669,8 +669,10 @@ private slots:
         f.startWithBooks(3);
         QVERIFY(QDir().rename(f.path(QStringLiteral("libros")), f.path(QStringLiteral("disco nuevo"))));
         f.folder = f.path(QStringLiteral("disco nuevo"));
+        // Hasta que el sitio nuevo no está guardado, el libro sigue en el de antes, y no se abre.
+        const SignalRecorder moved(f.library.get(), &Library::collectionsChanged);
         f.action(QStringLiteral("Cambiar de sitio la colección…"))->trigger();
-        QTest::qWait(50);
+        QVERIFY(moved.wait());
         QTRY_VERIFY_WITH_TIMEOUT(!f.library->isScanning(), 10000);
         f.window->coverList()->setCurrentIndex(f.window->model()->index(0, 0));
         QTRY_COMPARE_WITH_TIMEOUT(f.window->panel()->titleText(), albatros, 15000);
@@ -1868,8 +1870,20 @@ private slots:
         QVERIFY(minimum < bar->duplicatesLabel()->sizeHint().width() * 2);
         // La barra crece antes de que lo de dentro se recoloque.
         QTRY_VERIFY(bar->rect().contains(QRect(bar->duplicatesLabel()->mapTo(bar, QPoint()), bar->duplicatesLabel()->size())));
-        f.window->resize(1600, 600);
-        QTRY_VERIFY(bar->height() < twoLines);
+        // Si caben, en una sola. Suelta, porque en Windows una ventana no puede ser más ancha que la pantalla.
+        QWidget host;
+        ScanBar loose(&host);
+        loose.setBaseFont(QApplication::font());
+        loose.setCount(QStringLiteral("5 libros"));
+        loose.setDuplicates(1);
+        loose.finish(1);
+        host.show();
+        loose.resize(3000, 50);
+        QTRY_VERIFY(loose.minimumSizeHint().height() < twoLines);
+        loose.resize(300, 50);
+        QTRY_VERIFY(loose.minimumSizeHint().height() >= twoLines);
+        loose.resize(3000, 50);
+        QTRY_VERIFY(loose.minimumSizeHint().height() < twoLines);
     }
 
     void rejectedRepetitionsAreForgotten()
