@@ -1861,14 +1861,15 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(bar->duplicatesLabel()->isVisible(), 15000);
         QVERIFY(bar->duplicatesLabel()->font().pointSizeF() > QApplication::font().pointSizeF() * 1.1);
         const int minimum = bar->minimumSizeHint().width();
-        const int before = bar->height();
+        // En una línea o en dos. No se compara con la altura de antes: puede contar aún el botón de parar, que es más alto.
+        const int twoLines = bar->duplicatesLabel()->sizeHint().height() * 2;
         f.window->resize(700, 600);
-        QTRY_VERIFY(bar->height() > before);
+        QTRY_VERIFY(bar->height() >= twoLines);
         QVERIFY(minimum < bar->duplicatesLabel()->sizeHint().width() * 2);
         // La barra crece antes de que lo de dentro se recoloque.
         QTRY_VERIFY(bar->rect().contains(QRect(bar->duplicatesLabel()->mapTo(bar, QPoint()), bar->duplicatesLabel()->size())));
         f.window->resize(1600, 600);
-        QTRY_COMPARE(bar->height(), before);
+        QTRY_VERIFY(bar->height() < twoLines);
     }
 
     void rejectedRepetitionsAreForgotten()

@@ -1122,16 +1122,16 @@ private slots:
             return s.moved == 2 * files && s.missing == files ? timer.elapsed() : -1;
         };
         // El ordenador puede estar ocupado con otra cosa justo entonces: lo que cuenta es lo mejor de varias veces.
-        qint64 small = 0;
-        qint64 large = 0;
+        qint64 few = 0;
+        qint64 many = 0;
         for (int attempt = 0; attempt < 4; ++attempt) {
-            small = run(750);
-            large = run(3000);
-            QVERIFY(small >= 0 && large >= 0);
-            if (large < 6 * small + 500)
+            few = run(750);
+            many = run(3000);
+            QVERIFY(few >= 0 && many >= 0);
+            if (many < 6 * few + 500)
                 return;
         }
-        QFAIL(qPrintable(QStringLiteral("%1 y %2 ms").arg(small).arg(large)));
+        QFAIL(qPrintable(QStringLiteral("%1 y %2 ms").arg(few).arg(many)));
     }
 
     // Si mientras se escanea vuelve uno que faltaba, ese ya no se ha movido.
