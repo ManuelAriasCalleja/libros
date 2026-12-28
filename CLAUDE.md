@@ -6,7 +6,8 @@ Guía para Claude Code (claude.ai/code) al trabajar en este repositorio.
 
 Catálogo de escritorio de colecciones de libros electrónicos, en C++20 y Qt 6. Tiene que
 compilar en **Windows** (MSVC y MinGW) y en Linux. El usuario de referencia no sabe
-informática, y **los ficheros de libros no se tocan jamás**.
+informática, y **los ficheros de libros no se tocan jamás**, con una sola excepción: los que él mismo
+manda quitar, repetidos (E-6) o con algún problema (E-8).
 
 Al retomar, leer primero [`docs/estado.md`](docs/estado.md). Las especificaciones
 ([`docs/especificaciones.md`](docs/especificaciones.md)) son de Manuel: los requisitos se
@@ -28,7 +29,7 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 
 - `modules/core` (`libros_core`): `Store` (todo el SQL; las correcciones en `StoreEdit.cpp`, la
   agrupación en `StoreDuplicates.cpp` y buscar en `StoreSearch.cpp`), `Resolve` (de las fuentes a lo que se enseña), `Migrations` (el esquema), `Scanner`,
-  `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, `Devices` y `DeviceCopy` (copiar al eReader), y lo que normaliza:
+  `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, `Devices` y `DeviceCopy` (copiar al eReader), `Cleanup` y `Trash` (quitar repetidos y los que tienen algún problema), y lo que normaliza:
   `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. `CatalogFile` mira el catálogo sin abrirlo y lleva
   los candados. Qt Core y Qt Sql; nunca Qt Widgets.
 - `modules/formats` (`libros_formats`): un lector por formato (todo el XML, con `SafeXml`) y las fuentes de metadatos externos
@@ -45,7 +46,9 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 1. **Solo `Store` ejecuta SQL**, salvo `CalibreSource`, que lee la base de datos de Calibre en
    modo `immutable`: cualquier otro crearía ficheros auxiliares dentro de la colección.
 2. **Nada abre un fichero de libro si no es en solo lectura**, ni crea nada en una colección.
-   `tst_scanner::scanNeverTouchesTheCollection` lo vigila.
+   `tst_scanner::scanNeverTouchesTheCollection` lo vigila. Solo `Cleanup` quita ficheros, y ninguno que el usuario
+   no haya visto en la lista y confirmado: ante cualquier duda, se queda. En las pruebas, nunca la papelera de verdad:
+   `Library::trash`, como `listVolumes`.
 3. **No estar no es lo mismo que no poder mirar.** Raíz inaccesible o vacía, carpeta sin
    permiso o lectura a medias: los libros quedan «no disponibles», nunca «desaparecidos».
 4. **La identidad es la huella, no la ruta.** Los movimientos se emparejan antes de leer nada

@@ -1,5 +1,6 @@
-// Correcciones del usuario sobre los metadatos (M-3 a M-6). Nada de esto toca los ficheros:
-// todo vive en el catálogo y todo se puede deshacer (I-7).
+// Correcciones del usuario sobre los metadatos (M-3 a M-6). Todo vive en el catálogo y todo se puede
+// deshacer (I-7). Los ficheros no se tocan, menos los que el usuario quita: repetidos o con algún problema
+// (`Discard`).
 #pragma once
 
 #include "libros/AuthorNames.hpp"
@@ -36,15 +37,31 @@ struct BookEdit {
     }
 };
 
-enum class ChangeType { Edit, Confirm, Reset, Group, Split, Reject, MergeAuthors, RenameAuthor, SaveSearch, DeleteSearch };
+enum class ChangeType {
+    Edit,
+    Confirm,
+    Reset,
+    Group,
+    Split,
+    Reject,
+    MergeAuthors,
+    RenameAuthor,
+    SaveSearch,
+    DeleteSearch,
+    Discard, // ficheros repetidos
+    DiscardFaulty, // ficheros con algún problema
+};
+
+inline bool removesFiles(ChangeType type) { return type == ChangeType::Discard || type == ChangeType::DiscardFaulty; }
 
 // Una operación que se puede deshacer.
 struct Change {
     qint64 id = 0;
     ChangeType type = ChangeType::Edit;
-    int count = 0;  // a cuántos libros, grupos o autores afectó
+    int count = 0;  // a cuántos libros, grupos, autores o ficheros afectó
     QString name;   // el título o el nombre, si era uno solo
     qint64 work = 0; // el libro, si era uno solo
+    int lost = 0;   // de los ficheros quitados, cuántos no están en la papelera y no pueden volver
 };
 
 // Por qué dos libros parecen el mismo.
@@ -58,6 +75,53 @@ struct DuplicateGroup {
     // Se puede agrupar sin mirarlo: mismo contenido, o mismo título y autor. Los que solo
     // coinciden en el ISBN no, porque hay ISBN mal puestos.
     bool safe = true;
+};
+
+// Un fichero de un libro repetido, con lo que hace falta para decidir si sobra.
+struct RepeatedFile {
+    qint64 id = 0;
+    qint64 collection = 0;
+    QString path; // empezando por el nombre de la colección
+    QString format;
+    qint64 size = 0;
+    std::optional<quint64> hash; // la completa; solo la tienen los que pueden ser idénticos a otro
+    QString language;
+    std::optional<double> position; // en la serie
+    bool cover = false;
+    bool external = false;    // lo gestiona otro programa (Calibre)
+    bool principal = false;   // de él salen los datos del libro
+    bool recoverable = true;  // donde está hay papelera
+};
+
+struct RepeatedBook {
+    QString title;
+    QList<RepeatedFile> files;
+};
+
+// Por qué sobra un fichero: hay otro idéntico, otro mejor en el mismo formato, u otro en un formato mejor; o tiene
+// algún problema, y entonces no se queda ninguno en su lugar.
+enum class DiscardReason { Identical, SameFormat, OtherFormat, Faulty };
+
+// Un fichero que sobra, y el que se queda en su lugar.
+struct Discard {
+    qint64 file = 0;
+    qint64 keeper = 0;
+    DiscardReason reason = DiscardReason::Identical;
+    bool permanent = false; // no hay papelera, y el usuario sabe que se borra del todo
+    std::optional<IssueType> issue = std::nullopt; // con `Faulty`, lo que el usuario ha visto que le pasa
+};
+
+// Uno que ya se ha quitado.
+struct Discarded {
+    Discard discard;
+    QString trashed; // dónde ha quedado en la papelera; vacío si no está en ella
+};
+
+// Uno que se quitó, para devolverlo a su sitio.
+struct DiscardedFile {
+    qint64 file = 0;
+    QString trashed;
+    QString path; // absoluta
 };
 
 struct AuthorInfo {

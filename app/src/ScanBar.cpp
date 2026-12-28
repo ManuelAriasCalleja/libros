@@ -1,44 +1,62 @@
 #include "ScanBar.hpp"
 
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLocale>
 
+#include <algorithm>
+
 namespace libros {
+
+namespace {
+
+constexpr double fontScale = 1.2;
+
+} // namespace
 
 ScanBar::ScanBar(QWidget *parent)
     : QWidget(parent)
 {
-    count_ = new QLabel(this);
-    message_ = new QLabel(this);
+    work_ = new QWidget(this);
+    noticesBox_ = new QWidget(this);
+    count_ = new QLabel(work_);
+    message_ = new QLabel(work_);
     message_->setTextFormat(Qt::PlainText);
     // Un nombre de colección muy largo no debe ensanchar la ventana.
     message_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    undo_ = new QLabel(this);
-    duplicatesLabel_ = new QLabel(this);
-    issuesLabel_ = new QLabel(this);
+    undo_ = new QLabel(work_);
+    duplicatesLabel_ = new QLabel(noticesBox_);
+    issuesLabel_ = new QLabel(noticesBox_);
     for (QLabel *label : { undo_, duplicatesLabel_, issuesLabel_ }) {
         label->setTextFormat(Qt::RichText);
         label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
         label->hide();
     }
-    progress_ = new QProgressBar(this);
+    progress_ = new QProgressBar(work_);
     progress_->setMaximumWidth(200);
     progress_->setTextVisible(false);
     progress_->hide();
-    stop_ = new QPushButton(this);
+    stop_ = new QPushButton(work_);
     stop_->hide();
 
-    auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(8, 2, 8, 2);
-    layout->addWidget(count_);
-    layout->addSpacing(12);
-    layout->addWidget(undo_);
-    layout->addWidget(message_, 1);
-    layout->addWidget(duplicatesLabel_);
-    layout->addSpacing(12);
-    layout->addWidget(issuesLabel_);
-    layout->addWidget(progress_);
-    layout->addWidget(stop_);
+    auto *workRow = new QHBoxLayout(work_);
+    workRow->setContentsMargins(0, 0, 0, 0);
+    workRow->addWidget(count_);
+    workRow->addSpacing(12);
+    workRow->addWidget(undo_);
+    workRow->addWidget(message_, 1);
+    workRow->addWidget(progress_);
+    workRow->addWidget(stop_);
+    notices_ = new QBoxLayout(QBoxLayout::LeftToRight, noticesBox_);
+    notices_->setContentsMargins(0, 0, 0, 0);
+    notices_->setSpacing(12);
+    notices_->addWidget(duplicatesLabel_);
+    notices_->addWidget(issuesLabel_);
+    noticesBox_->hide();
+    rows_ = new QBoxLayout(QBoxLayout::LeftToRight, this);
+    rows_->setContentsMargins(8, 2, 8, 2);
+    rows_->addWidget(work_, 1);
+    rows_->addWidget(noticesBox_);
 
     connect(stop_, &QPushButton::clicked, this, &ScanBar::stopRequested);
     connect(undo_, &QLabel::linkActivated, this, [this](const QString &link) {
@@ -57,6 +75,50 @@ void ScanBar::retranslate()
     stop_->setText(tr("Parar"));
     progress_->setAccessibleName(tr("Progreso"));
     updateIssues();
+}
+
+void ScanBar::setBaseFont(const QFont &font)
+{
+    QFont larger = font;
+    if (font.pointSizeF() > 0)
+        larger.setPointSizeF(font.pointSizeF() * fontScale);
+    setFont(larger);
+}
+
+QSize ScanBar::minimumSizeHint() const
+{
+    const QMargins margins = rows_->contentsMargins();
+    int width = work_->minimumSizeHint().width();
+    for (const QLabel *label : { duplicatesLabel_, issuesLabel_ }) {
+        if (!label->isHidden())
+            width = std::max(width, label->sizeHint().width());
+    }
+    return { width + margins.left() + margins.right(), rows_->totalMinimumSize().height() };
+}
+
+bool ScanBar::event(QEvent *event)
+{
+    if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)
+        arrange();
+    return QWidget::event(event);
+}
+
+void ScanBar::arrange()
+{
+    const int room = width() - rows_->contentsMargins().left() - rows_->contentsMargins().right();
+    int notices = 0;
+    for (const QLabel *label : { duplicatesLabel_, issuesLabel_ }) {
+        if (!label->isHidden())
+            notices += label->sizeHint().width() + (notices ? notices_->spacing() : 0);
+    }
+    const int work = work_->minimumSizeHint().width() + (message_->text().isEmpty() ? 0 : message_->sizeHint().width());
+    const auto turn = [](QBoxLayout *layout, bool sideBySide) {
+        const auto direction = sideBySide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
+        if (layout->direction() != direction)
+            layout->setDirection(direction);
+    };
+    turn(notices_, notices <= room);
+    turn(rows_, work + rows_->spacing() + notices <= room);
 }
 
 void ScanBar::setCount(const QString &text) { count_->setText(text); }
@@ -167,6 +229,7 @@ void ScanBar::updateIssues()
     if (issues_ > 0)
         issuesLabel_->setText(tr("Hay %Ln libro(s) con algún problema.", nullptr, int(issues_)).toHtmlEscaped()
             + QStringLiteral(" <a href=\"lista\">%1</a>").arg(tr("Ver lista").toHtmlEscaped()));
+    noticesBox_->setVisible(!duplicatesLabel_->isHidden() || !issuesLabel_->isHidden());
 }
 
 } // namespace libros

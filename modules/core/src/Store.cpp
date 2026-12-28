@@ -926,8 +926,11 @@ void Store::addIssue(const Issue &issue)
 QList<Issue> Store::issues(std::optional<qint64> collectionId)
 {
     QList<Issue> list;
-    run(QStringLiteral("SELECT coleccion, fichero, ruta, tipo, detalle, fecha FROM incidencia "
-                       "WHERE coleccion = coalesce(?, coleccion) ORDER BY tipo, ruta"),
+    run(QStringLiteral("SELECT i.coleccion, i.fichero, i.ruta, i.tipo, i.detalle, i.fecha, f.tamano, "
+                       "f.firma_externa <> 0, f.estado <> 'desaparecido' AND f.accesible = 1 AND c.disponible = 1 "
+                       "FROM incidencia i CROSS JOIN coleccion c ON c.id = i.coleccion "
+                       "LEFT JOIN fichero f ON f.id = i.fichero "
+                       "WHERE i.coleccion = coalesce(?, i.coleccion) ORDER BY i.tipo, i.ruta"),
         { collectionId ? QVariant(*collectionId) : QVariant() }, [&](QSqlQuery &q) {
             Issue issue;
             issue.collectionId = q.value(0).toLongLong();
@@ -937,9 +940,19 @@ QList<Issue> Store::issues(std::optional<qint64> collectionId)
             issue.type = issueFromCode(q.value(3).toString()).value_or(IssueType::Corrupt);
             issue.details = q.value(4).toString();
             issue.date = q.value(5).toString();
+            // De uno que se ha quedado vacío, el catálogo recuerda el tamaño de antes.
+            issue.size = issue.type == IssueType::Empty ? 0 : q.value(6).toLongLong();
+            issue.external = q.value(7).toBool();
+            issue.removable = isBookFault(issue.type) && q.value(8).toBool();
             list.append(issue);
         });
     return list;
+}
+
+std::optional<IssueType> Store::fileIssue(qint64 fileId)
+{
+    return issueFromCode(
+        scalar(QStringLiteral("SELECT tipo FROM incidencia WHERE fichero = ? LIMIT 1"), { fileId }).toString());
 }
 
 // --- Búsqueda y consulta -----------------------------------------------------------------

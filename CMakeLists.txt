@@ -1,4 +1,5 @@
-# Libros — cataloga colecciones de libros electrónicos sin modificar nunca los ficheros.
+# Libros — cataloga colecciones de libros electrónicos sin modificar nunca los ficheros (solo quita los
+# que mande el usuario: repetidos o con algún problema).
 #
 # Tres capas: `modules/core` (catálogo, escáner, búsqueda) no conoce ningún formato ni
 # ninguna ventana; `modules/formats` lee los formatos y `modules/covers` saca las portadas;

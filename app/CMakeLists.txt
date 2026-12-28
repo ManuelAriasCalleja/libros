@@ -14,6 +14,8 @@ add_library(libros_gui STATIC
     src/BookModel.hpp
     src/BookPanel.cpp
     src/BookPanel.hpp
+    src/CleanupDialog.cpp
+    src/CleanupDialog.hpp
     src/CopyDialog.cpp
     src/CopyDialog.hpp
     src/CoverDelegate.cpp
@@ -41,6 +43,8 @@ add_library(libros_gui STATIC
     src/Opener.hpp
     src/PreferencesDialog.cpp
     src/PreferencesDialog.hpp
+    src/RemovalDialog.cpp
+    src/RemovalDialog.hpp
     src/ScanBar.cpp
     src/ScanBar.hpp
     src/SelectedRows.hpp
@@ -90,11 +94,12 @@ set_target_properties(libros PROPERTIES WIN32_EXECUTABLE TRUE)
 qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libros_es.ts
         translations/libros_de.ts translations/libros_fr.ts translations/libros_it.ts translations/libros_pt.ts
     SOURCES
-        src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CopyDialog.cpp
+        src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CleanupDialog.cpp src/CopyDialog.cpp
         src/CoverDelegate.cpp src/DuplicatesDialog.cpp
         src/EditDialog.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
-        src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/ScanBar.cpp src/Session.cpp src/Viewers.cpp src/main.cpp
+        src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/RemovalDialog.cpp src/ScanBar.cpp src/Session.cpp src/Viewers.cpp src/main.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Backups.cpp
+        ${PROJECT_SOURCE_DIR}/modules/core/src/Cleanup.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Export.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/FormatReader.cpp
         ${PROJECT_SOURCE_DIR}/modules/core/src/Library.cpp

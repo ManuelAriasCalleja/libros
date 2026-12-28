@@ -2,6 +2,23 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="es" sourcelanguage="es">
 <context>
+    <name>Library</name>
+    <message numerus="yes">
+        <source>No se han podido recuperar %Ln fichero(s): se borraron del todo, ya no están en la papelera o hay otro en su sitio.</source>
+        <translation>
+            <numerusform>No se ha podido recuperar %Ln fichero: se borró del todo, ya no está en la papelera o hay otro en su sitio.</numerusform>
+            <numerusform>No se han podido recuperar %Ln ficheros: se borraron del todo, ya no están en la papelera o hay otros en su sitio.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han quitado %Ln fichero(s), porque han cambiado o no se puede.</source>
+        <translation>
+            <numerusform>No se ha quitado %Ln fichero, porque ha cambiado o no se puede.</numerusform>
+            <numerusform>No se han quitado %Ln ficheros, porque han cambiado o no se puede.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>libros::BookModel</name>
     <message numerus="yes">
         <source>%1 y %Ln sitio(s) más</source>
@@ -32,6 +49,26 @@
         <translation>
             <numerusform>Este libro está en %Ln formato: %1.</numerusform>
             <numerusform>Este libro está en %Ln formatos: %1.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>libros::CleanupDialog</name>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>Sobra %Ln fichero, que ocupa %1.</numerusform>
+            <numerusform>Sobran %Ln ficheros, que ocupan %1.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>libros::CleanupModel</name>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln de %1</source>
+        <translation>
+            <numerusform>Sobra %Ln de %1</numerusform>
+            <numerusform>Sobran %Ln de %1</numerusform>
         </translation>
     </message>
 </context>
@@ -83,6 +120,16 @@
         <translation>
             <numerusform>Corregir %Ln libro</numerusform>
             <numerusform>Corregir %Ln libros</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>libros::IssuesDialog</name>
+    <message numerus="yes">
+        <source>Has marcado %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>Has marcado %Ln fichero, que ocupa %1.</numerusform>
+            <numerusform>Has marcado %Ln ficheros, que ocupan %1.</numerusform>
         </translation>
     </message>
 </context>
@@ -156,6 +203,58 @@
         <translation>
             <numerusform>Vas a decir que %Ln libro es uno solo. ¿Quieres seguir?</numerusform>
             <numerusform>Vas a decir que %Ln libros son uno solo. ¿Quieres seguir?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) repetido(s).</source>
+        <translation>
+            <numerusform>Quitado %Ln fichero repetido.</numerusform>
+            <numerusform>Quitados %Ln ficheros repetidos.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) con algún problema.</source>
+        <translation>
+            <numerusform>Quitado %Ln fichero con algún problema.</numerusform>
+            <numerusform>Quitados %Ln ficheros con algún problema.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>libros::RemovalDialog</name>
+    <message numerus="yes">
+        <source>Vas a mandar %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>Vas a mandar %Ln fichero a la papelera.</numerusform>
+            <numerusform>Vas a mandar %Ln ficheros a la papelera.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a borrar del todo %Ln fichero(s), porque donde está(n) no hay papelera: no se podrá(n) recuperar.</source>
+        <translation>
+            <numerusform>Vas a borrar del todo %Ln fichero, porque donde está no hay papelera: no se podrá recuperar.</numerusform>
+            <numerusform>Vas a borrar del todo %Ln ficheros, porque donde están no hay papelera: no se podrán recuperar.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) mandado %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>Se ha mandado %Ln fichero a la papelera.</numerusform>
+            <numerusform>Se han mandado %Ln ficheros a la papelera.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) borrado del todo %Ln fichero(s).</source>
+        <translation>
+            <numerusform>Se ha borrado del todo %Ln fichero.</numerusform>
+            <numerusform>Se han borrado del todo %Ln ficheros.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se ha(n) quitado %Ln fichero(s):</source>
+        <translation>
+            <numerusform>No se ha quitado %Ln fichero:</numerusform>
+            <numerusform>No se han quitado %Ln ficheros:</numerusform>
         </translation>
     </message>
 </context>

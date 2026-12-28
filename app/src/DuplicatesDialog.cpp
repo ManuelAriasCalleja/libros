@@ -231,12 +231,14 @@ DuplicatesDialog::DuplicatesDialog(Library &library, const QList<DuplicateGroup>
     none->setVisible(groups.size() > 1);
 
     auto *buttons = new QDialogButtonBox(this);
+    cleanup_ = buttons->addButton(tr("&Quitar los que sobran…"), QDialogButtonBox::ActionRole);
     group_ = buttons->addButton(QString(), QDialogButtonBox::ActionRole);
     buttons->addButton(tr("&Cerrar"), QDialogButtonBox::RejectRole);
     // Que un Intro despistado no haga nada.
     all->setAutoDefault(false);
     none->setAutoDefault(false);
     group_->setAutoDefault(false);
+    cleanup_->setAutoDefault(false);
     show->setAutoDefault(false);
     reject_->setAutoDefault(false);
 
@@ -258,6 +260,11 @@ DuplicatesDialog::DuplicatesDialog(Library &library, const QList<DuplicateGroup>
     connect(group_, &QPushButton::clicked, this, [this] {
         emit groupRequested(model_->checkedGroups());
         accept();
+    });
+    connect(cleanup_, &QPushButton::clicked, this, [this] {
+        const QList<QList<qint64>> checked = model_->checkedGroups();
+        accept();
+        emit cleanupRequested(checked);
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(model_, &DuplicatesModel::loaded, view_->viewport(), qOverload<>(&QWidget::update));
@@ -283,10 +290,11 @@ void DuplicatesDialog::update()
     const int count = model_->rowCount();
     text_->setText(count == 0
             ? tr("No hay ningún libro que parezca repetido.")
-            : tr("Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. "
-                 "No se borra nada y se puede deshacer. Desmarca los que no quieras agrupar."));
+            : tr("Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus "
+                 "ficheros. Al agrupar no se borra nada y se puede deshacer. Desmarca los que no sean el mismo."));
     group_->setText(tr("&Agrupar los marcados (%1)").arg(QLocale().toString(model_->checkedCount())));
     group_->setEnabled(model_->checkedCount() > 0);
+    cleanup_->setEnabled(model_->checkedCount() > 0);
     view_->setVisible(count > 0);
 }
 

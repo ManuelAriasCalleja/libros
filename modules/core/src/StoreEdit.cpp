@@ -14,6 +14,7 @@
 #include <QSet>
 #include <QSqlQuery>
 
+#include <algorithm>
 #include <array>
 
 namespace libros {
@@ -49,7 +50,7 @@ struct TypeName {
     const char *name;
 };
 
-constexpr std::array<TypeName, 10> typeNames { {
+constexpr std::array<TypeName, 12> typeNames { {
     { ChangeType::Edit, "corregir" },
     { ChangeType::Confirm, "confirmar" },
     { ChangeType::Reset, "restaurar" },
@@ -60,6 +61,8 @@ constexpr std::array<TypeName, 10> typeNames { {
     { ChangeType::RenameAuthor, "renombrar_autor" },
     { ChangeType::SaveSearch, "guardar_busqueda" },
     { ChangeType::DeleteSearch, "olvidar_busqueda" },
+    { ChangeType::Discard, "quitar_repetidos" },
+    { ChangeType::DiscardFaulty, "quitar_con_problemas" },
 } };
 
 QString typeCode(ChangeType type)
@@ -524,11 +527,13 @@ std::optional<Change> Store::topOf(const QString &table)
 {
     std::optional<Change> change;
     run(QStringLiteral("SELECT id, tipo, json_extract(datos, '$.n'), json_extract(datos, '$.t'), "
-                       "coalesce(json_extract(datos, '$.w'), 0) FROM %1 ORDER BY id DESC LIMIT 1").arg(table),
+                       "coalesce(json_extract(datos, '$.w'), 0), coalesce(json_extract(datos, '$.x'), 0) "
+                       "FROM %1 ORDER BY id DESC LIMIT 1")
+            .arg(table),
         {}, [&](QSqlQuery &q) {
             if (const auto type = typeFrom(q.value(1).toString()))
                 change = Change { q.value(0).toLongLong(), *type, q.value(2).toInt(), q.value(3).toString(),
-                    q.value(4).toLongLong() };
+                    q.value(4).toLongLong(), q.value(5).toInt() };
         });
     return change;
 }
@@ -537,7 +542,7 @@ std::optional<Change> Store::lastChange() { return topOf(QStringLiteral("histori
 
 std::optional<Change> Store::lastUndone() { return topOf(QStringLiteral("deshecho")); }
 
-std::optional<Change> Store::redo(qint64 id)
+std::optional<Change> Store::redo(qint64 id, const QList<Discarded> &discarded)
 {
     const std::optional<Change> undone = lastUndone();
     if (!undone || (id && undone->id != id))
@@ -595,6 +600,10 @@ std::optional<Change> Store::redo(qint64 id)
         case ChangeType::DeleteSearch:
             done = deleteSearch(toId(request[QStringLiteral("id")]));
             break;
+        case ChangeType::Discard:
+        case ChangeType::DiscardFaulty:
+            done = discardFiles(discarded) > 0;
+            break;
         }
     } catch (const Error &e) {
         // Si esto no se puede, tampoco lo que se hizo después. Si es que otro está escribiendo, luego se podrá.
@@ -608,7 +617,7 @@ std::optional<Change> Store::redo(qint64 id)
     return std::nullopt;
 }
 
-std::optional<Change> Store::undo(qint64 id)
+std::optional<Change> Store::undo(qint64 id, const QSet<qint64> &restored)
 {
     Transaction transaction(*this);
     const std::optional<Change> change = lastChange();
@@ -685,13 +694,48 @@ std::optional<Change> Store::undo(qint64 id)
             respellBack(names[i].toArray());
         break;
     }
-    case ChangeType::Group: {
+    case ChangeType::Group:
+    case ChangeType::Discard:
+    case ChangeType::DiscardFaulty: {
+        QJsonArray groups = data[QStringLiteral("grupos")].toArray();
+        if (removesFiles(change->type)) {
+            QSet<qint64> works;
+            const QJsonArray files = data[QStringLiteral("b")].toArray();
+            for (const QJsonValue &file : files) {
+                if (!restored.contains(toId(file[0])))
+                    continue;
+                works << toId(file[4]);
+                // Si su número es ahora de un fichero que está en otro sitio, ya lo verá el siguiente escaneo.
+                if (!scalar(QStringLiteral("SELECT 1 FROM fichero WHERE id = ? AND estado = 'desaparecido' "
+                                           "AND coleccion = ? AND ruta = ?"),
+                        { toId(file[0]), toId(file[2]), file[3].toString() })
+                         .isValid())
+                    continue;
+                run(QStringLiteral("UPDATE fichero SET estado = ?, reintentar = coalesce(?, reintentar), "
+                                   "desaparecido_desde = NULL WHERE id = ?"),
+                    { file[5].toString(QStringLiteral("presente")), variantOrNull(file[6]), toId(file[0]) });
+                const QJsonArray issues = file[7].toArray();
+                for (const QJsonValue &issue : issues)
+                    run(QStringLiteral("INSERT INTO incidencia (coleccion, fichero, ruta, tipo, detalle, fecha) "
+                                       "VALUES (?, ?, ?, ?, ?, ?)"),
+                        { toId(file[2]), toId(file[0]), file[3].toString(), issue[0].toString(), issue[1].toString(),
+                            issue[2].toString() });
+            }
+            // Un libro del que no ha vuelto nada se queda con el otro: separarlos sería perder de vista lo corregido.
+            QJsonArray back;
+            for (const QJsonValue &group : std::as_const(groups)) {
+                const QJsonArray before = group[QStringLiteral("f")].toArray();
+                if (std::any_of(before.cbegin(), before.cend(),
+                        [&](const QJsonValue &entry) { return works.contains(toId(entry[0])); }))
+                    back.append(group);
+            }
+            groups = back;
+        }
         // Al revés de como se hicieron, por si un libro estaba en dos grupos.
-        const QJsonArray groups = data[QStringLiteral("grupos")].toArray();
         for (qsizetype i = groups.size() - 1; i >= 0; --i)
             moveBack(groups[i]);
         // Si un fichero se ha vuelto a leer mientras estaban juntos, lo suyo no está puesto al día.
-        for (const QJsonValue &group : groups) {
+        for (const QJsonValue &group : std::as_const(groups)) {
             const QJsonArray before = group[QStringLiteral("f")].toArray();
             for (const QJsonValue &entry : before) {
                 if (isLive(toId(entry[0])) && sourceSignature(toId(entry[0])) != entry[1].toString())
@@ -791,16 +835,19 @@ std::optional<Change> Store::undo(qint64 id)
         indexWork(work);
     }
     run(QStringLiteral("DELETE FROM historial WHERE id = ?"), { change->id });
-    if (data.contains(QStringLiteral("r"))) {
+    // Si no ha vuelto ningún fichero, no hay nada que volver a quitar.
+    const bool nothingBack = removesFiles(change->type) && restored.isEmpty();
+    if (data.contains(QStringLiteral("r")) && !nothingBack) {
         QJsonObject undone;
-        for (const QString &key : { QStringLiteral("n"), QStringLiteral("t"), QStringLiteral("w"), QStringLiteral("r"), QStringLiteral("n_obras") }) {
+        for (const QString &key : { QStringLiteral("n"), QStringLiteral("t"), QStringLiteral("w"), QStringLiteral("r"),
+                 QStringLiteral("x"), QStringLiteral("n_obras") }) {
             if (data.contains(key))
                 undone.insert(key, data[key]);
         }
         run(QStringLiteral("INSERT INTO deshecho (fecha, tipo, datos) VALUES (?, ?, ?)"),
             { now(), typeCode(change->type), QString::fromUtf8(QJsonDocument(undone).toJson(QJsonDocument::Compact)) });
     } else {
-        // Se hizo con una versión que no apuntaba qué se pidió: ni esto, ni lo que se hizo después.
+        // O se hizo con una versión que no apuntaba qué se pidió: ni esto, ni lo que se hizo después.
         run(QStringLiteral("DELETE FROM deshecho"));
     }
     transaction.commit();

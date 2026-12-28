@@ -178,7 +178,7 @@ QString CopyDialog::stopText(const CopySummary &summary) const
         return tr("«%1» no deja guardar libros. Desconéctalo, vuelve a conectarlo e inténtalo otra vez.")
             .arg(device_.name);
     case CopySummary::Stop::InsideCollection:
-        return tr("La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca cambia nada en tus "
+        return tr("La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca añade nada a tus "
                   "colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se "
                   "borran.")
             .arg(device_.name, breakable(summary.collection));

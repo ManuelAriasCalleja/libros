@@ -154,6 +154,48 @@ falte ningún texto, que no se pierda ningún `%1` y que los atajos no se repita
 
 La captura del README (`docs/captura.png`) es de libros inventados.
 
+## Hecho: quitar ficheros repetidos
+
+Pedido por Manuel el 28 de diciembre de 2026, que cambió para ello E-6 e I-6. Con lo del apartado siguiente, es
+**la única excepción** a que los ficheros de libros no se tocan. Está en *Editar > Quitar ficheros repetidos* y en la
+lista de los repetidos.
+
+- `planCleanup` (en `Cleanup`) decide qué sobra de cada libro, sin tocar nada: los formatos que se marquen, si está
+  también en otro; los del mismo formato, menos el mejor (portada y tamaño); los idénticos, menos uno. Si dos
+  empatan en todo pero no son idénticos, se quedan los dos. Las traducciones y los otros números de una serie no
+  cuentan como el mismo libro. Lo que está en Calibre solo se quita si se marca aparte: Calibre no se entera.
+- Entran los libros que ya tienen varios ficheros y los repetidos sin duda; los que solo comparten ISBN, si el
+  usuario los marca en la lista de repetidos.
+- `cleanUp` comprueba cada fichero justo antes: que él y el que se queda siguen como se catalogaron, que el que se
+  queda se puede leer, que no son el mismo fichero visto por dos sitios y, si se quita por idéntico, que lo es byte a
+  byte. Ante la duda, no se quita y se dice por qué.
+- Va a la papelera del sistema (`Trash`). Donde no la hay se borra del todo, y solo si se avisó en la confirmación.
+  En Windows solo se cuenta con ella en los discos fijos: en los demás el sistema puede borrar sin decirlo.
+- El libro del fichero quitado se junta con el del que se queda, para no perder lo corregido. Deshacer devuelve lo
+  que siga en la papelera; rehacer lo vuelve a comprobar todo.
+- Las pruebas usan una papelera de mentira. La de verdad solo se prueba en Linux, con `XDG_DATA_HOME` en una carpeta
+  de prueba. **En Windows no se ha probado con una papelera de verdad**, ni con unidades de red.
+
+## Hecho: quitar los que tienen algún problema
+
+Pedido por Manuel el mismo día, según el tipo de problema (E-8). Está en la lista de libros con algún problema, a la que
+se llega desde el aviso de abajo.
+
+- Una casilla por problema, con cuántos hay, marca todos los suyos; también se marcan de uno en uno. De entrada no hay
+  ninguno marcado. La confirmación dice cuántos de cada problema.
+- Se ofrecen los vacíos, los estropeados, los protegidos y los que no corresponden a su tipo (`isBookFault`). Los que
+  fallan por el disco, un permiso, una carpeta o un nombre **no**: el libro puede estar bien. De los protegidos y los de
+  otro tipo se avisa de que quizá se abran con otro programa. Los de Calibre, aparte, como en los repetidos.
+- Aquí no se queda otro en su lugar, así que antes de quitar cada uno se comprueba que sigue como se catalogó y **se
+  vuelve a leer** (`currentIssue`, lo mismo que hace el escáner): si ya no le pasa lo mismo, se queda. Un volumen de un
+  comprimido partido se queda si están los demás.
+- Va por el mismo camino que los repetidos (`cleanUp`, papelera, historial). Es otra operación del historial,
+  `quitar_con_problemas`, y al deshacerla el fichero vuelve con su estado y su problema, sin escanear.
+- Lo común de los dos diálogos está en `RemovalDialog`.
+
+La letra de la línea de estado es algo mayor que la del resto (`ScanBar::setBaseFont`), también a petición suya. Si
+los avisos no caben al lado, bajan de línea.
+
 ## Descartada: fase 4, texto completo
 
 El usuario no quiere localizar libros por su contenido (2026-11-30). No hay código: la columna
@@ -198,6 +240,9 @@ Hecho:
   en `~/.local/opt/libros`, **nunca en `~/.local/share/libros`, que es la del catálogo**. Se prepara al
   lado y se cambia de golpe. No sustituye ni borra una carpeta que no lleve su marca, ni un icono que
   no sea suyo. `probar-instalador.sh` lo vigila, y corre como un usuario sin privilegios.
+- **Instalar lo compilado aquí** (`instalar-compilado.sh`): compila en Release y se lo pasa a `instalar.sh`, sin
+  bibliotecas, porque usa el Qt del sistema. Los lanzadores hechos a mano que abran lo de `build*` van a la papelera:
+  si no, el programa saldría dos veces. Con espacios en la ruta del código, Qt 6.8 no deja compilar.
 - **Licencia**: GPL versión 3, solo esa. Los paquetes llevan su texto y el de la LGPL, por Qt.
 - **«Acerca de»** como el de md-editor. La foto crece con la letra.
 - **Dos zooms**: la letra de todo el programa y el tamaño de las portadas de la lista (50-200 %), que

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "libros/Backups.hpp"
+#include "libros/Cleanup.hpp"
 #include "libros/DeviceCopy.hpp"
 #include "libros/Devices.hpp"
 #include "libros/Export.hpp"
@@ -89,6 +90,14 @@ public:
     // Para las pruebas, que no tienen un eReader. Se cambia antes de pedir nada.
     VolumeLister listVolumes = mountedVolumes;
 
+    // Quitar ficheros: los repetidos o, de `loadIssues`, los que tienen algún problema. Lo primero responde con
+    // `repeatedReady`: los de esos grupos, o todos. Lo segundo, siempre con `cleanupDone`, también si no se puede.
+    void loadRepeated(const QList<QList<qint64>> &groups = {});
+    void cleanUp(const QList<Discard> &discards);
+    void cancelCleanup();
+    // Para las pruebas, que no usan la papelera de verdad. Se cambia antes de pedir nada.
+    std::shared_ptr<Trash> trash = systemTrash();
+
     void addFolder(const QString &path);
     void moveCollection(qint64 id, const QString &path);
     void removeCollection(qint64 id);
@@ -135,6 +144,10 @@ signals:
     void copyProgress(const libros::CopyProgress &progress);
     void copyDone(const libros::CopySummary &summary);
 
+    void repeatedReady(const QList<libros::RepeatedBook> &books);
+    void cleanupProgress(const libros::CleanupProgress &progress);
+    void cleanupDone(const libros::CleanupSummary &summary);
+
     // Ha cambiado la lista de colecciones.
     void collectionsChanged();
 
@@ -156,6 +169,9 @@ private:
     void releaseMemorySoon();
     void change(std::function<int(Store &)> operation);
     void emitHistory(Store &store);
+    // Los que quitan ficheros, o los devuelven, van en el hilo del escaneo y después de pararlo.
+    void undoCleanup(qint64 changeId);
+    void redoCleanup(qint64 undoneId);
     void scanInBackground(qint64 collectionId);
     void finishScan();
     void backupIfDue();
@@ -167,6 +183,7 @@ private:
     // momento, en curso o en espera, y no a los que se pidan después.
     std::shared_ptr<std::atomic<bool>> cancel_ = std::make_shared<std::atomic<bool>>(false);
     std::shared_ptr<std::atomic<bool>> copyCancel_ = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> cleanupCancel_ = std::make_shared<std::atomic<bool>>(false);
     std::atomic<bool> closing_ { false };
     int scansPending_ = 0;
     bool backupFailed_ = false; // solo lo usa el hilo del escaneo

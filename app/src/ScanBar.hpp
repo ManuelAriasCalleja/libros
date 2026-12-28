@@ -4,6 +4,7 @@
 
 #include "libros/Scanner.hpp"
 
+#include <QBoxLayout>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QProgressBar>
@@ -32,6 +33,11 @@ public:
     // Cuántos libros parecen repetidos; 0, nada que decir.
     void setDuplicates(int groups);
     void retranslate();
+    // Con la letra algo mayor que la del resto: es lo que más cuesta leer, y hay quien ve mal.
+    void setBaseFont(const QFont &font);
+
+    // Sin contar con que quepa todo en una línea: si no, los avisos ensancharían la ventana.
+    QSize minimumSizeHint() const override;
 
     QString messageText() const { return message_->text(); }
     QLabel *undoLabel() const { return undo_; }
@@ -45,8 +51,18 @@ signals:
     void undoRequested();
     void redoRequested();
 
+protected:
+    bool event(QEvent *event) override;
+
 private:
     void updateIssues();
+    // Los avisos, al lado de lo demás si caben, y si no debajo.
+    void arrange();
+
+    QBoxLayout *rows_;
+    QBoxLayout *notices_;
+    QWidget *work_;
+    QWidget *noticesBox_;
 
     QLabel *count_;
     QLabel *message_;

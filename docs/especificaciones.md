@@ -4,7 +4,7 @@
 
 ## 1. Objetivo y alcance
 
-Libros es una aplicación de escritorio en C++ que cataloga varias colecciones de libros electrónicos y permite encontrarlos al instante, sin modificar nunca los ficheros del usuario.
+Libros es una aplicación de escritorio en C++ que cataloga varias colecciones de libros electrónicos y permite encontrarlos al instante, sin modificar nunca los ficheros del usuario. Solo quita los que él mande quitar: repetidos (E-6) o con algún problema (E-8).
 
 La primera versión incluye:
 
@@ -58,12 +58,12 @@ El escaneo recorre las colecciones en segundo plano y deja el catálogo al día 
 - **E-3. Incremental.** Un reescaneo solo procesa altas, bajas y ficheros cuyo tamaño o fecha de modificación hayan cambiado.
 - **E-4. Huella de contenido.** Cada fichero tiene una huella rápida (tamaño más los bloques inicial y final). La huella completa solo se calcula cuando dos ficheros coinciden en la rápida.
 - **E-5. Movimientos.** Un fichero que desaparece de una ruta y aparece en otra con la misma huella se trata como movido: conserva sus metadatos corregidos y sus etiquetas.
-- **E-6. Duplicados.** Los ficheros con la misma huella completa se marcan como duplicados exactos. El programa los muestra; no los borra.
+- **E-6. Duplicados.** Los ficheros con la misma huella completa se marcan como duplicados exactos. El programa los muestra; no borra ninguno por su cuenta. Si el usuario lo pide, quita los que sobran de un libro repetido: los que están en los formatos que él diga, si el libro está también en otro; los del mismo formato, menos el que tiene portada o el más grande; o los idénticos, menos uno. Antes enseña cuáles y pide confirmación, y de cada libro queda siempre al menos un fichero. Van a la papelera del sistema; donde no la haya, se borran del todo, avisando antes.
 - **E-7. Segundo plano.** El escaneo muestra progreso, se puede cancelar y se reanuda donde se quedó. Los libros aparecen en la lista según se van encontrando.
-- **E-8. Tolerancia a fallos.** Un fichero ilegible, corrupto o protegido se anota en un informe y el escaneo continúa.
+- **E-8. Tolerancia a fallos.** Un fichero ilegible, corrupto o protegido se anota en un informe y el escaneo continúa. Desde ese informe el usuario puede quitarlos según lo que les pase: los vacíos, los estropeados, los protegidos contra copia y los que no corresponden a su tipo; todos los de un mismo problema, o de uno en uno. No se ofrece cuando lo que falla es el disco, un permiso, una carpeta o un nombre, porque el libro puede estar bien. Se confirman y van a la papelera como los repetidos (E-6).
 - **E-9. Colecciones no disponibles.** Si la carpeta raíz no es accesible, sus libros siguen en el catálogo marcados como no disponibles. Nunca se interpretan como borrados.
 - **E-10. Disparo.** Se escanea al añadir una colección, al arrancar el programa y cuando el usuario pulsa "Actualizar". No hay vigilancia continua de ficheros.
-- **E-11. Solo lectura.** El escaneo abre los ficheros en modo lectura y no crea nada dentro de las colecciones.
+- **E-11. Solo lectura.** El escaneo abre los ficheros en modo lectura y no crea nada dentro de las colecciones. Lo único que las cambia es quitar repetidos (E-6) o ficheros con algún problema (E-8).
 
 ## 5. Metadatos
 
@@ -100,8 +100,8 @@ La interfaz debe poder usarse sin leer ninguna ayuda y sin tomar ninguna decisi�
 - **I-3. Ficha del libro.** Portada, metadatos, formatos disponibles, y los botones "Abrir" y "Mostrar en carpeta".
 - **I-4. Apertura.** "Abrir" lanza el fichero con la aplicación asociada en el sistema.
 - **I-5. Mensajes.** Sin códigos de error, rutas largas ni términos técnicos. Ejemplo: "No se han podido leer 12 libros. Ver lista".
-- **I-6. Nada destructivo.** Ninguna acción de la interfaz borra, mueve ni modifica ficheros de libros. "Quitar colección" elimina solo sus datos del catálogo y lo dice expresamente.
-- **I-7. Deshacer.** Las ediciones de metadatos, fusiones de autores y agrupaciones se pueden deshacer.
+- **I-6. Nada destructivo.** Ninguna acción de la interfaz borra, mueve ni modifica ficheros de libros, con una sola excepción: quitar los que el usuario elija, repetidos (E-6) o con algún problema (E-8). "Quitar colección" elimina solo sus datos del catálogo y lo dice expresamente.
+- **I-7. Deshacer.** Las ediciones de metadatos, fusiones de autores y agrupaciones se pueden deshacer. Quitar ficheros, también, mientras los ficheros sigan en la papelera; lo borrado del todo, no.
 - **I-8. Accesibilidad.** Tamaño de letra ajustable, manejo completo con teclado y respeto del tema claro u oscuro del sistema.
 - **I-9. Opciones avanzadas.** Todo lo que no sea imprescindible queda en un diálogo de preferencias aparte, con valores por defecto válidos.
 
@@ -166,7 +166,7 @@ flowchart TD
     almacen -- lee y escribe --> catalogo
 ```
 
-Las flechas indican quién usa a quién. Los ficheros de libros solo se leen; todo lo que el programa escribe va al catálogo y a la caché.
+Las flechas indican quién usa a quién. Los ficheros de libros solo se leen, salvo al quitar los que manda el usuario (E-6, E-8); todo lo que el programa escribe va al catálogo y a la caché.
 
 Reglas de dependencia:
 

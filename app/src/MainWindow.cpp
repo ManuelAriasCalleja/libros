@@ -1,5 +1,6 @@
 #include "MainWindow.hpp"
 
+#include "CleanupDialog.hpp"
 #include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DuplicatesDialog.hpp"
@@ -501,6 +502,10 @@ void MainWindow::buildMenus()
         duplicatesWanted_ = true;
         library_.loadDuplicates();
     });
+    cleanupAction_ = editMenu_->addAction(QString(), this, [this] {
+        cleanupWanted_ = true;
+        library_.loadRepeated();
+    });
     authorsAction_ = editMenu_->addAction(QString(), this, &MainWindow::showAuthors);
     editMenu_->addSeparator();
     saveSearchAction_ = editMenu_->addAction(QString(), this, &MainWindow::saveCurrentSearch);
@@ -690,6 +695,10 @@ void MainWindow::connectLibrary()
             showDuplicates(groups);
         duplicatesWanted_ = false;
     });
+    connect(&library_, &Library::repeatedReady, this, [this](const QList<RepeatedBook> &books) {
+        if (std::exchange(cleanupWanted_, false))
+            showCleanup(books);
+    });
     connect(&library_, &Library::authorsReady, this,
         [this](const QList<AuthorInfo> &authors, const QList<QList<qint64>> &similar) {
             if (authors_)
@@ -762,7 +771,7 @@ void MainWindow::retranslate()
             .arg(tr("Tus libros, en un solo sitio").toHtmlEscaped(),
                 tr("Elige la carpeta donde están y podrás buscarlos todos a la vez.").toHtmlEscaped()));
     welcomeButton_->setText(tr("Añadir carpeta de libros"));
-    welcomeNote_->setText(tr("El programa no mueve, cambia ni borra ningún libro."));
+    welcomeNote_->setText(tr("El programa no cambia tus libros, ni quita ninguno si no se lo pides."));
     search_->setPlaceholderText(tr("Buscar por título, autor, serie…"));
     search_->setAccessibleName(tr("Buscar"));
     orderLabel_->setText(tr("&Ordenar por"));
@@ -794,6 +803,7 @@ void MainWindow::retranslate()
     groupAction_->setText(tr("&Agrupar: son el mismo libro"));
     splitAction_->setText(tr("&Separar: no son el mismo libro"));
     duplicatesAction_->setText(tr("Libros &repetidos…"));
+    cleanupAction_->setText(tr("&Quitar ficheros repetidos…"));
     authorsAction_->setText(tr("A&utores…"));
     saveSearchAction_->setText(tr("&Guardar esta búsqueda…"));
     forgetMenu_->setTitle(tr("&Olvidar una búsqueda guardada"));
@@ -832,6 +842,7 @@ void MainWindow::applyFont()
     const Place place(list_);
     if (font != QApplication::font())
         QApplication::setFont(font);
+    bar_->setBaseFont(font);
     table_->verticalHeader()->setDefaultSectionSize(QFontMetrics(font).height() + 8);
     fitGrid();
     place.restore();
@@ -1037,8 +1048,9 @@ bool MainWindow::confirmRestore(const QString &reason, const Backup &backup)
 
 void MainWindow::showIssues(const QList<Issue> &issues)
 {
-    auto *dialog = new IssuesDialog(issues, this);
+    auto *dialog = new IssuesDialog(library_, issues, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->confirm = [this](const QString &text, const QString &button) { return askConfirmation(text, button); };
     connect(dialog, &IssuesDialog::showRequested, this,
         [this](qint64 file) { library_.prepareOpen(file, OpenMode::ShowInFolder); });
     dialog->open();
@@ -1258,10 +1270,22 @@ void MainWindow::showDuplicates(const QList<DuplicateGroup> &groups)
     });
     connect(dialog, &DuplicatesDialog::rejectRequested, this,
         [this](const QList<QList<qint64>> &ids) { library_.reject(ids); });
+    connect(dialog, &DuplicatesDialog::cleanupRequested, this, [this](const QList<QList<qint64>> &ids) {
+        cleanupWanted_ = true;
+        library_.loadRepeated(ids);
+    });
     connect(dialog, &DuplicatesDialog::showRequested, this, [this, dialog](qint64 id) {
         dialog->reject();
         showWork(id);
     });
+    dialog->open();
+}
+
+void MainWindow::showCleanup(const QList<RepeatedBook> &books)
+{
+    auto *dialog = new CleanupDialog(library_, books, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->confirm = [this](const QString &text, const QString &button) { return askConfirmation(text, button); };
     dialog->open();
 }
 
@@ -1303,9 +1327,16 @@ void MainWindow::showWork(qint64 workId)
 
 void MainWindow::onChanged(const Change &change, bool undone)
 {
-    bar_->showChange(describe(change, undone), undone ? ScanBar::Link::Redo : ScanBar::Link::Undo);
-    // Al agrupar, el libro que se estaba viendo puede ser ahora parte de otro.
-    if (change.work && selectionStamp_ == askedAt_)
+    // Lo que se ha borrado del todo no se puede deshacer: ni se ofrece.
+    const bool forGood = removesFiles(change.type) && change.lost == change.count;
+    bar_->showChange(describe(change, undone),
+        undone        ? ScanBar::Link::Redo
+            : forGood ? ScanBar::Link::None
+                      : ScanBar::Link::Undo);
+    // Al agrupar, el libro que se estaba viendo puede ser ahora parte de otro. El de un fichero con algún problema que se
+    // ha quitado, en cambio, no estará.
+    const bool gone = change.type == ChangeType::DiscardFaulty && !undone;
+    if (change.work && !gone && selectionStamp_ == askedAt_)
         wantedWork_ = change.work;
     refresh();
     library_.loadDuplicates();
@@ -1347,6 +1378,12 @@ QString MainWindow::describe(const Change &change, bool undone) const
         break;
     case ChangeType::DeleteSearch:
         text = tr("Olvidada la búsqueda «%1».").arg(change.name);
+        break;
+    case ChangeType::Discard:
+        text = tr("Quitado(s) %Ln fichero(s) repetido(s).", nullptr, n);
+        break;
+    case ChangeType::DiscardFaulty:
+        text = tr("Quitado(s) %Ln fichero(s) con algún problema.", nullptr, n);
         break;
     }
     return undone ? tr("Deshecho: %1").arg(text) : text;

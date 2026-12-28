@@ -1,4 +1,4 @@
-// Los libros que parecen repetidos (M-6): se agrupan los que el usuario diga.
+// Los libros que parecen repetidos (M-6): se agrupan los que el usuario diga, o se quita lo que sobra de ellos.
 #pragma once
 
 #include "libros/Library.hpp"
@@ -64,10 +64,13 @@ public:
     QTreeView *view() const { return view_; }
     QPushButton *groupButton() const { return group_; }
     QPushButton *rejectButton() const { return reject_; }
+    QPushButton *cleanupButton() const { return cleanup_; }
 
 signals:
     void groupRequested(const QList<QList<qint64>> &groups);
     void rejectRequested(const QList<QList<qint64>> &groups);
+    // Elegir qué sobra de esos: se hace en otro diálogo, y este se cierra.
+    void cleanupRequested(const QList<QList<qint64>> &groups);
     void showRequested(qint64 workId);
 
 private:
@@ -78,6 +81,7 @@ private:
     QLabel *text_;
     QPushButton *group_;
     QPushButton *reject_;
+    QPushButton *cleanup_;
 };
 
 } // namespace libros

@@ -3,6 +3,7 @@
 #include "../../modules/core/tests/TimeLimit.hpp"
 #include "AuthorsDialog.hpp"
 #include "BackupsDialog.hpp"
+#include "CleanupDialog.hpp"
 #include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DesktopEntries.hpp"
@@ -88,6 +89,21 @@ struct FakeOpener : Opener {
     }
 };
 
+// Una carpeta que hace de papelera: las pruebas no usan la de verdad.
+struct FakeTrash : Trash {
+    QString folder;
+    bool available = true;
+    int moved = 0;
+    bool isAvailable(const QString &) override { return available; }
+    std::optional<QString> move(const QString &path) override
+    {
+        QDir().mkpath(folder);
+        const QString target = QStringLiteral("%1/%2").arg(folder).arg(++moved);
+        return QFile::rename(path, target) ? std::optional(target) : std::nullopt;
+    }
+    bool restore(const QString &trashed, const QString &path) override { return QFile::rename(trashed, path); }
+};
+
 // Que se cumpla y se siga cumpliendo. Al cambiar de tamaño, Qt recoloca la lista de portadas 100 ms después, y entre
 // eso y volver al sitio hay un instante en que no está: mirar una sola vez, tras un rato fijo, puede caer justo ahí.
 bool settles(const std::function<bool()> &condition)
@@ -111,6 +127,7 @@ struct Fixture {
     std::unique_ptr<Library> library;
     std::unique_ptr<Settings> settings;
     FakeOpener opener;
+    std::shared_ptr<FakeTrash> trash = std::make_shared<FakeTrash>();
     std::unique_ptr<MainWindow> window;
     QStringList errors;
     QStringList questions;
@@ -140,6 +157,8 @@ struct Fixture {
         library = std::make_unique<Library>(path(QStringLiteral("datos/c.sqlite")), readers);
         // Nunca los de verdad: las pruebas no escriben en lo que haya conectado.
         library->listVolumes = [this] { return volumes; };
+        trash->folder = path(QStringLiteral("papelera"));
+        library->trash = trash;
         settings = std::make_unique<Settings>(path(QStringLiteral("ajustes.ini")));
         window = std::make_unique<MainWindow>(*library, *covers, *settings, opener);
         window->askFolder = [this] { return folder; };
@@ -708,15 +727,146 @@ private slots:
     // Con decenas de miles de problemas, abrir la lista no para la ventana (NF-7).
     void manyIssuesOpenAtOnce()
     {
+        Fixture f;
+        f.start();
         QList<Issue> issues(50000);
-        for (Issue &issue : issues)
-            issue.path = QStringLiteral("Carpeta/libro.epub");
+        for (qsizetype i = 0; i < issues.size(); ++i) {
+            issues[i].path = QStringLiteral("Carpeta/libro.epub");
+            issues[i].fileId = i + 1;
+            issues[i].removable = true;
+        }
         QElapsedTimer timer;
         timer.start();
-        IssuesDialog dialog(issues);
+        IssuesDialog dialog(*f.library, issues);
         dialog.show();
         QTest::qWait(1);
         QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QString::number(timer.elapsed())));
+        // Ni marcarlos todos.
+        timer.start();
+        dialog.typeBox(IssueType::Corrupt)->click();
+        QTest::qWait(1);
+        QVERIFY2(timer.elapsed() < allowed(300), qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(dialog.model()->discards().size(), issues.size());
+    }
+
+    // Por el problema o de uno en uno; los que no se pueden quitar no llevan casilla, y los de Calibre van aparte.
+    void issuesAreChosenByProblem()
+    {
+        Fixture f;
+        f.start();
+        QList<Issue> issues;
+        const auto add = [&](IssueType type, bool external = false) {
+            Issue issue;
+            issue.type = type;
+            issue.fileId = issues.size() + 1;
+            issue.path = QStringLiteral("Sur/%1.epub").arg(issues.size() + 1);
+            issue.size = 1024;
+            issue.removable = isBookFault(type);
+            issue.external = external;
+            issues.append(issue);
+        };
+        add(IssueType::Corrupt);
+        add(IssueType::Corrupt);
+        add(IssueType::Corrupt, true);
+        add(IssueType::Protected);
+        add(IssueType::NoPermission);
+        IssuesDialog dialog(*f.library, issues);
+        IssuesModel *model = dialog.model();
+        QCheckBox *corrupt = dialog.typeBox(IssueType::Corrupt);
+        QCheckBox *locked = dialog.typeBox(IssueType::Protected);
+        QVERIFY(corrupt && locked);
+        QVERIFY(!dialog.typeBox(IssueType::NoPermission) && !dialog.typeBox(IssueType::Empty));
+        const auto files = [&] {
+            QList<qint64> out;
+            const QList<Discard> discards = model->discards();
+            for (const Discard &discard : discards)
+                out << discard.file;
+            return out;
+        };
+        const auto check = [&](int row, Qt::CheckState state) {
+            return model->setData(model->index(row, 0), state, Qt::CheckStateRole);
+        };
+        // De entrada, nada marcado.
+        QVERIFY(files().isEmpty() && !dialog.removeButton()->isEnabled());
+        QVERIFY(corrupt->text().endsWith(QStringLiteral("(2)")));
+        QVERIFY(dialog.noteText().contains(QStringLiteral("protegidos")));
+        QVERIFY(dialog.noteText().contains(QStringLiteral("un permiso")));
+
+        corrupt->click();
+        QCOMPARE(files(), (QList<qint64> { 1, 2 }));
+        QVERIFY(dialog.removeButton()->isEnabled());
+        QVERIFY(check(0, Qt::Unchecked));
+        QCOMPARE(corrupt->checkState(), Qt::PartiallyChecked);
+        corrupt->click();
+        QCOMPARE(corrupt->checkState(), Qt::Checked);
+        QCOMPARE(files(), (QList<qint64> { 1, 2 }));
+
+        // Sin casilla.
+        QVERIFY(!check(2, Qt::Checked) && !check(4, Qt::Checked));
+        QVERIFY(!model->index(4, 0).data(Qt::CheckStateRole).isValid());
+        // Estaban todos los estropeados: los de Calibre también, y al revés.
+        dialog.externalBox()->click();
+        QCOMPARE(files(), (QList<qint64> { 1, 2, 3 }));
+        QVERIFY(corrupt->text().endsWith(QStringLiteral("(3)")));
+        dialog.externalBox()->click();
+        QCOMPARE(files(), (QList<qint64> { 1, 2 }));
+        QCOMPARE(corrupt->checkState(), Qt::Checked);
+        corrupt->click();
+        QVERIFY(files().isEmpty());
+        QVERIFY(check(3, Qt::Checked));
+        QCOMPARE(locked->checkState(), Qt::Checked);
+        QCOMPARE(files(), QList<qint64> { 4 });
+        QVERIFY(model->discards().first().issue == IssueType::Protected);
+    }
+
+    // De la lista a la papelera, y vuelta: solo los del problema elegido.
+    void booksWithProblemsGoToTheTrash()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("libros/Sur/roto.epub"), "PK\x03\x04" + QByteArray(100, 'x'));
+        f.write(QStringLiteral("libros/Sur/otro.epub"), "PK\x03\x04" + QByteArray(200, 'y'));
+        f.write(QStringLiteral("libros/Sur/vacío.epub"), {});
+        f.startWithBooks(6);
+        const auto before = f.snapshot();
+        const auto open = [&] {
+            emit f.window->scanBar()->issuesRequested();
+            return f.dialog<IssuesDialog>();
+        };
+        auto *dialog = open();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->model()->rowCount(), 3);
+        dialog->typeBox(IssueType::Corrupt)->click();
+
+        f.answer = false;
+        dialog->removeButton()->click();
+        QCOMPARE(f.questions.size(), 1);
+        QVERIFY2(f.questions.first().contains(QStringLiteral("2 fichero(s) a la papelera")), qPrintable(f.questions.first()));
+        QVERIFY(f.questions.first().contains(QStringLiteral("El fichero está estropeado: 2")));
+        QCOMPARE(f.snapshot(), before);
+        f.answer = true;
+        dialog->removeButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->isFinished(), 15000);
+        QVERIFY2(dialog->text().contains(QStringLiteral("mandado 2 fichero")), qPrintable(dialog->text()));
+        QVERIFY(dialog->keptList()->isHidden() && !dialog->table()->isVisible());
+        dialog->reject();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 4, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.undoText().contains(QStringLiteral("con algún problema")), 15000);
+        QCOMPARE(f.trash->moved, 2);
+        QCOMPARE(f.snapshot().size(), before.size() - 2);
+
+        f.undo();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 6, 15000);
+        auto after = f.snapshot();
+        after.insert(f.path(QStringLiteral("libros/Sur")), before.value(f.path(QStringLiteral("libros/Sur"))));
+        QCOMPARE(after, before);
+        // El problema vuelve con ellos, sin tener que escanear.
+        QTRY_VERIFY(!f.window->findChild<IssuesDialog *>());
+        dialog = open();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->model()->rowCount(), 3);
+        dialog->reject();
+        QVERIFY(f.errors.isEmpty());
     }
 
     // Contar lo elegido da lo mismo que preguntárselo a Qt, y con todo elegido no se nota.
@@ -1550,6 +1700,132 @@ private slots:
         QCOMPARE(f.snapshot(), before);
         f.undo();
         QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 5, 15000);
+    }
+
+    // Del menú a la papelera, y vuelta: se ve qué se quita, se pregunta, se dice y se deshace.
+    void repeatedFilesGoToTheTrash()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.book(QStringLiteral("Sur/otra.epub"), QStringLiteral("EL FARO"), QStringLiteral("Julio Ferrán"));
+        QVERIFY(QFile::copy(
+            f.path(QStringLiteral("libros/Sur/otra.epub")), f.path(QStringLiteral("libros/Sur/copia.epub"))));
+        f.startWithBooks(5);
+        const auto before = f.snapshot();
+        f.action(QStringLiteral("Quitar ficheros repetidos…"))->trigger();
+        auto *dialog = f.dialog<CleanupDialog>();
+        QVERIFY(dialog);
+        // De entrada, solo los idénticos.
+        QCOMPARE(dialog->model()->discards().size(), 1);
+        QVERIFY(dialog->externalBox()->isHidden() && dialog->formatsBox()->isHidden());
+        dialog->identicalBox()->setChecked(false);
+        QVERIFY(!dialog->removeButton()->isEnabled());
+        dialog->identicalBox()->setChecked(true);
+        // Un libro desmarcado no se toca, aunque cambien las reglas.
+        const QModelIndex book = dialog->model()->index(0, 0);
+        QCOMPARE(dialog->model()->rowCount(book), 3);
+        dialog->model()->setData(book, Qt::Unchecked, Qt::CheckStateRole);
+        dialog->sameFormatBox()->setChecked(true);
+        QVERIFY(!dialog->removeButton()->isEnabled());
+        dialog->model()->setData(dialog->model()->index(0, 0), Qt::Checked, Qt::CheckStateRole);
+        dialog->sameFormatBox()->setChecked(false);
+
+        f.answer = false;
+        dialog->removeButton()->click();
+        QCOMPARE(f.questions.size(), 1);
+        QVERIFY(f.questions.first().contains(QStringLiteral("a la papelera")));
+        QVERIFY(!f.questions.first().contains(QStringLiteral("del todo")));
+        QCOMPARE(f.snapshot(), before);
+        f.answer = true;
+        dialog->removeButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->isFinished(), 15000);
+        QVERIFY2(dialog->text().contains(QStringLiteral("mandado 1 fichero")), qPrintable(dialog->text()));
+        QVERIFY(dialog->keptList()->isHidden());
+        QCOMPARE(f.trash->moved, 1);
+        dialog->reject();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 4, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.undoText().contains(QStringLiteral("Quitado(s) 1 fichero(s)")), 15000);
+        QCOMPARE(f.snapshot().size(), before.size() - 1);
+        f.undo();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 5, 15000);
+        // De la carpeta cambia la fecha; de los ficheros, nada.
+        auto after = f.snapshot();
+        after.insert(f.path(QStringLiteral("libros/Sur")), before.value(f.path(QStringLiteral("libros/Sur"))));
+        QCOMPARE(after, before);
+        // Rehacerlo lo vuelve a mandar, y al escanear no es ninguna novedad.
+        emit f.window->scanBar()->undoLabel()->linkActivated(QStringLiteral("rehacer"));
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 4, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(f.trash->moved, 2, 15000);
+        f.library->scanAll();
+        QTRY_VERIFY_WITH_TIMEOUT(!f.library->isScanning(), 15000);
+        QCOMPARE(f.window->model()->rowCount(), 4);
+        QVERIFY(!f.window->scanBar()->messageText().contains(QStringLiteral("ya no está")));
+        QVERIFY(f.errors.isEmpty());
+    }
+
+    // De los repetidos marcados, y donde no hay papelera: se avisa antes, y luego no se ofrece deshacer.
+    void withoutTrashTheyAreDeletedForGood()
+    {
+        Fixture f;
+        f.trash->available = false;
+        f.threeBooks();
+        QVERIFY(
+            QFile::copy(f.path(QStringLiteral("libros/Norte/uno.epub")), f.path(QStringLiteral("libros/copia.epub"))));
+        f.startWithBooks(4);
+        const auto files = f.snapshot();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->scanBar()->duplicatesLabel()->isVisible(), 15000);
+        emit f.window->scanBar()->duplicatesLabel()->linkActivated(QStringLiteral("lista"));
+        auto *duplicates = f.dialog<DuplicatesDialog>();
+        QVERIFY(duplicates && duplicates->cleanupButton()->isEnabled());
+        duplicates->cleanupButton()->click();
+        auto *dialog = f.dialog<CleanupDialog>();
+        QVERIFY(dialog);
+        QVERIFY(dialog->model()->discards().value(0).permanent);
+        dialog->removeButton()->click();
+        QVERIFY(f.questions.value(0).contains(QStringLiteral("Vas a borrar del todo 1 fichero")));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->isFinished(), 15000);
+        QVERIFY(dialog->text().contains(QStringLiteral("borrado del todo 1 fichero")));
+        dialog->reject();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 3, 15000);
+        QTRY_VERIFY(f.undoText().contains(QStringLiteral("Quitado")));
+        QVERIFY(!f.undoText().contains(QStringLiteral("deshacer")));
+        QCOMPARE(f.trash->moved, 0);
+        QCOMPARE(f.snapshot().size(), files.size() - 1);
+    }
+
+    void withNothingRepeatedItSaysSo()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.action(QStringLiteral("Quitar ficheros repetidos…"))->trigger();
+        auto *dialog = f.dialog<CleanupDialog>();
+        QVERIFY(dialog);
+        QVERIFY(dialog->removeButton()->isHidden());
+        QVERIFY(dialog->text().contains(QStringLiteral("No hay ningún libro repetido")));
+        dialog->reject();
+    }
+
+    // Los avisos de abajo se leen mejor que el resto, y con la letra grande no ensanchan la ventana: bajan de línea.
+    void theStatusLineIsEasyToRead()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("libros/Sur/roto.epub"), "PK\x03\x04" + QByteArray(100, 'x'));
+        f.book(QStringLiteral("Sur/otra.epub"), faro, QStringLiteral("Julio Ferrán"));
+        f.startWithBooks(5);
+        const ScanBar *bar = f.window->scanBar();
+        QTRY_VERIFY_WITH_TIMEOUT(bar->duplicatesLabel()->isVisible(), 15000);
+        QVERIFY(bar->duplicatesLabel()->font().pointSizeF() > QApplication::font().pointSizeF() * 1.1);
+        const int minimum = bar->minimumSizeHint().width();
+        const int before = bar->height();
+        f.window->resize(700, 600);
+        QTRY_VERIFY(bar->height() > before);
+        QVERIFY(minimum < bar->duplicatesLabel()->sizeHint().width() * 2);
+        const QRect notice(bar->duplicatesLabel()->mapTo(bar, QPoint()), bar->duplicatesLabel()->size());
+        QVERIFY(bar->rect().contains(notice));
+        f.window->resize(1600, 600);
+        QTRY_COMPARE(bar->height(), before);
     }
 
     void rejectedRepetitionsAreForgotten()

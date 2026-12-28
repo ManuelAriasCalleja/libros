@@ -1,7 +1,7 @@
 # Libros
 
 A desktop catalog for e-book collections: it finds any book instantly, wherever it is,
-and **never modifies your book files**. For Windows and Linux, in English,
+and **never modifies your book files**, or removes any unless you ask it to. For Windows and Linux, in English,
 Spanish, German, French, Italian and Portuguese.
 
 [![Latest release](https://img.shields.io/github/v/release/ManuelAriasCalleja/libros)](https://github.com/ManuelAriasCalleja/libros/releases/latest)
@@ -36,6 +36,11 @@ same six languages; the Linux installer, in English and Spanish.
   never overwrites them.
 - **Find duplicates**, group them, and merge different spellings of the same author. Nothing is grouped without
   asking you.
+- **Remove duplicate files** in bulk: the formats you do not want, all but the one with a cover or the largest, or
+  all but one of the identical ones. You see the list first, and at least one file of each book always stays. They go
+  to the trash; where there is none, such as network folders, they are deleted for good, and the program warns you first.
+- **Remove files with problems** by kind of problem: empty, damaged, copy-protected, or not what their type says. They
+  are read again just before, and the same rules apply: you see the list first, and they go to the trash.
 - **Undo and redo**, even after closing the program.
 - **Copy to an e-reader** connected as a USB drive: Kindle, Kobo, PocketBook, Tolino or Nook. Files are not
   converted, and devices that connect through MTP, such as recent Kindles, are not supported.
@@ -119,6 +124,13 @@ Windows it is downloaded when configuring). On Debian and Ubuntu:
 sudo apt install cmake ninja-build qt6-base-dev qt6-tools-dev qt6-l10n-tools libqt6sql6-sqlite zlib1g-dev
 cmake --preset release && cmake --build build-release && ctest --preset release
 build-release/app/libros
+```
+
+On Linux, this compiles whatever has changed and installs it in `~/.local/opt/libros`, with its icon in the menu and on
+the desktop. Run it again to update, or with `--uninstall` to remove it:
+
+```bash
+packaging/linux/instalar-compilado.sh
 ```
 
 ### Making the installers

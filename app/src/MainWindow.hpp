@@ -116,6 +116,7 @@ private:
     void groupSelected();
     void splitCurrent();
     void showDuplicates(const QList<DuplicateGroup> &groups);
+    void showCleanup(const QList<RepeatedBook> &books);
     void showAuthors();
     void saveCurrentSearch();
     void applySavedSearch(const SavedSearch &search);
@@ -192,6 +193,7 @@ private:
     QAction *groupAction_;
     QAction *splitAction_;
     QAction *duplicatesAction_;
+    QAction *cleanupAction_;
     QAction *authorsAction_;
     QAction *saveSearchAction_;
     QAction *coversAction_;
@@ -222,6 +224,7 @@ private:
     QStringList formats_; // los que hay en el catálogo
     bool issuesWanted_ = false;
     bool duplicatesWanted_ = false;
+    bool cleanupWanted_ = false;
     std::optional<DuplicateGroup> duplicatesOf_; // los del libro de la ficha, tal como los da ella
     qint64 duplicatesFor_ = 0;
     bool editWanted_ = false;

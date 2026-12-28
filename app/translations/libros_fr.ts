@@ -21,7 +21,7 @@
     </message>
     <message>
         <source>No se ha podido recuperar la copia: no se puede escribir en la carpeta del catálogo.</source>
-        <translation>La sauvegarde n’a pas pu être restaurée : le dossier du catalogue n’est pas accessible en écriture.</translation>
+        <translation>La sauvegarde n’a pas pu être restaurée&#xa0;: le dossier du catalogue n’est pas accessible en écriture.</translation>
     </message>
     <message>
         <source>El catálogo está abierto en otro programa. Ciérralo y vuelve a intentarlo.</source>
@@ -36,7 +36,7 @@
     </message>
     <message>
         <source>Ahí están los libros de «%1», y el programa no escribe en las carpetas de libros. Elige otra carpeta.</source>
-        <translation>Les livres de « %1 » s’y trouvent, et le programme n’écrit jamais dans les dossiers de livres. Choisissez un autre dossier.</translation>
+        <translation>Les livres de «&#xa0;%1&#xa0;» s’y trouvent, et le programme n’écrit jamais dans les dossiers de livres. Choisissez un autre dossier.</translation>
     </message>
     <message>
         <source>Ahí está el catálogo del programa. Elige otra carpeta.</source>
@@ -217,15 +217,29 @@
     </message>
     <message>
         <source>Este libro ya no está en su carpeta. Pulsa «Actualizar» para buscarlo de nuevo.</source>
-        <translation>Ce livre n’est plus dans son dossier. Cliquez sur « Actualiser » pour le rechercher à nouveau.</translation>
+        <translation>Ce livre n’est plus dans son dossier. Cliquez sur «&#xa0;Actualiser&#xa0;» pour le rechercher à nouveau.</translation>
     </message>
     <message>
         <source>Este libro está en «%1», que ahora no está disponible. Si está en un disco externo o en la red, conéctalo y vuelve a intentarlo.</source>
-        <translation>Ce livre est dans « %1 », qui n’est pas disponible pour le moment. S’il est sur un disque externe ou sur le réseau, connectez-le et réessayez.</translation>
+        <translation>Ce livre est dans «&#xa0;%1&#xa0;», qui n’est pas disponible pour le moment. S’il est sur un disque externe ou sur le réseau, connectez-le et réessayez.</translation>
     </message>
     <message>
         <source>No se ha podido leer la carpeta de libros.</source>
         <translation>Le dossier de livres n’a pas pu être lu.</translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han podido recuperar %Ln fichero(s): se borraron del todo, ya no están en la papelera o hay otro en su sitio.</source>
+        <translation>
+            <numerusform>%Ln fichier n’a pas pu être récupéré&#xa0;: il a été supprimé définitivement, n’est plus dans la corbeille, ou un autre a pris sa place.</numerusform>
+            <numerusform>%Ln fichiers n’ont pas pu être récupérés&#xa0;: ils ont été supprimés définitivement, ne sont plus dans la corbeille, ou d’autres ont pris leur place.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han quitado %Ln fichero(s), porque han cambiado o no se puede.</source>
+        <translation>
+            <numerusform>%Ln fichier n’a pas été supprimé, car il a changé ou c’est impossible.</numerusform>
+            <numerusform>%Ln fichiers n’ont pas été supprimés, car ils ont changé ou c’est impossible.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -271,15 +285,15 @@
     </message>
     <message>
         <source>Esa carpeta ya es la colección «%1».</source>
-        <translation>Ce dossier est déjà la collection « %1 ».</translation>
+        <translation>Ce dossier est déjà la collection «&#xa0;%1&#xa0;».</translation>
     </message>
     <message>
         <source>Esa carpeta ya está dentro de la colección «%1».</source>
-        <translation>Ce dossier est déjà dans la collection « %1 ».</translation>
+        <translation>Ce dossier est déjà dans la collection «&#xa0;%1&#xa0;».</translation>
     </message>
     <message>
         <source>Esa carpeta contiene la colección «%1».</source>
-        <translation>Ce dossier contient la collection « %1 ».</translation>
+        <translation>Ce dossier contient la collection «&#xa0;%1&#xa0;».</translation>
     </message>
     <message>
         <source>No se encuentra la carpeta.</source>
@@ -339,7 +353,7 @@
     </message>
     <message>
         <source>Eso ya no se puede rehacer: desde entonces han cambiado los libros.</source>
-        <translation>Cette opération ne peut plus être rétablie : les livres ont changé depuis.</translation>
+        <translation>Cette opération ne peut plus être rétablie&#xa0;: les livres ont changé depuis.</translation>
     </message>
 </context>
 <context>
@@ -361,7 +375,7 @@
     </message>
     <message>
         <source>¿Qué nombre se queda? Puedes elegir uno o escribir otro.</source>
-        <translation>Quel nom garder ? Vous pouvez en choisir un ou en écrire un autre.</translation>
+        <translation>Quel nom garder&#xa0;? Vous pouvez en choisir un ou en écrire un autre.</translation>
     </message>
     <message>
         <source>Escribe el nombre correcto.</source>
@@ -435,7 +449,7 @@
     </message>
     <message>
         <source>El programa copia el catálogo una vez al día, por su cuenta. Las copias guardan los datos de los libros y tus correcciones; los libros no están en ellas.</source>
-        <translation>Le programme sauvegarde le catalogue une fois par jour, tout seul. Les sauvegardes contiennent les données des livres et vos corrections ; les livres n’y sont pas.</translation>
+        <translation>Le programme sauvegarde le catalogue une fois par jour, tout seul. Les sauvegardes contiennent les données des livres et vos corrections&#xa0;; les livres n’y sont pas.</translation>
     </message>
     <message>
         <source>Fecha</source>
@@ -509,8 +523,8 @@
     <message numerus="yes">
         <source>Está en %Ln fichero(s):</source>
         <translation>
-            <numerusform>Il se trouve dans %Ln fichier :</numerusform>
-            <numerusform>Il se trouve dans %Ln fichiers :</numerusform>
+            <numerusform>Il se trouve dans %Ln fichier&#xa0;:</numerusform>
+            <numerusform>Il se trouve dans %Ln fichiers&#xa0;:</numerusform>
         </translation>
     </message>
     <message>
@@ -519,27 +533,27 @@
     </message>
     <message>
         <source>Serie:</source>
-        <translation>Série :</translation>
+        <translation>Série&#xa0;:</translation>
     </message>
     <message>
         <source>Idioma:</source>
-        <translation>Langue :</translation>
+        <translation>Langue&#xa0;:</translation>
     </message>
     <message>
         <source>Editorial:</source>
-        <translation>Éditeur :</translation>
+        <translation>Éditeur&#xa0;:</translation>
     </message>
     <message>
         <source>Año:</source>
-        <translation>Année :</translation>
+        <translation>Année&#xa0;:</translation>
     </message>
     <message>
         <source>ISBN:</source>
-        <translation>ISBN :</translation>
+        <translation>ISBN&#xa0;:</translation>
     </message>
     <message>
         <source>Valoración:</source>
-        <translation>Note :</translation>
+        <translation>Note&#xa0;:</translation>
     </message>
     <message>
         <source>%1 de 10</source>
@@ -547,19 +561,19 @@
     </message>
     <message>
         <source>Etiquetas:</source>
-        <translation>Étiquettes :</translation>
+        <translation>Étiquettes&#xa0;:</translation>
     </message>
     <message>
         <source>Contiene:</source>
-        <translation>Contient :</translation>
+        <translation>Contient&#xa0;:</translation>
     </message>
     <message>
         <source>Formato:</source>
-        <translation>Format :</translation>
+        <translation>Format&#xa0;:</translation>
     </message>
     <message>
         <source>Está en:</source>
-        <translation>Emplacement :</translation>
+        <translation>Emplacement&#xa0;:</translation>
     </message>
     <message>
         <source>La carpeta de este libro no está disponible ahora.</source>
@@ -587,8 +601,8 @@
     <message numerus="yes">
         <source>Este libro está en %Ln formato(s): %1.</source>
         <translation>
-            <numerusform>Ce livre existe en %Ln format : %1.</numerusform>
-            <numerusform>Ce livre existe en %Ln formats : %1.</numerusform>
+            <numerusform>Ce livre existe en %Ln format&#xa0;: %1.</numerusform>
+            <numerusform>Ce livre existe en %Ln formats&#xa0;: %1.</numerusform>
         </translation>
     </message>
     <message>
@@ -625,7 +639,131 @@
     </message>
     <message>
         <source>A&amp;grupar: son el mismo libro</source>
-        <translation>&amp;Regrouper : c’est le même livre</translation>
+        <translation>&amp;Regrouper&#xa0;: c’est le même livre</translation>
+    </message>
+</context>
+<context>
+    <name>libros::CleanupDialog</name>
+    <message>
+        <source>Quitar ficheros repetidos</source>
+        <translation>Supprimer les fichiers en double</translation>
+    </message>
+    <message>
+        <source>De los ficheros &amp;idénticos, dejar solo uno</source>
+        <translation>Des fichiers &amp;identiques, n’en garder qu’un</translation>
+    </message>
+    <message>
+        <source>De los que están en el mismo &amp;formato, dejar solo:</source>
+        <translation>De ceux au même &amp;format, ne garder que&#xa0;:</translation>
+    </message>
+    <message>
+        <source>el que tenga portada; si hay varios, el más grande</source>
+        <translation>celui qui a une couverture&#xa0;; s’il y en a plusieurs, le plus gros</translation>
+    </message>
+    <message>
+        <source>el más grande; si hay varios, el que tenga portada</source>
+        <translation>le plus gros&#xa0;; s’il y en a plusieurs, celui qui a une couverture</translation>
+    </message>
+    <message>
+        <source>De los que están en &amp;varios formatos, quitar los que marques aquí:</source>
+        <translation>De ceux en &amp;plusieurs formats, supprimer ceux que vous cochez ici&#xa0;:</translation>
+    </message>
+    <message>
+        <source>Quitar también los que están en &amp;Calibre, que no se entera y los seguirá enseñando</source>
+        <translation>Supprimer aussi ceux qui sont dans &amp;Calibre, qui n’en saura rien et continuera à les afficher</translation>
+    </message>
+    <message>
+        <source>No hay ningún libro repetido del que se pueda quitar algo.</source>
+        <translation>Il n’y a aucun livre en double dont on puisse supprimer quelque chose.</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Elige qué sobra de los libros repetidos. De cada libro se queda siempre al menos un fichero, y no se quita nada hasta que lo confirmes.</source>
+        <translation>Choisissez ce qui est en trop dans les livres en double. Il reste toujours au moins un fichier de chaque livre, et rien n’est supprimé avant que vous ne le confirmiez.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>%Ln fichier est en trop et occupe %1.</numerusform>
+            <numerusform>%Ln fichiers sont en trop et occupent %1.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Con lo que has marcado no sobra ningún fichero.</source>
+        <translation>Avec ce que vous avez coché, aucun fichier n’est en trop.</translation>
+    </message>
+</context>
+<context>
+    <name>libros::CleanupModel</name>
+    <message>
+        <source>Se queda</source>
+        <translation>Reste</translation>
+    </message>
+    <message>
+        <source>es idéntico a otro</source>
+        <translation>identique à un autre</translation>
+    </message>
+    <message>
+        <source>hay otro con portada</source>
+        <translation>il y en a un autre avec couverture</translation>
+    </message>
+    <message>
+        <source>hay otro más grande</source>
+        <translation>il y en a un plus gros</translation>
+    </message>
+    <message>
+        <source>está en %1</source>
+        <translation>présent en %1</translation>
+    </message>
+    <message>
+        <source>Se borra del todo: %1</source>
+        <translation>Supprimé définitivement&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>A la papelera: %1</source>
+        <translation>À la corbeille&#xa0;: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln de %1</source>
+        <translation>
+            <numerusform>%Ln sur %1 est en trop</numerusform>
+            <numerusform>%Ln sur %1 sont en trop</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Sí</source>
+        <translation>Oui</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>Non</translation>
+    </message>
+    <message>
+        <source>Libro</source>
+        <translation>Livre</translation>
+    </message>
+    <message>
+        <source>Qué se hará</source>
+        <translation>Ce qui sera fait</translation>
+    </message>
+    <message>
+        <source>Formato</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Tamaño</source>
+        <translation>Taille</translation>
+    </message>
+    <message>
+        <source>Portada</source>
+        <translation>Couverture</translation>
+    </message>
+    <message>
+        <source>Dónde está</source>
+        <translation>Emplacement</translation>
     </message>
 </context>
 <context>
@@ -637,8 +775,8 @@
     <message numerus="yes">
         <source>¿A qué eReader quieres copiar %Ln libro(s)?</source>
         <translation>
-            <numerusform>Sur quelle liseuse voulez-vous copier %Ln livre ?</numerusform>
-            <numerusform>Sur quelle liseuse voulez-vous copier %Ln livres ?</numerusform>
+            <numerusform>Sur quelle liseuse voulez-vous copier %Ln livre&#xa0;?</numerusform>
+            <numerusform>Sur quelle liseuse voulez-vous copier %Ln livres&#xa0;?</numerusform>
         </translation>
     </message>
     <message>
@@ -675,7 +813,7 @@
     </message>
     <message>
         <source>Copiando «%1» en «%2»: %3 de %4</source>
-        <translation>Copie de « %1 » sur « %2 » : %3 sur %4</translation>
+        <translation>Copie de «&#xa0;%1&#xa0;» sur «&#xa0;%2&#xa0;»&#xa0;: %3 sur %4</translation>
     </message>
     <message>
         <source>Parando la copia…</source>
@@ -684,8 +822,8 @@
     <message numerus="yes">
         <source>Se han copiado %Ln libro(s) en «%1».</source>
         <translation>
-            <numerusform>%Ln livre a été copié sur « %1 ».</numerusform>
-            <numerusform>%Ln livres ont été copiés sur « %1 ».</numerusform>
+            <numerusform>%Ln livre a été copié sur «&#xa0;%1&#xa0;».</numerusform>
+            <numerusform>%Ln livres ont été copiés sur «&#xa0;%1&#xa0;».</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -698,8 +836,8 @@
     <message numerus="yes">
         <source>No se han podido copiar %Ln libro(s):</source>
         <translation>
-            <numerusform>%Ln livre n’a pas pu être copié :</numerusform>
-            <numerusform>%Ln livres n’ont pas pu être copiés :</numerusform>
+            <numerusform>%Ln livre n’a pas pu être copié&#xa0;:</numerusform>
+            <numerusform>%Ln livres n’ont pas pu être copiés&#xa0;:</numerusform>
         </translation>
     </message>
     <message>
@@ -712,7 +850,7 @@
     </message>
     <message>
         <source>%1: %2</source>
-        <translation>%1 : %2</translation>
+        <translation>%1&#xa0;: %2</translation>
     </message>
     <message>
         <source>Cerrar</source>
@@ -724,19 +862,15 @@
     </message>
     <message>
         <source>No queda sitio en «%1»: hacen falta %2 y quedan %3. Elige menos libros, o borra del eReader los que ya no quieras.</source>
-        <translation>Il n’y a plus de place sur « %1 » : il faut %2 et il reste %3. Choisissez moins de livres ou supprimez de la liseuse ceux dont vous ne voulez plus.</translation>
+        <translation>Il n’y a plus de place sur «&#xa0;%1&#xa0;»&#xa0;: il faut %2 et il reste %3. Choisissez moins de livres ou supprimez de la liseuse ceux dont vous ne voulez plus.</translation>
     </message>
     <message>
         <source>«%1» se ha desconectado. Conéctalo y repite la copia: lo que ya esté copiado no se copia otra vez.</source>
-        <translation>« %1 » a été déconnecté. Reconnectez-le et relancez la copie : ce qui est déjà copié ne le sera pas une deuxième fois.</translation>
+        <translation>«&#xa0;%1&#xa0;» a été déconnecté. Reconnectez-le et relancez la copie&#xa0;: ce qui est déjà copié ne le sera pas une deuxième fois.</translation>
     </message>
     <message>
         <source>«%1» no deja guardar libros. Desconéctalo, vuelve a conectarlo e inténtalo otra vez.</source>
-        <translation>Impossible d’enregistrer des livres sur « %1 ». Débranchez-le, rebranchez-le et réessayez.</translation>
-    </message>
-    <message>
-        <source>La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca cambia nada en tus colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se borran.</source>
-        <translation>Le dossier de livres de « %1 » fait partie de la collection « %2 », et le programme ne modifie jamais rien dans vos collections. Pour y copier des livres, retirez d’abord cette collection du programme ; ses livres ne seront pas supprimés.</translation>
+        <translation>Impossible d’enregistrer des livres sur «&#xa0;%1&#xa0;». Débranchez-le, rebranchez-le et réessayez.</translation>
     </message>
     <message>
         <source>No se ha podido completar la copia.</source>
@@ -744,7 +878,7 @@
     </message>
     <message>
         <source>está en %1, y «%2» no lo abre</source>
-        <translation>il est en %1, et « %2 » ne l’ouvre pas</translation>
+        <translation>il est en %1, et «&#xa0;%2&#xa0;» ne l’ouvre pas</translation>
     </message>
     <message>
         <source>su carpeta no está disponible ahora</source>
@@ -757,6 +891,10 @@
     <message>
         <source>no se ha podido guardar en el eReader</source>
         <translation>il n’a pas pu être enregistré sur la liseuse</translation>
+    </message>
+    <message>
+        <source>La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca añade nada a tus colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se borran.</source>
+        <translation>Le dossier de livres de «&#xa0;%1&#xa0;» fait partie de la collection «&#xa0;%2&#xa0;», et le programme n’ajoute jamais rien à vos collections. Pour y copier des livres, retirez d’abord cette collection du programme&#xa0;; ses livres ne seront pas supprimés.</translation>
     </message>
 </context>
 <context>
@@ -790,12 +928,16 @@
         <translation>Aucun livre ne semble être en double.</translation>
     </message>
     <message>
-        <source>Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. No se borra nada y se puede deshacer. Desmarca los que no quieras agrupar.</source>
-        <translation>Chaque groupe semble être le même livre. Si vous les regroupez, ils apparaîtront comme un seul livre, avec tous leurs fichiers. Rien n’est supprimé et l’opération peut être annulée. Décochez ceux que vous ne voulez pas regrouper.</translation>
-    </message>
-    <message>
         <source>&amp;Agrupar los marcados (%1)</source>
         <translation>&amp;Regrouper les éléments cochés (%1)</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar los que sobran…</source>
+        <translation>&amp;Supprimer ceux en trop…</translation>
+    </message>
+    <message>
+        <source>Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. Al agrupar no se borra nada y se puede deshacer. Desmarca los que no sean el mismo.</source>
+        <translation>Chaque groupe semble être le même livre. Si vous les regroupez, ils apparaîtront comme un seul livre, avec tous leurs fichiers. Le regroupement ne supprime rien et peut être annulé. Décochez ceux qui ne sont pas le même livre.</translation>
     </message>
 </context>
 <context>
@@ -859,23 +1001,23 @@
     </message>
     <message>
         <source>&amp;Título:</source>
-        <translation>Titr&amp;e :</translation>
+        <translation>Titr&amp;e&#xa0;:</translation>
     </message>
     <message>
         <source>A&amp;utores:</source>
-        <translation>A&amp;uteurs :</translation>
+        <translation>A&amp;uteurs&#xa0;:</translation>
     </message>
     <message>
         <source>Si hay varios, sepáralos con punto y coma: Julio Ferrán; Eva Nadal</source>
-        <translation>S’il y en a plusieurs, séparez-les par des points-virgules : Julio Ferrán; Eva Nadal</translation>
+        <translation>S’il y en a plusieurs, séparez-les par des points-virgules&#xa0;: Julio Ferrán; Eva Nadal</translation>
     </message>
     <message>
         <source>&amp;Serie:</source>
-        <translation>Sér&amp;ie :</translation>
+        <translation>Sér&amp;ie&#xa0;:</translation>
     </message>
     <message>
         <source>&amp;Número en la serie:</source>
-        <translation>&amp;Numéro dans la série :</translation>
+        <translation>&amp;Numéro dans la série&#xa0;:</translation>
     </message>
     <message>
         <source>(varios)</source>
@@ -887,15 +1029,15 @@
     </message>
     <message>
         <source>&amp;Idioma:</source>
-        <translation>&amp;Langue :</translation>
+        <translation>&amp;Langue&#xa0;:</translation>
     </message>
     <message>
         <source>&amp;Editorial:</source>
-        <translation>Édi&amp;teur :</translation>
+        <translation>Édi&amp;teur&#xa0;:</translation>
     </message>
     <message>
         <source>&amp;Año o fecha:</source>
-        <translation>Année &amp;ou date :</translation>
+        <translation>Année &amp;ou date&#xa0;:</translation>
     </message>
     <message>
         <source>Un año, como 1985, o una fecha, como 1985-04-23</source>
@@ -903,11 +1045,11 @@
     </message>
     <message>
         <source>IS&amp;BN:</source>
-        <translation>IS&amp;BN :</translation>
+        <translation>IS&amp;BN&#xa0;:</translation>
     </message>
     <message>
         <source>Eti&amp;quetas:</source>
-        <translation>Éti&amp;quettes :</translation>
+        <translation>Éti&amp;quettes&#xa0;:</translation>
     </message>
     <message>
         <source>Separadas por comas</source>
@@ -915,15 +1057,15 @@
     </message>
     <message>
         <source>&amp;Descripción:</source>
-        <translation>De&amp;scription :</translation>
+        <translation>De&amp;scription&#xa0;:</translation>
     </message>
     <message>
         <source>Añadir eti&amp;quetas:</source>
-        <translation>&amp;Ajouter des étiquettes :</translation>
+        <translation>&amp;Ajouter des étiquettes&#xa0;:</translation>
     </message>
     <message>
         <source>&amp;Quitar etiquetas:</source>
-        <translation>Retirer &amp;des étiquettes :</translation>
+        <translation>Retirer &amp;des étiquettes&#xa0;:</translation>
     </message>
     <message>
         <source>Guardar</source>
@@ -1022,7 +1164,7 @@
     </message>
     <message>
         <source>Autor: %1  ✕</source>
-        <translation>Auteur : %1  ✕</translation>
+        <translation>Auteur&#xa0;: %1  ✕</translation>
     </message>
     <message>
         <source>Quitar el filtro por el autor %1</source>
@@ -1030,7 +1172,7 @@
     </message>
     <message>
         <source>Serie: %1  ✕</source>
-        <translation>Série : %1  ✕</translation>
+        <translation>Série&#xa0;: %1  ✕</translation>
     </message>
     <message>
         <source>Quitar el filtro por la serie %1</source>
@@ -1088,16 +1230,47 @@
         <translation>Livres présentant un problème</translation>
     </message>
     <message>
-        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo. El programa no los cambia ni los borra.</source>
-        <translation>Ces fichiers sont dans vos dossiers, mais ils n’ont pas pu être lus entièrement. Le programme ne les modifie pas et ne les supprime pas.</translation>
-    </message>
-    <message>
         <source>&amp;Mostrar en carpeta</source>
         <translation>&amp;Afficher dans le dossier</translation>
     </message>
     <message>
         <source>&amp;Cerrar</source>
         <translation>&amp;Fermer</translation>
+    </message>
+    <message>
+        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo. Si quieres quitar algunos, márcalos en la lista, o marca aquí todos los que tienen el mismo problema. No se quita nada hasta que lo confirmes.</source>
+        <translation>Ces fichiers sont dans vos dossiers, mais ils n’ont pas pu être lus entièrement. Si vous voulez en supprimer, cochez-les dans la liste, ou cochez ici tous ceux qui ont le même problème. Rien n’est supprimé avant que vous ne le confirmiez.</translation>
+    </message>
+    <message>
+        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo.</source>
+        <translation>Ces fichiers sont dans vos dossiers, mais ils n’ont pas pu être lus entièrement.</translation>
+    </message>
+    <message>
+        <source>Quitar también los que están en Cali&amp;bre, que no se entera y los seguirá enseñando</source>
+        <translation>Supprimer aussi ceux qui sont dans Cali&amp;bre, qui n’en saura rien et continuera à les afficher</translation>
+    </message>
+    <message>
+        <source>Los protegidos contra copia y los que no corresponden a su tipo pueden estar bien, y abrirse con otro programa.</source>
+        <translation>Les livres protégés contre la copie et les fichiers qui ne correspondent pas à leur type peuvent être en bon état et s’ouvrir avec un autre programme.</translation>
+    </message>
+    <message>
+        <source>Cuando lo que falla es el disco, un permiso, una carpeta o un nombre, el libro puede estar bien: esos no se pueden quitar desde aquí.</source>
+        <translation>Quand le problème vient du disque, d’une autorisation, d’un dossier ou d’un nom, le livre peut être en bon état : ces fichiers ne peuvent pas être supprimés d’ici.</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar los marcados</source>
+        <translation>&amp;Supprimer les fichiers cochés</translation>
+    </message>
+    <message numerus="yes">
+        <source>Has marcado %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>Vous avez coché %Ln fichier, qui occupe %1.</numerusform>
+            <numerusform>Vous avez coché %Ln fichiers, qui occupent %1.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No has marcado ningún fichero.</source>
+        <translation>Vous n’avez coché aucun fichier.</translation>
     </message>
 </context>
 <context>
@@ -1119,7 +1292,7 @@
     <name>libros::MainWindow</name>
     <message>
         <source>¿En qué carpeta están los libros?</source>
-        <translation>Dans quel dossier sont les livres ?</translation>
+        <translation>Dans quel dossier sont les livres&#xa0;?</translation>
     </message>
     <message>
         <source>Cancelar</source>
@@ -1152,10 +1325,6 @@
     <message>
         <source>Añadir carpeta de libros</source>
         <translation>Ajouter un dossier de livres</translation>
-    </message>
-    <message>
-        <source>El programa no mueve, cambia ni borra ningún libro.</source>
-        <translation>Le programme ne déplace, ne modifie et ne supprime aucun livre.</translation>
     </message>
     <message>
         <source>Buscar por título, autor, serie…</source>
@@ -1277,9 +1446,9 @@
         <source>¿Quitar «%1» del programa?
 
 Los libros no se borran: siguen en su carpeta. Solo se olvida lo que el programa sabía de ellos, también tus correcciones.</source>
-        <translation>Retirer « %1 » du programme ?
+        <translation>Retirer «&#xa0;%1&#xa0;» du programme&#xa0;?
 
-Les livres ne sont pas supprimés : ils restent dans leur dossier. Seul ce que le programme savait d’eux est oublié, y compris vos corrections.</translation>
+Les livres ne sont pas supprimés&#xa0;: ils restent dans leur dossier. Seul ce que le programme savait d’eux est oublié, y compris vos corrections.</translation>
     </message>
     <message>
         <source>Quitar</source>
@@ -1323,7 +1492,7 @@ Les livres ne sont pas supprimés : ils restent dans leur dossier. Seul ce que 
     </message>
     <message>
         <source>&amp;Deshacer: %1</source>
-        <translation>A&amp;nnuler : %1</translation>
+        <translation>A&amp;nnuler&#xa0;: %1</translation>
     </message>
     <message>
         <source>&amp;Deshacer</source>
@@ -1347,11 +1516,11 @@ Les livres ne sont pas supprimés : ils restent dans leur dossier. Seul ce que 
     </message>
     <message>
         <source>&amp;Agrupar: son el mismo libro</source>
-        <translation>&amp;Regrouper : c’est le même livre</translation>
+        <translation>&amp;Regrouper&#xa0;: c’est le même livre</translation>
     </message>
     <message>
         <source>&amp;Separar: no son el mismo libro</source>
-        <translation>&amp;Séparer : ce n’est pas le même livre</translation>
+        <translation>&amp;Séparer&#xa0;: ce n’est pas le même livre</translation>
     </message>
     <message>
         <source>Libros &amp;repetidos…</source>
@@ -1372,8 +1541,8 @@ Les livres ne sont pas supprimés : ils restent dans leur dossier. Seul ce que 
     <message numerus="yes">
         <source>Vas a corregir %Ln libro(s) a la vez. ¿Quieres seguir?</source>
         <translation>
-            <numerusform>Vous allez corriger %Ln livre à la fois. Voulez-vous continuer ?</numerusform>
-            <numerusform>Vous allez corriger %Ln livres à la fois. Voulez-vous continuer ?</numerusform>
+            <numerusform>Vous allez corriger %Ln livre à la fois. Voulez-vous continuer&#xa0;?</numerusform>
+            <numerusform>Vous allez corriger %Ln livres à la fois. Voulez-vous continuer&#xa0;?</numerusform>
         </translation>
     </message>
     <message>
@@ -1386,7 +1555,7 @@ Les livres ne sont pas supprimés : ils restent dans leur dossier. Seul ce que 
     </message>
     <message>
         <source>Corregido «%1».</source>
-        <translation>« %1 » corrigé.</translation>
+        <translation>«&#xa0;%1&#xa0;» corrigé.</translation>
     </message>
     <message numerus="yes">
         <source>Corregidos %Ln libro(s).</source>
@@ -1411,7 +1580,7 @@ Les livres ne sont pas supprimés : ils restent dans leur dossier. Seul ce que 
     </message>
     <message>
         <source>Agrupado «%1».</source>
-        <translation>« %1 » regroupé.</translation>
+        <translation>«&#xa0;%1&#xa0;» regroupé.</translation>
     </message>
     <message numerus="yes">
         <source>Hechos %Ln grupo(s) de libros.</source>
@@ -1422,30 +1591,30 @@ Les livres ne sont pas supprimés : ils restent dans leur dossier. Seul ce que 
     </message>
     <message>
         <source>Separado «%1».</source>
-        <translation>« %1 » séparé.</translation>
+        <translation>«&#xa0;%1&#xa0;» séparé.</translation>
     </message>
     <message>
         <source>Anotado que no son el mismo libro.</source>
-        <translation>Noté : ce n’est pas le même livre.</translation>
+        <translation>Noté&#xa0;: ce n’est pas le même livre.</translation>
     </message>
     <message numerus="yes">
         <source>Unidos %Ln autor(es) en «%1».</source>
         <translation>
-            <numerusform>%Ln auteur fusionné en « %1 ».</numerusform>
-            <numerusform>%Ln auteurs fusionnés en « %1 ».</numerusform>
+            <numerusform>%Ln auteur fusionné en «&#xa0;%1&#xa0;».</numerusform>
+            <numerusform>%Ln auteurs fusionnés en «&#xa0;%1&#xa0;».</numerusform>
         </translation>
     </message>
     <message>
         <source>Cambiado el nombre de «%1».</source>
-        <translation>Nom de « %1 » changé.</translation>
+        <translation>Nom de «&#xa0;%1&#xa0;» changé.</translation>
     </message>
     <message>
         <source>Deshecho: %1</source>
-        <translation>Annulé : %1</translation>
+        <translation>Annulé&#xa0;: %1</translation>
     </message>
     <message>
         <source>¿Cómo quieres llamar a esta búsqueda?</source>
-        <translation>Comment voulez-vous appeler cette recherche ?</translation>
+        <translation>Comment voulez-vous appeler cette recherche&#xa0;?</translation>
     </message>
     <message>
         <source>&amp;Revisar los libros</source>
@@ -1482,8 +1651,8 @@ Certains modèles récents ne se connectent pas comme une clé USB, et le progra
     <message numerus="yes">
         <source>Se han exportado %Ln libro(s) a «%1».</source>
         <translation>
-            <numerusform>%Ln livre a été exporté dans « %1 ».</numerusform>
-            <numerusform>%Ln livres ont été exportés dans « %1 ».</numerusform>
+            <numerusform>%Ln livre a été exporté dans «&#xa0;%1&#xa0;».</numerusform>
+            <numerusform>%Ln livres ont été exportés dans «&#xa0;%1&#xa0;».</numerusform>
         </translation>
     </message>
     <message>
@@ -1498,9 +1667,9 @@ Certains modèles récents ne se connectent pas comme une clé USB, et le progra
         <source>¿Recuperar la copia de seguridad del %1?
 
 Las correcciones hechas después de esa fecha dejarán de verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.</source>
-        <translation>Restaurer la sauvegarde du %1 ?
+        <translation>Restaurer la sauvegarde du %1&#xa0;?
 
-Les corrections faites après cette date ne seront plus visibles. Le catalogue actuel n’est pas supprimé : il est mis de côté dans le même dossier. Les livres ne sont pas touchés.</translation>
+Les corrections faites après cette date ne seront plus visibles. Le catalogue actuel n’est pas supprimé&#xa0;: il est mis de côté dans le même dossier. Les livres ne sont pas touchés.</translation>
     </message>
     <message>
         <source>&amp;Recuperar</source>
@@ -1510,46 +1679,46 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
         <source>¿Volver al catálogo que había el %1?
 
 Las correcciones hechas después de esa fecha dejarán de verse. El catálogo de ahora no se borra: se aparta en su misma carpeta. Los libros no se tocan.</source>
-        <translation>Revenir au catalogue du %1 ?
+        <translation>Revenir au catalogue du %1&#xa0;?
 
-Les corrections faites après cette date ne seront plus visibles. Le catalogue actuel n’est pas supprimé : il est mis de côté dans le même dossier. Les livres ne sont pas touchés.</translation>
+Les corrections faites après cette date ne seront plus visibles. Le catalogue actuel n’est pas supprimé&#xa0;: il est mis de côté dans le même dossier. Les livres ne sont pas touchés.</translation>
     </message>
     <message>
         <source>Guardada la búsqueda «%1».</source>
-        <translation>Recherche « %1 » enregistrée.</translation>
+        <translation>Recherche «&#xa0;%1&#xa0;» enregistrée.</translation>
     </message>
     <message>
         <source>Olvidada la búsqueda «%1».</source>
-        <translation>Recherche « %1 » oubliée.</translation>
+        <translation>Recherche «&#xa0;%1&#xa0;» oubliée.</translation>
     </message>
     <message>
         <source>Esa búsqueda guardada es de «%1», que ya no está.</source>
-        <translation>Cette recherche enregistrée porte sur « %1 », qui n’existe plus.</translation>
+        <translation>Cette recherche enregistrée porte sur «&#xa0;%1&#xa0;», qui n’existe plus.</translation>
     </message>
     <message numerus="yes">
         <source>Vas a dar por buenos los datos de %Ln libro(s). ¿Quieres seguir?</source>
         <translation>
-            <numerusform>Vous allez confirmer les données de %Ln livre. Voulez-vous continuer ?</numerusform>
-            <numerusform>Vous allez confirmer les données de %Ln livres. Voulez-vous continuer ?</numerusform>
+            <numerusform>Vous allez confirmer les données de %Ln livre. Voulez-vous continuer&#xa0;?</numerusform>
+            <numerusform>Vous allez confirmer les données de %Ln livres. Voulez-vous continuer&#xa0;?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Vas a quitar tus correcciones de %Ln libro(s). ¿Quieres seguir?</source>
         <translation>
-            <numerusform>Vous allez retirer vos corrections de %Ln livre. Voulez-vous continuer ?</numerusform>
-            <numerusform>Vous allez retirer vos corrections de %Ln livres. Voulez-vous continuer ?</numerusform>
+            <numerusform>Vous allez retirer vos corrections de %Ln livre. Voulez-vous continuer&#xa0;?</numerusform>
+            <numerusform>Vous allez retirer vos corrections de %Ln livres. Voulez-vous continuer&#xa0;?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Vas a decir que %Ln libro(s) son uno solo. ¿Quieres seguir?</source>
         <translation>
-            <numerusform>Vous allez indiquer que %Ln livre n’en fait qu’un. Voulez-vous continuer ?</numerusform>
-            <numerusform>Vous allez indiquer que %Ln livres n’en font qu’un. Voulez-vous continuer ?</numerusform>
+            <numerusform>Vous allez indiquer que %Ln livre n’en fait qu’un. Voulez-vous continuer&#xa0;?</numerusform>
+            <numerusform>Vous allez indiquer que %Ln livres n’en font qu’un. Voulez-vous continuer&#xa0;?</numerusform>
         </translation>
     </message>
     <message>
         <source>Ya hay una búsqueda guardada que se llama «%1». ¿Quieres poner esta en su lugar?</source>
-        <translation>Une recherche enregistrée s’appelle déjà « %1 ». Voulez-vous la remplacer par celle-ci ?</translation>
+        <translation>Une recherche enregistrée s’appelle déjà «&#xa0;%1&#xa0;». Voulez-vous la remplacer par celle-ci&#xa0;?</translation>
     </message>
     <message>
         <source>Cambiarla</source>
@@ -1557,11 +1726,33 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
     </message>
     <message>
         <source>Re&amp;hacer: %1</source>
-        <translation>Ré&amp;tablir : %1</translation>
+        <translation>Ré&amp;tablir&#xa0;: %1</translation>
     </message>
     <message>
         <source>Re&amp;hacer</source>
         <translation>Ré&amp;tablir</translation>
+    </message>
+    <message>
+        <source>El programa no cambia tus libros, ni quita ninguno si no se lo pides.</source>
+        <translation>Le programme ne modifie pas vos livres et n’en supprime aucun sans que vous le demandiez.</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar ficheros repetidos…</source>
+        <translation>Su&amp;pprimer les fichiers en double…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) repetido(s).</source>
+        <translation>
+            <numerusform>%Ln fichier en double supprimé.</numerusform>
+            <numerusform>%Ln fichiers en double supprimés.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) con algún problema.</source>
+        <translation>
+            <numerusform>%Ln fichier présentant un problème supprimé.</numerusform>
+            <numerusform>%Ln fichiers présentant un problème supprimés.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -1576,11 +1767,11 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
     </message>
     <message>
         <source>&amp;Idioma:</source>
-        <translation>&amp;Langue :</translation>
+        <translation>&amp;Langue&#xa0;:</translation>
     </message>
     <message>
         <source>&amp;Tamaño de la letra:</source>
-        <translation>&amp;Taille du texte :</translation>
+        <translation>&amp;Taille du texte&#xa0;:</translation>
     </message>
     <message>
         <source>Aceptar</source>
@@ -1600,6 +1791,136 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
     </message>
 </context>
 <context>
+    <name>libros::RemovalDialog</name>
+    <message>
+        <source>Progreso</source>
+        <translation>Progression</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar</source>
+        <translation>&amp;Supprimer</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Annuler</translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a mandar %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>Vous allez mettre %Ln fichier à la corbeille.</numerusform>
+            <numerusform>Vous allez mettre %Ln fichiers à la corbeille.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a borrar del todo %Ln fichero(s), porque donde está(n) no hay papelera: no se podrá(n) recuperar.</source>
+        <translation>
+            <numerusform>Vous allez supprimer définitivement %Ln fichier, car il n’y a pas de corbeille à son emplacement : il ne pourra pas être récupéré.</numerusform>
+            <numerusform>Vous allez supprimer définitivement %Ln fichiers, car il n’y a pas de corbeille à leur emplacement : ils ne pourront pas être récupérés.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>¿Quieres seguir?</source>
+        <translation>Voulez-vous continuer ?</translation>
+    </message>
+    <message>
+        <source>Quitar</source>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Comprobando los ficheros…</source>
+        <translation>Vérification des fichiers…</translation>
+    </message>
+    <message>
+        <source>Parar</source>
+        <translation>Arrêter</translation>
+    </message>
+    <message>
+        <source>Quitando «%1»: %2 de %3</source>
+        <translation>Suppression de « %1 » : %2 sur %3</translation>
+    </message>
+    <message>
+        <source>Parando…</source>
+        <translation>Arrêt en cours…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) mandado %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>%Ln fichier a été mis à la corbeille.</numerusform>
+            <numerusform>%Ln fichiers ont été mis à la corbeille.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) borrado del todo %Ln fichero(s).</source>
+        <translation>
+            <numerusform>%Ln fichier a été supprimé définitivement.</numerusform>
+            <numerusform>%Ln fichiers ont été supprimés définitivement.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No se ha quitado nada.</source>
+        <translation>Rien n’a été supprimé.</translation>
+    </message>
+    <message>
+        <source>Se ha parado antes de acabar.</source>
+        <translation>L’opération a été arrêtée avant la fin.</translation>
+    </message>
+    <message>
+        <source>El sistema no ha dicho dónde ha dejado el último y, por si acaso, no se ha seguido. Mira si está en la papelera.</source>
+        <translation>Le système n’a pas indiqué où il a mis le dernier et, par précaution, l’opération s’est arrêtée là. Vérifiez s’il est dans la corbeille.</translation>
+    </message>
+    <message>
+        <source>No se ha podido completar.</source>
+        <translation>L’opération n’a pas pu être terminée.</translation>
+    </message>
+    <message numerus="yes">
+        <source>No se ha(n) quitado %Ln fichero(s):</source>
+        <translation>
+            <numerusform>%Ln fichier n’a pas été supprimé :</numerusform>
+            <numerusform>%Ln fichiers n’ont pas été supprimés :</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1 : %2</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>no está, o ha cambiado desde que se buscaron los libros</source>
+        <translation>il est absent, ou a changé depuis la recherche des livres</translation>
+    </message>
+    <message>
+        <source>al volver a leerlo ya no le pasa lo mismo</source>
+        <translation>à la relecture, il n’a plus le même problème</translation>
+    </message>
+    <message>
+        <source>el que se iba a quedar no está, o ha cambiado</source>
+        <translation>celui qui devait rester est absent, ou a changé</translation>
+    </message>
+    <message>
+        <source>no se ha podido comprobar que sea idéntico</source>
+        <translation>il n’a pas été possible de vérifier qu’il est identique</translation>
+    </message>
+    <message>
+        <source>es el mismo fichero, que está en dos sitios a la vez</source>
+        <translation>c’est le même fichier, présent à deux endroits à la fois</translation>
+    </message>
+    <message>
+        <source>hay otros ficheros que van con él</source>
+        <translation>d’autres fichiers vont avec lui</translation>
+    </message>
+    <message>
+        <source>donde está ya no hay papelera</source>
+        <translation>il n’y a plus de corbeille à son emplacement</translation>
+    </message>
+    <message>
+        <source>no se puede quitar: está abierto, o no tienes permiso</source>
+        <translation>il ne peut pas être supprimé : il est ouvert, ou vous n’avez pas l’autorisation</translation>
+    </message>
+</context>
+<context>
     <name>libros::ScanBar</name>
     <message>
         <source>Parar</source>
@@ -1611,19 +1932,19 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
     </message>
     <message>
         <source>Buscando libros en «%1»…</source>
-        <translation>Recherche de livres dans « %1 »…</translation>
+        <translation>Recherche de livres dans «&#xa0;%1&#xa0;»…</translation>
     </message>
     <message>
         <source>Buscando libros en «%1»: %2</source>
-        <translation>Recherche de livres dans « %1 » : %2</translation>
+        <translation>Recherche de livres dans «&#xa0;%1&#xa0;»&#xa0;: %2</translation>
     </message>
     <message>
         <source>Comprobando los cambios en «%1»…</source>
-        <translation>Vérification des changements dans « %1 »…</translation>
+        <translation>Vérification des changements dans «&#xa0;%1&#xa0;»…</translation>
     </message>
     <message>
         <source>Leyendo los libros de «%1»: %2 de %3</source>
-        <translation>Lecture des livres de « %1 » : %2 sur %3</translation>
+        <translation>Lecture des livres de «&#xa0;%1&#xa0;»&#xa0;: %2 sur %3</translation>
     </message>
     <message>
         <source>Buscando libros repetidos…</source>
@@ -1631,7 +1952,7 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
     </message>
     <message>
         <source>«%1» no está disponible ahora; sus libros siguen en la lista.</source>
-        <translation>« %1 » n’est pas disponible pour le moment ; ses livres restent dans la liste.</translation>
+        <translation>«&#xa0;%1&#xa0;» n’est pas disponible pour le moment&#xa0;; ses livres restent dans la liste.</translation>
     </message>
     <message numerus="yes">
         <source>Se han encontrado %Ln libro(s) nuevo(s).</source>
@@ -1649,7 +1970,7 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
     </message>
     <message>
         <source>La búsqueda de libros se ha parado; seguirá la próxima vez.</source>
-        <translation>La recherche de livres a été arrêtée ; elle reprendra la prochaine fois.</translation>
+        <translation>La recherche de livres a été arrêtée&#xa0;; elle reprendra la prochaine fois.</translation>
     </message>
     <message numerus="yes">
         <source>Hay %Ln libro(s) con algún problema.</source>
@@ -1679,7 +2000,7 @@ Les corrections faites après cette date ne seront plus visibles. Le catalogue a
     </message>
     <message>
         <source>Otro programa está poniendo al día «%1».</source>
-        <translation>Un autre programme met « %1 » à jour.</translation>
+        <translation>Un autre programme met «&#xa0;%1&#xa0;» à jour.</translation>
     </message>
     <message>
         <source>Rehacer</source>

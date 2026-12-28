@@ -65,5 +65,8 @@ std::optional<IssueType> issueFromCode(const QString &code);
 QString issueText(IssueType type);
 // ¿Merece la pena volver a intentarlo en el siguiente escaneo aunque el fichero no cambie?
 bool isTransient(IssueType type);
+// ¿Es del libro? Si lo que falla es el disco, un permiso, una carpeta o un nombre, el libro puede estar bien, y no se
+// ofrece quitarlo.
+bool isBookFault(IssueType type);
 
 } // namespace libros

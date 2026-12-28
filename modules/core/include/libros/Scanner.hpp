@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <functional>
+#include <optional>
 
 namespace libros {
 
@@ -32,6 +33,9 @@ struct ScanSummary {
     qint64 hashed = 0; // huellas completas calculadas
     qint64 elapsedMs = 0;
 };
+
+// Lo que le pasa ahora a un fichero de una colección, leyéndolo otra vez como al escanear; nada, si se lee bien.
+std::optional<IssueType> currentIssue(const QString &root, const QString &path, const ReaderRegistry &readers);
 
 class Scanner {
 public:

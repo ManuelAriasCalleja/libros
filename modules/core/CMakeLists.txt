@@ -6,6 +6,7 @@ add_library(libros_core STATIC
     src/Backups.cpp
     src/CatalogFile.cpp
     src/CatalogFile.hpp
+    src/Cleanup.cpp
     src/DeviceCopy.cpp
     src/Devices.cpp
     src/DirectoryWalker.cpp
@@ -31,6 +32,7 @@ add_library(libros_core STATIC
     src/StoreEdit.cpp
     src/StoreSearch.cpp
     src/Text.cpp
+    src/Trash.cpp
     src/Values.cpp
 )
 add_library(Libros::core ALIAS libros_core)

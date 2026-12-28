@@ -227,6 +227,20 @@
         <source>No se ha podido leer la carpeta de libros.</source>
         <translation>Impossibile leggere la cartella dei libri.</translation>
     </message>
+    <message numerus="yes">
+        <source>No se han podido recuperar %Ln fichero(s): se borraron del todo, ya no están en la papelera o hay otro en su sitio.</source>
+        <translation>
+            <numerusform>Non è stato possibile recuperare %Ln file: è stato eliminato definitivamente, non è più nel cestino o ce n’è un altro al suo posto.</numerusform>
+            <numerusform>Non è stato possibile recuperare %Ln file: sono stati eliminati definitivamente, non sono più nel cestino o ce ne sono altri al loro posto.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han quitado %Ln fichero(s), porque han cambiado o no se puede.</source>
+        <translation>
+            <numerusform>%Ln file non è stato eliminato, perché è cambiato o non è possibile.</numerusform>
+            <numerusform>%Ln file non sono stati eliminati, perché sono cambiati o non è possibile.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>Session</name>
@@ -629,6 +643,130 @@
     </message>
 </context>
 <context>
+    <name>libros::CleanupDialog</name>
+    <message>
+        <source>Quitar ficheros repetidos</source>
+        <translation>Elimina file doppi</translation>
+    </message>
+    <message>
+        <source>De los ficheros &amp;idénticos, dejar solo uno</source>
+        <translation>Dei file &amp;identici, tenerne solo uno</translation>
+    </message>
+    <message>
+        <source>De los que están en el mismo &amp;formato, dejar solo:</source>
+        <translation>Di quelli nello stesso &amp;formato, tenere solo:</translation>
+    </message>
+    <message>
+        <source>el que tenga portada; si hay varios, el más grande</source>
+        <translation>quello con la copertina; se sono più di uno, il più grande</translation>
+    </message>
+    <message>
+        <source>el más grande; si hay varios, el que tenga portada</source>
+        <translation>il più grande; se sono più di uno, quello con la copertina</translation>
+    </message>
+    <message>
+        <source>De los que están en &amp;varios formatos, quitar los que marques aquí:</source>
+        <translation>Di quelli in &amp;vari formati, eliminare quelli che selezioni qui:</translation>
+    </message>
+    <message>
+        <source>Quitar también los que están en &amp;Calibre, que no se entera y los seguirá enseñando</source>
+        <translation>Elimina anche quelli che sono in &amp;Calibre, che non lo saprà e continuerà a mostrarli</translation>
+    </message>
+    <message>
+        <source>No hay ningún libro repetido del que se pueda quitar algo.</source>
+        <translation>Non c’è nessun libro doppio di cui si possa eliminare qualcosa.</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Chiudi</translation>
+    </message>
+    <message>
+        <source>Elige qué sobra de los libros repetidos. De cada libro se queda siempre al menos un fichero, y no se quita nada hasta que lo confirmes.</source>
+        <translation>Scegli che cosa è di troppo tra i libri doppi. Di ogni libro resta sempre almeno un file, e non viene eliminato nulla finché non lo confermi.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>%Ln file è di troppo e occupa %1.</numerusform>
+            <numerusform>%Ln file sono di troppo e occupano %1.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Con lo que has marcado no sobra ningún fichero.</source>
+        <translation>Con quello che hai selezionato, nessun file è di troppo.</translation>
+    </message>
+</context>
+<context>
+    <name>libros::CleanupModel</name>
+    <message>
+        <source>Se queda</source>
+        <translation>Resta</translation>
+    </message>
+    <message>
+        <source>es idéntico a otro</source>
+        <translation>è identico a un altro</translation>
+    </message>
+    <message>
+        <source>hay otro con portada</source>
+        <translation>ce n’è un altro con la copertina</translation>
+    </message>
+    <message>
+        <source>hay otro más grande</source>
+        <translation>ce n’è uno più grande</translation>
+    </message>
+    <message>
+        <source>está en %1</source>
+        <translation>è in %1</translation>
+    </message>
+    <message>
+        <source>Se borra del todo: %1</source>
+        <translation>Eliminato definitivamente: %1</translation>
+    </message>
+    <message>
+        <source>A la papelera: %1</source>
+        <translation>Nel cestino: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln de %1</source>
+        <translation>
+            <numerusform>%Ln di %1 è di troppo</numerusform>
+            <numerusform>%Ln di %1 sono di troppo</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Sí</source>
+        <translation>Sì</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Libro</source>
+        <translation>Libro</translation>
+    </message>
+    <message>
+        <source>Qué se hará</source>
+        <translation>Che cosa si farà</translation>
+    </message>
+    <message>
+        <source>Formato</source>
+        <translation>Formato</translation>
+    </message>
+    <message>
+        <source>Tamaño</source>
+        <translation>Dimensione</translation>
+    </message>
+    <message>
+        <source>Portada</source>
+        <translation>Copertina</translation>
+    </message>
+    <message>
+        <source>Dónde está</source>
+        <translation>Dove si trova</translation>
+    </message>
+</context>
+<context>
     <name>libros::CopyDialog</name>
     <message>
         <source>Copiar al eReader</source>
@@ -735,10 +873,6 @@
         <translation>Non è possibile salvare libri su «%1». Scollegalo, ricollegalo e riprova.</translation>
     </message>
     <message>
-        <source>La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca cambia nada en tus colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se borran.</source>
-        <translation>La cartella dei libri di «%1» fa parte della raccolta «%2», e il programma non modifica mai nulla nelle tue raccolte. Per copiarvi dei libri, togli prima quella raccolta dal programma; i suoi libri non vengono eliminati.</translation>
-    </message>
-    <message>
         <source>No se ha podido completar la copia.</source>
         <translation>Impossibile completare la copia.</translation>
     </message>
@@ -757,6 +891,10 @@
     <message>
         <source>no se ha podido guardar en el eReader</source>
         <translation>non è stato possibile salvarlo sull’e-reader</translation>
+    </message>
+    <message>
+        <source>La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca añade nada a tus colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se borran.</source>
+        <translation>La cartella dei libri di «%1» fa parte della raccolta «%2», e il programma non aggiunge mai nulla alle tue raccolte. Per copiarvi dei libri, togli prima quella raccolta dal programma; i suoi libri non vengono eliminati.</translation>
     </message>
 </context>
 <context>
@@ -790,12 +928,16 @@
         <translation>Nessun libro sembra un doppione.</translation>
     </message>
     <message>
-        <source>Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. No se borra nada y se puede deshacer. Desmarca los que no quieras agrupar.</source>
-        <translation>Ogni gruppo sembra essere lo stesso libro. Se li raggruppi, compariranno come uno solo, con tutti i loro file. Non viene eliminato nulla e si può annullare. Deseleziona quelli che non vuoi raggruppare.</translation>
-    </message>
-    <message>
         <source>&amp;Agrupar los marcados (%1)</source>
         <translation>&amp;Raggruppa i selezionati (%1)</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar los que sobran…</source>
+        <translation>&amp;Elimina quelli di troppo…</translation>
+    </message>
+    <message>
+        <source>Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. Al agrupar no se borra nada y se puede deshacer. Desmarca los que no sean el mismo.</source>
+        <translation>Ogni gruppo sembra essere lo stesso libro. Se li raggruppi, compariranno come uno solo, con tutti i loro file. Raggruppare non elimina nulla e si può annullare. Deseleziona quelli che non sono lo stesso libro.</translation>
     </message>
 </context>
 <context>
@@ -1088,16 +1230,47 @@
         <translation>Libri con qualche problema</translation>
     </message>
     <message>
-        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo. El programa no los cambia ni los borra.</source>
-        <translation>Questi file sono nelle tue cartelle, ma non è stato possibile leggerli del tutto. Il programma non li modifica né li elimina.</translation>
-    </message>
-    <message>
         <source>&amp;Mostrar en carpeta</source>
         <translation>&amp;Mostra nella cartella</translation>
     </message>
     <message>
         <source>&amp;Cerrar</source>
         <translation>&amp;Chiudi</translation>
+    </message>
+    <message>
+        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo. Si quieres quitar algunos, márcalos en la lista, o marca aquí todos los que tienen el mismo problema. No se quita nada hasta que lo confirmes.</source>
+        <translation>Questi file sono nelle tue cartelle, ma non è stato possibile leggerli del tutto. Se vuoi eliminarne alcuni, selezionali nell’elenco, o seleziona qui tutti quelli che hanno lo stesso problema. Non viene eliminato nulla finché non lo confermi.</translation>
+    </message>
+    <message>
+        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo.</source>
+        <translation>Questi file sono nelle tue cartelle, ma non è stato possibile leggerli del tutto.</translation>
+    </message>
+    <message>
+        <source>Quitar también los que están en Cali&amp;bre, que no se entera y los seguirá enseñando</source>
+        <translation>Elimina anche quelli che sono in Cali&amp;bre, che non lo saprà e continuerà a mostrarli</translation>
+    </message>
+    <message>
+        <source>Los protegidos contra copia y los que no corresponden a su tipo pueden estar bien, y abrirse con otro programa.</source>
+        <translation>I libri protetti dalla copia e i file che non corrispondono al loro tipo possono essere in buono stato e aprirsi con un altro programma.</translation>
+    </message>
+    <message>
+        <source>Cuando lo que falla es el disco, un permiso, una carpeta o un nombre, el libro puede estar bien: esos no se pueden quitar desde aquí.</source>
+        <translation>Quando il problema è il disco, un permesso, una cartella o un nome, il libro può essere in buono stato: quei file non si possono eliminare da qui.</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar los marcados</source>
+        <translation>&amp;Elimina i selezionati</translation>
+    </message>
+    <message numerus="yes">
+        <source>Has marcado %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>Hai selezionato %Ln file, che occupa %1.</numerusform>
+            <numerusform>Hai selezionato %Ln file, che occupano %1.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No has marcado ningún fichero.</source>
+        <translation>Non hai selezionato nessun file.</translation>
     </message>
 </context>
 <context>
@@ -1152,10 +1325,6 @@
     <message>
         <source>Añadir carpeta de libros</source>
         <translation>Aggiungi una cartella di libri</translation>
-    </message>
-    <message>
-        <source>El programa no mueve, cambia ni borra ningún libro.</source>
-        <translation>Il programma non sposta, non modifica e non elimina nessun libro.</translation>
     </message>
     <message>
         <source>Buscar por título, autor, serie…</source>
@@ -1563,6 +1732,28 @@ Le correzioni fatte dopo quella data non si vedranno più. Il catalogo attuale n
         <source>Re&amp;hacer</source>
         <translation>Ri&amp;peti</translation>
     </message>
+    <message>
+        <source>El programa no cambia tus libros, ni quita ninguno si no se lo pides.</source>
+        <translation>Il programma non modifica i tuoi libri e non ne elimina nessuno se non glielo chiedi.</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar ficheros repetidos…</source>
+        <translation>&amp;Elimina file doppi…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) repetido(s).</source>
+        <translation>
+            <numerusform>Eliminato %Ln file doppio.</numerusform>
+            <numerusform>Eliminati %Ln file doppi.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) con algún problema.</source>
+        <translation>
+            <numerusform>Eliminato %Ln file con qualche problema.</numerusform>
+            <numerusform>Eliminati %Ln file con qualche problema.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>
@@ -1597,6 +1788,136 @@ Le correzioni fatte dopo quella data non si vedranno più. Il catalogo attuale n
     <message>
         <source>El más adecuado (%1)</source>
         <translation>Il più adatto (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>libros::RemovalDialog</name>
+    <message>
+        <source>Progreso</source>
+        <translation>Avanzamento</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar</source>
+        <translation>&amp;Elimina</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Annulla</translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a mandar %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>Stai per spostare %Ln file nel cestino.</numerusform>
+            <numerusform>Stai per spostare %Ln file nel cestino.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a borrar del todo %Ln fichero(s), porque donde está(n) no hay papelera: no se podrá(n) recuperar.</source>
+        <translation>
+            <numerusform>Stai per eliminare definitivamente %Ln file, perché dove si trova non c’è un cestino: non si potrà recuperare.</numerusform>
+            <numerusform>Stai per eliminare definitivamente %Ln file, perché dove si trovano non c’è un cestino: non si potranno recuperare.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>¿Quieres seguir?</source>
+        <translation>Vuoi continuare?</translation>
+    </message>
+    <message>
+        <source>Quitar</source>
+        <translation>Elimina</translation>
+    </message>
+    <message>
+        <source>Comprobando los ficheros…</source>
+        <translation>Controllo dei file…</translation>
+    </message>
+    <message>
+        <source>Parar</source>
+        <translation>Interrompi</translation>
+    </message>
+    <message>
+        <source>Quitando «%1»: %2 de %3</source>
+        <translation>Eliminazione di «%1»: %2 di %3</translation>
+    </message>
+    <message>
+        <source>Parando…</source>
+        <translation>Interruzione in corso…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) mandado %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>%Ln file è stato spostato nel cestino.</numerusform>
+            <numerusform>%Ln file sono stati spostati nel cestino.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) borrado del todo %Ln fichero(s).</source>
+        <translation>
+            <numerusform>%Ln file è stato eliminato definitivamente.</numerusform>
+            <numerusform>%Ln file sono stati eliminati definitivamente.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No se ha quitado nada.</source>
+        <translation>Non è stato eliminato nulla.</translation>
+    </message>
+    <message>
+        <source>Se ha parado antes de acabar.</source>
+        <translation>L’operazione è stata interrotta prima della fine.</translation>
+    </message>
+    <message>
+        <source>El sistema no ha dicho dónde ha dejado el último y, por si acaso, no se ha seguido. Mira si está en la papelera.</source>
+        <translation>Il sistema non ha detto dove ha messo l’ultimo e, per sicurezza, non si è andati avanti. Controlla se è nel cestino.</translation>
+    </message>
+    <message>
+        <source>No se ha podido completar.</source>
+        <translation>Non è stato possibile completare l’operazione.</translation>
+    </message>
+    <message numerus="yes">
+        <source>No se ha(n) quitado %Ln fichero(s):</source>
+        <translation>
+            <numerusform>%Ln file non è stato eliminato:</numerusform>
+            <numerusform>%Ln file non sono stati eliminati:</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Chiudi</translation>
+    </message>
+    <message>
+        <source>no está, o ha cambiado desde que se buscaron los libros</source>
+        <translation>manca, o è cambiato da quando sono stati cercati i libri</translation>
+    </message>
+    <message>
+        <source>al volver a leerlo ya no le pasa lo mismo</source>
+        <translation>rileggendolo, non ha più lo stesso problema</translation>
+    </message>
+    <message>
+        <source>el que se iba a quedar no está, o ha cambiado</source>
+        <translation>quello che doveva restare manca, o è cambiato</translation>
+    </message>
+    <message>
+        <source>no se ha podido comprobar que sea idéntico</source>
+        <translation>non è stato possibile verificare che sia identico</translation>
+    </message>
+    <message>
+        <source>es el mismo fichero, que está en dos sitios a la vez</source>
+        <translation>è lo stesso file, che si trova in due posti insieme</translation>
+    </message>
+    <message>
+        <source>hay otros ficheros que van con él</source>
+        <translation>ci sono altri file che vanno con questo</translation>
+    </message>
+    <message>
+        <source>donde está ya no hay papelera</source>
+        <translation>dove si trova non c’è più un cestino</translation>
+    </message>
+    <message>
+        <source>no se puede quitar: está abierto, o no tienes permiso</source>
+        <translation>non si può eliminare: è aperto, o non hai il permesso</translation>
     </message>
 </context>
 <context>

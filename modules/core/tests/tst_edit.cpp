@@ -85,6 +85,49 @@ struct Fixture {
             resolveBook(m, std::nullopt, {}, path, [](const QString &) { return false; }));
     }
 
+    // Como si los ficheros que se quitaron volvieran todos de la papelera, o fueran otra vez a ella.
+    std::optional<Change> undo(qint64 id = 0)
+    {
+        QSet<qint64> restored;
+        const std::optional<Change> last = store->lastChange();
+        const QList<DiscardedFile> gone = store->discardedIn(last ? last->id : 0);
+        for (const DiscardedFile &file : gone)
+            restored << file.file;
+        return store->undo(id, restored);
+    }
+
+    std::optional<Change> redo(qint64 id)
+    {
+        QList<Discarded> again;
+        const QList<Discard> discards = store->discardsToRedo(id);
+        for (const Discard &discard : discards)
+            again.append({ discard, QStringLiteral("papelera/%1").arg(discard.file) });
+        return store->redo(id, again);
+    }
+
+    // Como si al escanear no se hubiera podido leer bien. `unreadable`: nada.
+    void spoil(qint64 file, IssueType type, bool unreadable)
+    {
+        Issue issue;
+        issue.collectionId = collection.id;
+        issue.fileId = file;
+        issue.path = store->knownFile(file)->path;
+        issue.type = type;
+        issue.details = QStringLiteral("detalle %1").arg(file);
+        store->addIssue(issue);
+        if (unreadable)
+            store->scalar(QStringLiteral("UPDATE fichero SET estado = 'ilegible' WHERE id = ?"), { file });
+    }
+
+    qint64 fileOf(qint64 work)
+    {
+        return store
+            ->scalar(
+                QStringLiteral("SELECT min(f.id) FROM fichero f JOIN edicion e ON e.id = f.edicion WHERE e.obra = ?"),
+                { work })
+            .toLongLong();
+    }
+
     BookView book(qint64 id) { return store->book(id).value_or(BookView()); }
 
     QStringList titles(const QString &text, Maintenance maintenance = Maintenance::None)
@@ -135,8 +178,10 @@ struct Fixture {
                                 "FROM distinto_grupo ORDER BY grupo, obra)");
         table("busqueda", "SELECT group_concat(r, char(10)) FROM (SELECT json_array(id, nombre, datos) AS r "
                           "FROM busqueda_guardada ORDER BY id)");
-        table("fichero", "SELECT group_concat(r, char(10)) FROM (SELECT json_array(id, edicion, ruta, estado) AS r "
-                         "FROM fichero ORDER BY id)");
+        table("fichero", "SELECT group_concat(r, char(10)) FROM (SELECT json_array(id, edicion, ruta, estado, "
+                         "reintentar) AS r FROM fichero ORDER BY id)");
+        table("incidencia", "SELECT group_concat(r, char(10)) FROM (SELECT json_array(coleccion, fichero, ruta, tipo, "
+                            "detalle, fecha) AS r FROM incidencia ORDER BY fichero)");
         return out;
     }
 };
@@ -1190,6 +1235,8 @@ private slots:
             f.add(m, QStringLiteral("%1 - Libro %2.%3").arg(names[next(5)]).arg(i).arg(next(2) ? QLatin1String("epub") : QLatin1String("pdf")));
         }
         f.store->scalar(QStringLiteral("UPDATE fichero SET huella_completa = id / 5"));
+        for (qint64 file = 2; file <= 25; file += 3)
+            f.spoil(file, file % 2 ? IssueType::Corrupt : IssueType::Protected, file % 2);
 
         QList<QStringList> states;
         const auto work = [&] { return qint64(1 + next(25)); };
@@ -1197,30 +1244,30 @@ private slots:
             const QStringList before = f.dump();
             const std::optional<Change> last = f.store->lastChange();
             try {
-            switch (next(12)) {
-            case 0:
-            case 1: {
-                BookEdit e;
-                if (next(2))
-                    e.title = QStringLiteral("Nuevo %1").arg(next(5));
-                if (next(2))
-                    e.authors = QStringList { names[next(5)], QStringLiteral("Autor %1").arg(next(4)) };
-                if (next(2))
-                    e.series = next(2) ? QStringLiteral("Serie %1").arg(next(5)) : QString();
-                if (next(2))
-                    e.seriesIndex = next(2) ? std::optional<double>(next(9)) : std::nullopt;
-                if (next(2))
-                    e.tags = QStringList { QStringLiteral("G%1").arg(next(4)) };
-                else
-                    e.addTags = { QStringLiteral("E%1").arg(next(4)) };
-                if (next(2))
-                    e.language = QStringLiteral("l%1").arg(next(3));
-                if (next(2))
-                    e.date = QStringLiteral("19%1").arg(10 + next(80));
-                if (next(2))
-                    e.description = QStringLiteral("D%1").arg(next(4));
-                f.store->editBooks({ work(), work(), work() }, e);
-                break;
+                switch (next(14)) {
+                case 0:
+                case 1: {
+                    BookEdit e;
+                    if (next(2))
+                        e.title = QStringLiteral("Nuevo %1").arg(next(5));
+                    if (next(2))
+                        e.authors = QStringList { names[next(5)], QStringLiteral("Autor %1").arg(next(4)) };
+                    if (next(2))
+                        e.series = next(2) ? QStringLiteral("Serie %1").arg(next(5)) : QString();
+                    if (next(2))
+                        e.seriesIndex = next(2) ? std::optional<double>(next(9)) : std::nullopt;
+                    if (next(2))
+                        e.tags = QStringList { QStringLiteral("G%1").arg(next(4)) };
+                    else
+                        e.addTags = { QStringLiteral("E%1").arg(next(4)) };
+                    if (next(2))
+                        e.language = QStringLiteral("l%1").arg(next(3));
+                    if (next(2))
+                        e.date = QStringLiteral("19%1").arg(10 + next(80));
+                    if (next(2))
+                        e.description = QStringLiteral("D%1").arg(next(4));
+                    f.store->editBooks({ work(), work(), work() }, e);
+                    break;
             }
             case 2:
                 f.store->confirmBooks({ work(), work(), work(), work() });
@@ -1276,6 +1323,30 @@ private slots:
                     f.store->deleteSearch(searches[next(int(searches.size()))].id);
                 break;
             }
+            case 12: {
+                // Los ficheros no existen: aquí solo se mira lo que se apunta.
+                const qint64 keeper = work();
+                QList<Discarded> gone;
+                for (int i = 1 + next(3); i > 0; --i) {
+                    if (const qint64 file = work(); file != keeper)
+                        gone.append({ { file, keeper, DiscardReason::SameFormat, false },
+                            QStringLiteral("papelera/%1").arg(file) });
+                }
+                f.store->discardFiles(gone);
+                break;
+            }
+            case 13: {
+                // Los que tienen algún problema, sin que se quede otro en su lugar.
+                QList<Discarded> gone;
+                const QList<Issue> issues = f.store->issues();
+                for (int i = 1 + next(3); i > 0 && !issues.isEmpty(); --i) {
+                    const Issue &issue = issues[next(int(issues.size()))];
+                    gone.append({ { *issue.fileId, 0, DiscardReason::Faulty, false, issue.type },
+                        QStringLiteral("papelera/%1").arg(*issue.fileId) });
+                }
+                f.store->discardFiles(gone);
+                break;
+            }
             case 8: {
                 const QList<AuthorInfo> authors = f.store->authors();
                 f.store->renameAuthor(
@@ -1302,7 +1373,7 @@ private slots:
             const QStringList expected = states.takeLast();
             std::optional<Change> change;
             try {
-                change = f.store->undo();
+                change = f.undo();
             } catch (const Error &e) {
                 QFAIL(qPrintable(e.details()));
             }
@@ -1331,7 +1402,7 @@ private slots:
         const auto step = [&](bool forward) {
             try {
                 const std::optional<Change> before = forward ? f.store->lastUndone() : f.store->lastChange();
-                const std::optional<Change> change = forward ? f.store->redo(before->id) : f.store->undo(before->id);
+                const std::optional<Change> change = forward ? f.redo(before->id) : f.undo(before->id);
                 QVERIFY(change.has_value());
                 QCOMPARE(int(change->type), int(before->type));
                 QCOMPARE(change->count, before->count);
@@ -1364,6 +1435,178 @@ private slots:
     }
 
     // Hecha otra cosa, lo deshecho ya no se puede rehacer; y lo que se ve es lo que se rehace.
+    // Lo corregido en el libro del que se quita el fichero no se pierde: pasa al que se queda.
+    void discardingKeepsTheCorrections()
+    {
+        Fixture f;
+        const qint64 mine = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        const qint64 other = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        BookEdit edit;
+        edit.title = QStringLiteral("El faro del norte");
+        f.store->editBooks({ mine }, edit);
+        const QStringList before = f.dump();
+        QCOMPARE(f.store->discardFiles(
+                     { { { f.fileOf(mine), f.fileOf(other), DiscardReason::Identical, false }, QStringLiteral("p") } }),
+            1);
+        QCOMPARE(f.titles({}), QStringList { QStringLiteral("El faro del norte") });
+        const std::optional<Change> change = f.store->lastChange();
+        QVERIFY(change && change->type == ChangeType::Discard);
+        QCOMPARE(change->count, 1);
+        QCOMPARE(change->lost, 0);
+        QCOMPARE(change->name, QStringLiteral("El faro del norte"));
+        QVERIFY(f.undo());
+        QCOMPARE(f.dump(), before);
+        // Quitar lo que ya no está no es nada.
+        QVERIFY(f.redo(f.store->lastUndone()->id));
+        QCOMPARE(f.store->discardFiles(
+                     { { { f.fileOf(mine), f.fileOf(other), DiscardReason::Identical, false }, QStringLiteral("p") } }),
+            0);
+    }
+
+    // El de un problema vuelve tal como estaba, con su problema; y el libro, con lo corregido.
+    void discardedForAProblemComesBackTheSame()
+    {
+        Fixture f;
+        const qint64 broken = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        f.add(QStringLiteral("La goleta"), QStringLiteral("Eva Nadal"));
+        BookEdit edit;
+        edit.title = QStringLiteral("El faro del norte");
+        f.store->editBooks({ broken }, edit);
+        const qint64 file = f.fileOf(broken);
+        f.spoil(file, IssueType::Corrupt, true);
+        const QStringList before = f.dump();
+        const Discard discard { file, 0, DiscardReason::Faulty, false, IssueType::Corrupt };
+        QCOMPARE(f.store->discardFiles({ { discard, QStringLiteral("p") } }), 1);
+        QCOMPARE(f.titles({}), QStringList { QStringLiteral("La goleta") });
+        QVERIFY(f.store->issues().isEmpty());
+        QVERIFY(f.store->lastChange()->type == ChangeType::DiscardFaulty);
+        QVERIFY(f.undo());
+        QCOMPARE(f.dump(), before);
+        const QList<Discard> again = f.store->discardsToRedo(f.store->lastUndone()->id);
+        QCOMPARE(again.size(), 1);
+        QVERIFY(again[0].reason == DiscardReason::Faulty && again[0].issue == IssueType::Corrupt);
+        QVERIFY(f.redo(f.store->lastUndone()->id));
+        // Si el escaneo ya lo ha encontrado otra vez en su sitio, y bien, deshacerlo no le devuelve el problema.
+        f.rescan(broken, Fixture::metadata(QStringLiteral("El faro"), { QStringLiteral("Julio Ferrán") }), 9);
+        QVERIFY(f.undo());
+        QVERIFY(f.store->issues().isEmpty());
+        QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    // Solo se ofrece quitar lo que está mal por el libro, y si está a mano.
+    void whichProblemsCanBeRemoved()
+    {
+        Fixture f;
+        QList<qint64> files;
+        for (int type = 0; type <= int(IssueType::NameClash); ++type) {
+            files << f.fileOf(f.add(QStringLiteral("Libro %1").arg(type), QStringLiteral("Eva Nadal")));
+            f.spoil(files.last(), static_cast<IssueType>(type), false);
+        }
+        Issue loose; // el catálogo de Calibre, por ejemplo
+        loose.collectionId = f.collection.id;
+        loose.path = QStringLiteral("metadata.db");
+        f.store->addIssue(loose);
+        const auto removable = [&] {
+            QSet<IssueType> types;
+            const QList<Issue> issues = f.store->issues();
+            for (const Issue &issue : issues) {
+                if (issue.removable)
+                    types << issue.type;
+                const qint64 size = issue.type == IssueType::Empty ? 0 : 1000;
+                if (issue.removable && (!issue.fileId || issue.size != size || issue.external))
+                    types << IssueType::NameClash;
+            }
+            return types;
+        };
+        QCOMPARE(f.store->issues().size(), 10);
+        QCOMPARE(removable(),
+            (QSet<IssueType> { IssueType::Empty, IssueType::Corrupt, IssueType::Protected, IssueType::WrongFormat }));
+        f.store->setAccessible(files[int(IssueType::Empty)], false);
+        QVERIFY(!removable().contains(IssueType::Empty));
+        f.store->setCollectionAvailable(f.collection.id, false);
+        QVERIFY(removable().isEmpty());
+    }
+
+    // Lo que se borró del todo no vuelve, y deshacerlo no separa los libros ni se puede rehacer; pero no estorba
+    // para deshacer lo anterior.
+    void discardedForGoodDoesNotComeBack()
+    {
+        Fixture f;
+        const qint64 one = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        const qint64 two = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        BookEdit edit;
+        edit.title = QStringLiteral("Corregido");
+        f.store->editBooks({ one }, edit);
+        f.store->discardFiles({ { { f.fileOf(one), f.fileOf(two), DiscardReason::SameFormat, true }, QString() } });
+        QCOMPARE(f.store->lastChange()->lost, 1);
+        QVERIFY(f.store->undo());
+        QCOMPARE(f.titles({}), QStringList { QStringLiteral("Corregido") });
+        QVERIFY(!f.store->lastUndone());
+        QVERIFY(f.store->lastChange()->type == ChangeType::Edit);
+        QVERIFY(f.store->undo());
+        QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    void onlySoundFilesAreCandidates()
+    {
+        Fixture f;
+        const auto add = [&](const QString &path, quint64 hash = 0) {
+            return f.fileOf(
+                f.add(Fixture::metadata(QStringLiteral("El faro"), { QStringLiteral("Julio Ferrán") }), path, hash));
+        };
+        const qint64 good = add(QStringLiteral("a.epub"));
+        const qint64 other = add(QStringLiteral("b.epub"));
+        const qint64 broken = add(QStringLiteral("c.epub"));
+        const qint64 hidden = add(QStringLiteral("d.epub"));
+        const qint64 gone = add(QStringLiteral("e.epub"));
+        const qint64 strange = add(QStringLiteral("f.epub"));
+        add(QStringLiteral("g.part1.rar"));
+        f.store->markUnreadable(broken, Fixture::file(QStringLiteral("c.epub"), 1));
+        f.store->setAccessible(hidden, false);
+        f.store->markMissing(gone);
+        Issue issue;
+        issue.collectionId = f.collection.id;
+        issue.fileId = strange;
+        issue.path = QStringLiteral("f.epub");
+        issue.type = IssueType::Protected;
+        f.store->addIssue(issue);
+        f.add(QStringLiteral("La goleta"), QStringLiteral("Eva Nadal"));
+
+        const auto ids = [](const RepeatedBook &book) {
+            QList<qint64> list;
+            for (const RepeatedFile &file : book.files)
+                list << file.id;
+            return list;
+        };
+        const QList<RepeatedBook> books = f.store->repeatedBooks();
+        QCOMPARE(books.size(), 1);
+        QCOMPARE(ids(books[0]), (QList<qint64> { good, other }));
+        QCOMPARE(books[0].title, QStringLiteral("El faro"));
+        // Con el disco desconectado, ninguno.
+        f.store->setCollectionAvailable(f.collection.id, false);
+        QVERIFY(f.store->repeatedBooks().isEmpty());
+    }
+
+    void groupedBooksAreCandidatesToo()
+    {
+        Fixture f;
+        const qint64 one = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        const qint64 two = f.add(QStringLiteral("La goleta"), QStringLiteral("Eva Nadal"));
+        const qint64 three = f.add(QStringLiteral("Mareas"), QStringLiteral("Ana Gil"));
+        QVERIFY(f.store->repeatedBooks().isEmpty());
+        f.store->groupWorks({ { one, two } });
+        QCOMPARE(f.store->repeatedBooks().size(), 1);
+        // Si se dan grupos, solo esos, y los que comparten un libro son todo uno.
+        const QList<RepeatedBook> asked = f.store->repeatedBooks({ { one, three } });
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked[0].files.size(), 3);
+        // «No son el mismo» se respeta.
+        const qint64 four = f.add(QStringLiteral("Mareas"), QStringLiteral("Ana Gil"));
+        QCOMPARE(f.store->repeatedBooks().size(), 2);
+        f.store->rejectGroups({ { three, four } });
+        QCOMPARE(f.store->repeatedBooks().size(), 1);
+    }
+
     void redoIsForgottenByAnotherChange()
     {
         Fixture f;

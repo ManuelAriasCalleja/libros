@@ -61,6 +61,7 @@ struct Processed {
 // Lo que dicen las fuentes externas de una colección: manda la primera que conozca el libro.
 class Externals {
 public:
+    Externals() = default;
     Externals(const ReaderRegistry &readers, const QString &root, const WalkResult &walk)
     {
         for (const auto &source : readers.sources())
@@ -348,6 +349,13 @@ private:
 };
 
 } // namespace
+
+std::optional<IssueType> currentIssue(const QString &root, const QString &path, const ReaderRegistry &readers)
+{
+    Job job;
+    job.entry.path = path;
+    return processFile(root, std::move(job), readers, Externals()).issue;
+}
 
 class Scanner::Run {
 public:

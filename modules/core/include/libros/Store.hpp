@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QVariant>
 
@@ -92,6 +93,11 @@ struct Issue {
     IssueType type = IssueType::Corrupt;
     QString details;
     QString date;
+    // Para quitar el fichero, si el usuario quiere.
+    qint64 size = 0;
+    bool external = false;    // lo gestiona otro programa (Calibre)
+    bool removable = false;   // el problema es del libro, y el fichero está a mano
+    bool recoverable = true;  // donde está hay papelera; lo dice `Cleanup`
 };
 
 // Dónde está un fichero y de dónde sale su portada.
@@ -324,6 +330,7 @@ public:
     void clearLooseIssues(qint64 collectionId);
     void addIssue(const Issue &issue);
     QList<Issue> issues(std::optional<qint64> collectionId = std::nullopt);
+    std::optional<IssueType> fileIssue(qint64 fileId);
 
     // Para los clientes.
     // Las obras que cumplen, en orden. Después se piden los datos de las que hagan falta.
@@ -352,6 +359,18 @@ public:
     int splitWork(qint64 workId);
     int rejectGroups(const QList<QList<qint64>> &groups);
 
+    // Quitar ficheros: véase `Cleanup`, que es quien los toca. Aquí solo se apunta.
+    // Los libros con más de un fichero y los que parecen el mismo sin duda; o, si se dan grupos, solo esos.
+    // Únicamente cuentan los ficheros que están y se leyeron sin ningún problema.
+    QList<RepeatedBook> repeatedBooks(const QList<QList<qint64>> &groups = {});
+    // Da por desaparecidos los ficheros que ya se han quitado, y junta su libro con el del que se queda, si lo hay,
+    // para que no se pierda lo corregido. Los de una vez son todos repetidos, o todos con algún problema. Devuelve
+    // cuántos.
+    int discardFiles(const QList<Discarded> &files);
+    // Los que se quitaron en una operación del historial, y los que hay que volver a quitar para rehacer otra.
+    QList<DiscardedFile> discardedIn(qint64 changeId);
+    QList<Discard> discardsToRedo(qint64 undoneId);
+
     // Autores (M-5).
     QList<AuthorInfo> authors();
     // Dicen si ha cambiado algo. Al unirlos se les puede poner otro nombre, y es una sola operación.
@@ -360,11 +379,13 @@ public:
 
     // Deshacer (I-7), de lo último a lo primero.
     std::optional<Change> lastChange();
-    // Con `id`, solo si la última sigue siendo esa.
-    std::optional<Change> undo(qint64 id = 0);
-    // Rehacer lo deshecho, hasta que se haga otra cosa. Nada, si ya no hay nada que cambiar.
+    // Con `id`, solo si la última sigue siendo esa. `restored`: si lo que se deshace es haber quitado
+    // ficheros, los que han vuelto a su sitio.
+    std::optional<Change> undo(qint64 id = 0, const QSet<qint64> &restored = {});
+    // Rehacer lo deshecho, hasta que se haga otra cosa. Nada, si ya no hay nada que cambiar. `discarded`: si
+    // es quitar ficheros, los que se han vuelto a quitar.
     std::optional<Change> lastUndone();
-    std::optional<Change> redo(qint64 id = 0);
+    std::optional<Change> redo(qint64 id = 0, const QList<Discarded> &discarded = {});
 
     QList<SavedSearch> savedSearches();
     // Los números de una búsqueda guardada, al día: lo que ya no está puede haber dejado el suyo a otro. Si
@@ -427,6 +448,8 @@ private:
     QList<qint64> identitiesOf(qint64 workId);
     bool areDistinct(qint64 a, qint64 b);
     qint64 markDistinct(const QList<qint64> &works, QJsonArray &pairs);
+    // Junta las obras de cada grupo en una. Devuelve lo que hace falta para separarlas, y el título de la última.
+    QJsonArray joinWorks(const QList<QList<qint64>> &groups, QString &name);
     void afterLosingEditions(qint64 workId);
     void updateDateSort(qint64 workId);
     void refreshAuthorSorts();

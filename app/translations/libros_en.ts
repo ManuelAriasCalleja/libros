@@ -227,6 +227,20 @@
         <source>No se ha podido leer la carpeta de libros.</source>
         <translation>The book folder could not be read.</translation>
     </message>
+    <message numerus="yes">
+        <source>No se han podido recuperar %Ln fichero(s): se borraron del todo, ya no están en la papelera o hay otro en su sitio.</source>
+        <translation>
+            <numerusform>%Ln file could not be recovered: it was permanently deleted, is no longer in the trash, or there is another in its place.</numerusform>
+            <numerusform>%Ln files could not be recovered: they were permanently deleted, are no longer in the trash, or there are others in their place.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han quitado %Ln fichero(s), porque han cambiado o no se puede.</source>
+        <translation>
+            <numerusform>%Ln file has not been removed, because it has changed or cannot be removed.</numerusform>
+            <numerusform>%Ln files have not been removed, because they have changed or cannot be removed.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>Session</name>
@@ -629,6 +643,130 @@
     </message>
 </context>
 <context>
+    <name>libros::CleanupDialog</name>
+    <message>
+        <source>Quitar ficheros repetidos</source>
+        <translation>Remove duplicate files</translation>
+    </message>
+    <message>
+        <source>De los ficheros &amp;idénticos, dejar solo uno</source>
+        <translation>Of &amp;identical files, keep only one</translation>
+    </message>
+    <message>
+        <source>De los que están en el mismo &amp;formato, dejar solo:</source>
+        <translation>Of those in the same &amp;format, keep only:</translation>
+    </message>
+    <message>
+        <source>el que tenga portada; si hay varios, el más grande</source>
+        <translation>the one with a cover; if there are several, the largest</translation>
+    </message>
+    <message>
+        <source>el más grande; si hay varios, el que tenga portada</source>
+        <translation>the largest; if there are several, the one with a cover</translation>
+    </message>
+    <message>
+        <source>De los que están en &amp;varios formatos, quitar los que marques aquí:</source>
+        <translation>Of those in &amp;several formats, remove the ones you check here:</translation>
+    </message>
+    <message>
+        <source>Quitar también los que están en &amp;Calibre, que no se entera y los seguirá enseñando</source>
+        <translation>Also remove the ones in &amp;Calibre, which will not know and will keep showing them</translation>
+    </message>
+    <message>
+        <source>No hay ningún libro repetido del que se pueda quitar algo.</source>
+        <translation>There is no duplicate book with anything to remove.</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Elige qué sobra de los libros repetidos. De cada libro se queda siempre al menos un fichero, y no se quita nada hasta que lo confirmes.</source>
+        <translation>Choose what is not needed from the duplicate books. At least one file of each book always stays, and nothing is removed until you confirm it.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>%Ln file is not needed; it takes up %1.</numerusform>
+            <numerusform>%Ln files are not needed; they take up %1.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Con lo que has marcado no sobra ningún fichero.</source>
+        <translation>With what you have checked, no file is left over.</translation>
+    </message>
+</context>
+<context>
+    <name>libros::CleanupModel</name>
+    <message>
+        <source>Se queda</source>
+        <translation>Stays</translation>
+    </message>
+    <message>
+        <source>es idéntico a otro</source>
+        <translation>it is identical to another</translation>
+    </message>
+    <message>
+        <source>hay otro con portada</source>
+        <translation>there is another with a cover</translation>
+    </message>
+    <message>
+        <source>hay otro más grande</source>
+        <translation>there is a larger one</translation>
+    </message>
+    <message>
+        <source>está en %1</source>
+        <translation>it is in %1</translation>
+    </message>
+    <message>
+        <source>Se borra del todo: %1</source>
+        <translation>Deleted permanently: %1</translation>
+    </message>
+    <message>
+        <source>A la papelera: %1</source>
+        <translation>To the trash: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Sobra(n) %Ln de %1</source>
+        <translation>
+            <numerusform>%Ln of %1 is not needed</numerusform>
+            <numerusform>%Ln of %1 are not needed</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Sí</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Libro</source>
+        <translation>Book</translation>
+    </message>
+    <message>
+        <source>Qué se hará</source>
+        <translation>What will be done</translation>
+    </message>
+    <message>
+        <source>Formato</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Tamaño</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Portada</source>
+        <translation>Cover</translation>
+    </message>
+    <message>
+        <source>Dónde está</source>
+        <translation>Where it is</translation>
+    </message>
+</context>
+<context>
     <name>libros::CopyDialog</name>
     <message>
         <source>Copiar al eReader</source>
@@ -735,10 +873,6 @@
         <translation>Books cannot be saved on “%1”. Unplug it, connect it again and retry.</translation>
     </message>
     <message>
-        <source>La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca cambia nada en tus colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se borran.</source>
-        <translation>The books folder on “%1” is part of the collection “%2”, and the program never changes anything in your collections. To copy books to it, remove that collection from the program first; its books are not deleted.</translation>
-    </message>
-    <message>
         <source>No se ha podido completar la copia.</source>
         <translation>The copy could not be completed.</translation>
     </message>
@@ -757,6 +891,10 @@
     <message>
         <source>no se ha podido guardar en el eReader</source>
         <translation>it could not be saved on the e-reader</translation>
+    </message>
+    <message>
+        <source>La carpeta de libros de «%1» es parte de la colección «%2», y el programa nunca añade nada a tus colecciones. Para copiar libros en ella, quita antes esa colección del programa; sus libros no se borran.</source>
+        <translation>The books folder on “%1” is part of the collection “%2”, and the program never adds anything to your collections. To copy books to it, remove that collection from the program first; its books are not deleted.</translation>
     </message>
 </context>
 <context>
@@ -790,12 +928,16 @@
         <translation>No book seems to be repeated.</translation>
     </message>
     <message>
-        <source>Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. No se borra nada y se puede deshacer. Desmarca los que no quieras agrupar.</source>
-        <translation>Each group seems to be the same book. If you group them, they will be shown as one, with all their files. Nothing is deleted and it can be undone. Uncheck the ones you do not want to group.</translation>
-    </message>
-    <message>
         <source>&amp;Agrupar los marcados (%1)</source>
         <translation>&amp;Group checked (%1)</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar los que sobran…</source>
+        <translation>&amp;Remove extras…</translation>
+    </message>
+    <message>
+        <source>Cada grupo parece ser el mismo libro. Si los agrupas, se verán como uno solo, con todos sus ficheros. Al agrupar no se borra nada y se puede deshacer. Desmarca los que no sean el mismo.</source>
+        <translation>Each group seems to be the same book. If you group them, they will be shown as one, with all their files. Grouping deletes nothing and can be undone. Uncheck the ones that are not the same.</translation>
     </message>
 </context>
 <context>
@@ -1088,16 +1230,47 @@
         <translation>Books with problems</translation>
     </message>
     <message>
-        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo. El programa no los cambia ni los borra.</source>
-        <translation>These files are in your folders, but they could not be read completely. The program does not change or delete them.</translation>
-    </message>
-    <message>
         <source>&amp;Mostrar en carpeta</source>
         <translation>&amp;Show in folder</translation>
     </message>
     <message>
         <source>&amp;Cerrar</source>
         <translation>&amp;Close</translation>
+    </message>
+    <message>
+        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo. Si quieres quitar algunos, márcalos en la lista, o marca aquí todos los que tienen el mismo problema. No se quita nada hasta que lo confirmes.</source>
+        <translation>These files are in your folders, but they could not be read completely. If you want to remove some, check them in the list, or check here all the ones with the same problem. Nothing is removed until you confirm it.</translation>
+    </message>
+    <message>
+        <source>Estos ficheros están en tus carpetas, pero no se han podido leer del todo.</source>
+        <translation>These files are in your folders, but they could not be read completely.</translation>
+    </message>
+    <message>
+        <source>Quitar también los que están en Cali&amp;bre, que no se entera y los seguirá enseñando</source>
+        <translation>Also remove the ones in Cali&amp;bre, which will not know and will keep showing them</translation>
+    </message>
+    <message>
+        <source>Los protegidos contra copia y los que no corresponden a su tipo pueden estar bien, y abrirse con otro programa.</source>
+        <translation>Copy-protected books, and files that do not match their type, may be fine and open with another program.</translation>
+    </message>
+    <message>
+        <source>Cuando lo que falla es el disco, un permiso, una carpeta o un nombre, el libro puede estar bien: esos no se pueden quitar desde aquí.</source>
+        <translation>When what fails is the disk, a permission, a folder or a name, the book may be fine: those cannot be removed from here.</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar los marcados</source>
+        <translation>&amp;Remove the checked ones</translation>
+    </message>
+    <message numerus="yes">
+        <source>Has marcado %Ln fichero(s), que ocupa(n) %1.</source>
+        <translation>
+            <numerusform>You have checked %Ln file, which takes up %1.</numerusform>
+            <numerusform>You have checked %Ln files, which take up %1.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No has marcado ningún fichero.</source>
+        <translation>You have not checked any file.</translation>
     </message>
 </context>
 <context>
@@ -1152,10 +1325,6 @@
     <message>
         <source>Añadir carpeta de libros</source>
         <translation>Add a book folder</translation>
-    </message>
-    <message>
-        <source>El programa no mueve, cambia ni borra ningún libro.</source>
-        <translation>The program never moves, changes or deletes any book.</translation>
     </message>
     <message>
         <source>Buscar por título, autor, serie…</source>
@@ -1563,6 +1732,28 @@ Corrections made after that date will no longer be shown. The current catalog is
         <source>Re&amp;hacer</source>
         <translation>&amp;Redo</translation>
     </message>
+    <message>
+        <source>El programa no cambia tus libros, ni quita ninguno si no se lo pides.</source>
+        <translation>The program does not change your books, nor remove any unless you ask it to.</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar ficheros repetidos…</source>
+        <translation>Re&amp;move duplicate files…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) repetido(s).</source>
+        <translation>
+            <numerusform>Removed %Ln duplicate file.</numerusform>
+            <numerusform>Removed %Ln duplicate files.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Quitado(s) %Ln fichero(s) con algún problema.</source>
+        <translation>
+            <numerusform>Removed %Ln file with problems.</numerusform>
+            <numerusform>Removed %Ln files with problems.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>libros::PreferencesDialog</name>
@@ -1597,6 +1788,136 @@ Corrections made after that date will no longer be shown. The current catalog is
     <message>
         <source>El más adecuado (%1)</source>
         <translation>Most suitable (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>libros::RemovalDialog</name>
+    <message>
+        <source>Progreso</source>
+        <translation>Progress</translation>
+    </message>
+    <message>
+        <source>&amp;Quitar</source>
+        <translation>&amp;Remove</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Cancel</translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a mandar %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>You are about to send %Ln file to the trash.</numerusform>
+            <numerusform>You are about to send %Ln files to the trash.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Vas a borrar del todo %Ln fichero(s), porque donde está(n) no hay papelera: no se podrá(n) recuperar.</source>
+        <translation>
+            <numerusform>You are about to delete %Ln file permanently, because there is no trash where it is: it cannot be recovered.</numerusform>
+            <numerusform>You are about to delete %Ln files permanently, because there is no trash where they are: they cannot be recovered.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>¿Quieres seguir?</source>
+        <translation>Do you want to continue?</translation>
+    </message>
+    <message>
+        <source>Quitar</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Comprobando los ficheros…</source>
+        <translation>Checking the files…</translation>
+    </message>
+    <message>
+        <source>Parar</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Quitando «%1»: %2 de %3</source>
+        <translation>Removing “%1”: %2 of %3</translation>
+    </message>
+    <message>
+        <source>Parando…</source>
+        <translation>Stopping…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) mandado %Ln fichero(s) a la papelera.</source>
+        <translation>
+            <numerusform>%Ln file has been sent to the trash.</numerusform>
+            <numerusform>%Ln files have been sent to the trash.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Se ha(n) borrado del todo %Ln fichero(s).</source>
+        <translation>
+            <numerusform>%Ln file has been permanently deleted.</numerusform>
+            <numerusform>%Ln files have been permanently deleted.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No se ha quitado nada.</source>
+        <translation>Nothing has been removed.</translation>
+    </message>
+    <message>
+        <source>Se ha parado antes de acabar.</source>
+        <translation>It was stopped before finishing.</translation>
+    </message>
+    <message>
+        <source>El sistema no ha dicho dónde ha dejado el último y, por si acaso, no se ha seguido. Mira si está en la papelera.</source>
+        <translation>The system did not say where it put the last one and, just in case, the program stopped there. Check whether it is in the trash.</translation>
+    </message>
+    <message>
+        <source>No se ha podido completar.</source>
+        <translation>It could not be completed.</translation>
+    </message>
+    <message numerus="yes">
+        <source>No se ha(n) quitado %Ln fichero(s):</source>
+        <translation>
+            <numerusform>%Ln file has not been removed:</numerusform>
+            <numerusform>%Ln files have not been removed:</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>no está, o ha cambiado desde que se buscaron los libros</source>
+        <translation>it is missing, or has changed since the books were searched for</translation>
+    </message>
+    <message>
+        <source>al volver a leerlo ya no le pasa lo mismo</source>
+        <translation>when read again, it no longer has the same problem</translation>
+    </message>
+    <message>
+        <source>el que se iba a quedar no está, o ha cambiado</source>
+        <translation>the one that was going to stay is missing, or has changed</translation>
+    </message>
+    <message>
+        <source>no se ha podido comprobar que sea idéntico</source>
+        <translation>it could not be confirmed to be identical</translation>
+    </message>
+    <message>
+        <source>es el mismo fichero, que está en dos sitios a la vez</source>
+        <translation>it is the same file, which is in two places at once</translation>
+    </message>
+    <message>
+        <source>hay otros ficheros que van con él</source>
+        <translation>there are other files that go with it</translation>
+    </message>
+    <message>
+        <source>donde está ya no hay papelera</source>
+        <translation>there is no longer a trash where it is</translation>
+    </message>
+    <message>
+        <source>no se puede quitar: está abierto, o no tienes permiso</source>
+        <translation>it cannot be removed: it is open, or you do not have permission</translation>
     </message>
 </context>
 <context>

@@ -86,6 +86,7 @@ Library::~Library()
     closing_ = true;
     *cancel_ = true;
     *copyCancel_ = true;
+    *cleanupCancel_ = true;
     // De uno en uno: SQLite recoge el diario al cerrar la última conexión, y si dos se cierran a la
     // vez, ninguna es la última.
     Worker *const workers[] { quick_, slow_, scanner_, opener_, copier_, searcher_ };
@@ -209,7 +210,7 @@ void Library::loadFacets()
 
 void Library::loadIssues()
 {
-    post(slow_, [this](Store &store) { emit issuesReady(store.issues()); });
+    post(slow_, [this, trash = trash](Store &store) { emit issuesReady(listIssues(store, *trash)); });
 }
 
 void Library::prepareOpen(qint64 fileId, OpenMode mode)
@@ -335,6 +336,11 @@ void Library::renameAuthor(qint64 id, const QString &name)
 void Library::undo(qint64 changeId)
 {
     postWrite(slow_, [this, changeId](Store &store) {
+        const std::optional<Change> last = store.lastChange();
+        if (last && removesFiles(last->type) && (!changeId || last->id == changeId)) {
+            QMetaObject::invokeMethod(this, [this, id = last->id] { undoCleanup(id); }, Qt::QueuedConnection);
+            return;
+        }
         if (const std::optional<Change> change = store.undo(changeId)) {
             emit changed(*change, true);
             if (change->type == ChangeType::SaveSearch || change->type == ChangeType::DeleteSearch)
@@ -351,6 +357,10 @@ void Library::redo(qint64 undoneId)
         const std::optional<Change> top = store.lastUndone();
         if (!top || (undoneId && top->id != undoneId)) {
             emitHistory(store);
+            return;
+        }
+        if (removesFiles(top->type)) {
+            QMetaObject::invokeMethod(this, [this, id = top->id] { redoCleanup(id); }, Qt::QueuedConnection);
             return;
         }
         try {
@@ -460,6 +470,105 @@ void Library::copyToDevice(const QList<qint64> &workIds, const Device &device)
 }
 
 void Library::cancelCopy() { *copyCancel_ = true; }
+
+void Library::loadRepeated(const QList<QList<qint64>> &groups)
+{
+    post(slow_,
+        [this, groups, trash = trash](Store &store) { emit repeatedReady(repeatedBooks(store, *trash, groups)); });
+}
+
+void Library::cleanUp(const QList<Discard> &discards)
+{
+    cleanupCancel_ = std::make_shared<std::atomic<bool>>(false);
+    // Como al quitar una colección: lo que quedara por escanear se vuelve a pedir.
+    const bool interrupted = isScanning();
+    cancelScan();
+    // Sin `post`: si algo falla, quien espera tiene que saber que ha terminado.
+    QMetaObject::invokeMethod(
+        scanner_,
+        [this, discards, interrupted, trash = trash, cancel = cleanupCancel_] {
+            if (closing_)
+                return;
+            CleanupSummary summary;
+            try {
+                Store &store = scanner_->store();
+                summary = libros::cleanUp(store, *trash, *readers_, discards, cancel.get(),
+                    [this](const CleanupProgress &progress) { emit cleanupProgress(progress); });
+                if (summary.trashed + summary.deleted > 0) {
+                    if (const std::optional<Change> last = store.lastChange())
+                        emit changed(*last, false);
+                    emitHistory(store);
+                }
+            } catch (const Error &e) {
+                summary.stop = CleanupSummary::Stop::Failed;
+                summary.message = e.message();
+            } catch (const std::exception &) {
+                summary.stop = CleanupSummary::Stop::Failed;
+            }
+            emit cleanupDone(summary);
+            if (interrupted)
+                QMetaObject::invokeMethod(this, [this] { scanAll(); }, Qt::QueuedConnection);
+            releaseMemorySoon();
+        },
+        Qt::QueuedConnection);
+}
+
+void Library::cancelCleanup() { *cleanupCancel_ = true; }
+
+void Library::undoCleanup(qint64 changeId)
+{
+    const bool interrupted = isScanning();
+    cancelScan();
+    postWrite(scanner_, [this, changeId, interrupted, trash = trash](Store &store) {
+        const auto resume = qScopeGuard([&] {
+            if (interrupted)
+                QMetaObject::invokeMethod(this, [this] { scanAll(); }, Qt::QueuedConnection);
+        });
+        // Pulsado dos veces: la segunda no es nada.
+        const std::optional<Change> last = store.lastChange();
+        if (last && last->id == changeId) {
+            int lost = 0;
+            const std::optional<Change> change = libros::undoCleanup(store, *trash, changeId, lost);
+            if (change && lost < change->count)
+                emit changed(*change, true);
+            else
+                emit nothingChanged();
+            if (lost > 0)
+                emit problem(QCoreApplication::translate("Library",
+                    "No se han podido recuperar %Ln fichero(s): se borraron del todo, ya no están en la papelera o hay "
+                    "otro en su sitio.",
+                    nullptr, lost));
+        }
+        emitHistory(store);
+    });
+}
+
+void Library::redoCleanup(qint64 undoneId)
+{
+    const bool interrupted = isScanning();
+    cancelScan();
+    postWrite(scanner_, [this, undoneId, interrupted, trash = trash](Store &store) {
+        const auto resume = qScopeGuard([&] {
+            if (interrupted)
+                QMetaObject::invokeMethod(this, [this] { scanAll(); }, Qt::QueuedConnection);
+        });
+        const std::optional<Change> top = store.lastUndone();
+        if (top && top->id == undoneId) {
+            const CleanupSummary summary
+                = libros::cleanUp(store, *trash, *readers_, store.discardsToRedo(undoneId), &closing_, {}, undoneId);
+            const std::optional<Change> last = store.lastChange();
+            if (last && summary.trashed + summary.deleted > 0)
+                emit changed(*last, false);
+            else
+                emit nothingChanged();
+            if (!summary.kept.isEmpty())
+                emit problem(QCoreApplication::translate("Library",
+                    "No se han quitado %Ln fichero(s), porque han cambiado o no se puede.", nullptr,
+                    int(summary.kept.size())));
+        }
+        emitHistory(store);
+    });
+}
 
 void Library::addFolder(const QString &path)
 {
