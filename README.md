@@ -44,6 +44,10 @@ same six languages; the Linux installer, in English and Spanish.
 - **Undo and redo**, even after closing the program.
 - **Copy to an e-reader** connected as a USB drive: Kindle, Kobo, PocketBook, Tolino or Nook. Files are not
   converted, and devices that connect through MTP, such as recent Kindles, are not supported.
+- **Convert to EPUB** from MOBI, AZW3, FB2, DOCX, PDF and other formats, using [Calibre](https://calibre-ebook.com). If you
+  do not have it, the program explains how to install it. The converted copies go to a separate folder, wherever
+  you choose, and appear in the catalog, where each one can be joined to its original. The originals are not touched.
+  Copy-protected books cannot be converted.
 - **Open each book with the right program**, chosen among the ones you have installed.
 - **Automatic backups** of the catalog, and **export** to CSV or JSON.
 
@@ -80,6 +84,7 @@ starts.
 | `F2` | Edit details |
 | `F5` | Update the catalog |
 | `F7` | Copy to e-reader |
+| `F8` | Convert to EPUB |
 | `Ctrl+G` | Group: they are the same book |
 | `Ctrl+Z` | Undo |
 | `Ctrl+1` / `Ctrl+2` | Show covers / list |
@@ -141,7 +146,7 @@ also be built locally with Docker:
 
 ```bash
 mkdir -p salida && docker run --rm -v "$PWD":/src:ro -v "$PWD/salida":/out debian:12 \
-    bash /src/packaging/linux/en-contenedor.sh 0.3.0
+    bash /src/packaging/linux/en-contenedor.sh 0.4.0
 ```
 
 ### Project documents

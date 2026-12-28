@@ -106,3 +106,49 @@ distingue si el tope está.
 - Corregir o agrupar 100 000 libros de una vez tarda unos 20 s; si se cierra el programa, acaba de guardarlo
   antes de terminar.
 - Un disco, una red o un escritorio de verdad: se han simulado.
+
+# Segunda revisión
+
+El 28 de diciembre de 2026, antes de la 0.4.0, con las mismas reglas. Se han mirado sobre todo lo que era nuevo (quitar
+ficheros y convertir a EPUB) y lo que nadie había vuelto a mirar desde la primera (copiar al eReader, abrir, buscar, el
+historial y los instaladores). Lo arreglado tiene su prueba. De los arreglos de esta revisión se han roto 24 a propósito: 22 los
+nota su prueba, y los otros dos no cambian nada porque hay otra protección detrás.
+
+## Los que perdían datos o tocaban lo que no debían
+
+- **Copiar al eReader por un enlace** que llevaba a una colección guardaba los libros dentro de ella.
+- **Quitar ficheros** no comparaba con lo que el usuario había visto en la lista; si el programa se cortaba a la mitad,
+  lo ya quitado no quedaba apuntado y no se podía deshacer; y al deshacer podía volver un fichero de otro.
+- **Una copia dañada** en el eReader o en la papelera se daba por buena si coincidían el principio, el final y el tamaño. Ahora
+  se comparan enteras, y se espera a que lo escrito llegue al disco.
+- **Al separar** un libro cuyo dueño ya no estaba, lo corregido se quedaba en una obra que no se ve.
+- **El instalador de Linux** podía llevarse una copia que hubiera hecho el usuario al lado del programa.
+
+## Los que daban un resultado equivocado
+
+- **Convertir**: dos libros que se llaman igual se daban por el mismo; sin sitio en el disco se decía otra cosa; si el
+  programa moría, Calibre seguía solo y quedaban restos.
+- **Buscar**: el año, «sin portada», «corregidos» y las carpetas que solo se distinguen en las mayúsculas.
+- **La ventana**: datos anteriores a un cambio que llegaban tarde, el filtro de un autor al que se le cambia el nombre, una
+  búsqueda guardada de algo que ya no está, y pedir corregir dos libros seguidos.
+- **Windows**: los libros de una carpeta acabada en punto salían como desaparecidos. Ahora se dice que no se han podido leer.
+- **Abrir**: si una vez fallaba el catálogo, no se volvía a intentar; y no se avisaba de que faltaba el permiso.
+
+## Con qué se ha comprobado
+
+Todas las pruebas en debug, con ASan y UBSan, en Debian 12 (Qt 6.4) y en Windows con MinGW y Wine, estas con pantalla;
+ThreadSanitizer en las que usan hilos, también la ventana, sin ninguna carrera propia. Al azar: 430 semillas de búsqueda, 600 de
+deshacer y rehacer, 132 de la ventana y 135 cierres a destiempo. El Calibre 9.21 de verdad con 13 formatos y con nombres raros:
+21 libros convertidos, uno vacío rechazado y los originales intactos. Las migraciones 6 y 7, con una copia de un catálogo de verdad. El instalador de Linux,
+en un sistema sin Qt.
+
+## Lo que queda
+
+- No se ha reproducido, pero podría pasar: un eReader por red en Windows, un nombre con medio carácter Unicode, y una colección que esté
+  además montada en otro sitio con otro nombre.
+- Si una carpeta de red no contesta, el programa espera por ella al cerrarse.
+- Al escanear no se corrige cómo está escrito un autor, una serie o una etiqueta que se ha quedado sin libros: podría ser el nombre que
+  eligió el usuario. Al corregir a mano, sí.
+- Al copiar al eReader no se avisa de que un libro tiene algún problema: se elige el fichero que se lee bien, si lo hay.
+- Un enlace a un libro no se cuenta como copia, ni se propone quitar el libro al que lleva.
+- Quitar ficheros con la papelera de Windows y convertir con Calibre en Windows, sin probar en un ordenador de verdad.
