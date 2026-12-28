@@ -73,6 +73,65 @@
     </message>
 </context>
 <context>
+    <name>libros::ConvertDialog</name>
+    <message numerus="yes">
+        <source>Se va a hacer una copia en EPUB de %Ln libro(s). Los originales se quedan como están.</source>
+        <translation>
+            <numerusform>Se va a hacer una copia en EPUB de %Ln libro. El original se queda como está.</numerusform>
+            <numerusform>Se va a hacer una copia en EPUB de %Ln libros. Los originales se quedan como están.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Se han convertido %Ln libro(s), y están en «%1».</source>
+        <translation>
+            <numerusform>Se ha convertido %Ln libro, y está en «%1».</numerusform>
+            <numerusform>Se han convertido %Ln libros, y están en «%1».</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya estaba(n) convertido(s) en esa carpeta.</source>
+        <translation>
+            <numerusform>%Ln libro ya estaba convertido en esa carpeta.</numerusform>
+            <numerusform>%Ln libros ya estaban convertidos en esa carpeta.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya está(n) en EPUB, y no hace falta convertirlo(s).</source>
+        <translation>
+            <numerusform>%Ln libro ya está en EPUB, y no hace falta convertirlo.</numerusform>
+            <numerusform>%Ln libros ya están en EPUB, y no hace falta convertirlos.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han podido convertir %Ln libro(s):</source>
+        <translation>
+            <numerusform>No se ha podido convertir %Ln libro:</numerusform>
+            <numerusform>No se han podido convertir %Ln libros:</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>&amp;Ponerlo(s) junto a su(s) original(es)</source>
+        <translation>
+            <numerusform>&amp;Ponerlo junto a su original</numerusform>
+            <numerusform>&amp;Ponerlos junto a sus originales</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya está(n) junto a su(s) original(es). Se puede deshacer en el menú Editar.</source>
+        <translation>
+            <numerusform>%Ln libro ya está junto a su original. Se puede deshacer en el menú Editar.</numerusform>
+            <numerusform>%Ln libros ya están junto a sus originales. Se puede deshacer en el menú Editar.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) no se ha(n) podido juntar. Mira en «Libros repetidos», en el menú Editar.</source>
+        <translation>
+            <numerusform>%Ln libro no se ha podido juntar. Mira en «Libros repetidos», en el menú Editar.</numerusform>
+            <numerusform>%Ln libros no se han podido juntar. Mira en «Libros repetidos», en el menú Editar.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>libros::CopyDialog</name>
     <message numerus="yes">
         <source>¿A qué eReader quieres copiar %Ln libro(s)?</source>
@@ -217,6 +276,20 @@
         <translation>
             <numerusform>Quitado %Ln fichero con algún problema.</numerusform>
             <numerusform>Quitados %Ln ficheros con algún problema.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s)</source>
+        <translation>
+            <numerusform>%Ln libro</numerusform>
+            <numerusform>%Ln libros</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) encontrado(s)</source>
+        <translation>
+            <numerusform>%Ln libro encontrado</numerusform>
+            <numerusform>%Ln libros encontrados</numerusform>
         </translation>
     </message>
 </context>

@@ -1,14 +1,15 @@
 #include "libros/DeviceCopy.hpp"
 
-#include "libros/Hash.hpp"
+#include "FileContents.hpp"
+#include "Inside.hpp"
 #include "libros/Text.hpp"
 
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QSaveFile>
-#include <QSet>
 
 #include <algorithm>
 
@@ -42,22 +43,6 @@ std::optional<std::pair<Volume, Device>> findAgain(const Device &device, const V
     return std::nullopt;
 }
 
-// La colección en la que se escribiría, si el eReader es una o está dentro de una (E-11).
-QString collectionContaining(Store &store, const QString &folder)
-{
-    const auto key = [](const QString &path) {
-        const QString clean = QDir::cleanPath(path);
-        return pathKey(clean.endsWith(QLatin1Char('/')) ? clean : clean + QLatin1Char('/'));
-    };
-    const QString target = key(folder);
-    const QList<Collection> all = store.collections();
-    for (const Collection &collection : all) {
-        if (target.startsWith(key(collection.root)))
-            return collection.name;
-    }
-    return {};
-}
-
 // La extensión que tenía, si es una de las de su formato; si estaba mal puesta, la buena.
 QString suffixFor(const WorkFile &file, const ReaderRegistry &readers)
 {
@@ -68,32 +53,30 @@ QString suffixFor(const WorkFile &file, const ReaderRegistry &readers)
     return reader && reader->format() == file.format ? extension : file.format;
 }
 
-// Con la huella rápida basta: además tienen el mismo título y el mismo autor.
-bool sameContent(const QString &a, const QString &b)
-{
-    QFile first(a);
-    QFile second(b);
-    if (!first.open(QIODevice::ReadOnly) || !second.open(QIODevice::ReadOnly) || first.size() != second.size())
-        return false;
-    const std::optional<quint64> hash = quickHash(first);
-    return hash && hash == quickHash(second);
-}
-
-// Dónde copiarlo; vacío si ya está. Si hay otro con su nombre, se numera.
+// Dónde copiarlo; vacío si ya está. Si hay otro con su nombre, se numera. `taken`: los de esta tanda, y de qué fichero
+// sale cada uno.
 QString targetFor(const QString &folder, const QString &name, const QString &suffix, const QString &source,
-    QSet<QString> &taken)
+    QHash<QString, QString> &taken, const std::atomic<bool> *cancel)
 {
     for (int i = 1;; ++i) {
         const QString file = i == 1 ? QStringLiteral("%1.%2").arg(name, suffix)
                                     : QStringLiteral("%1 (%2).%3").arg(name, QString::number(i), suffix);
         const QString path = folder + QLatin1Char('/') + file;
-        if (taken.contains(pathKey(file)))
+        // Enteros: una copia que se quedó a medias puede empezar y acabar bien.
+        if (const auto other = taken.constFind(pathKey(file)); other != taken.constEnd()) {
+            if (haveSameContents(source, *other, cancel))
+                return {};
             continue;
-        if (!QFileInfo::exists(path)) {
-            taken.insert(pathKey(file));
+        }
+        // Un enlace que no lleva a nada también ocupa el nombre: se escribiría donde él dice.
+        const QFileInfo info(path);
+        if (!info.exists() && !info.isSymLink()) {
+            taken.insert(pathKey(file), source);
             return path;
         }
-        if (sameContent(source, path))
+        if (haveSameContents(source, path, cancel))
+            return {};
+        if (isSet(cancel))
             return {};
     }
 }
@@ -126,7 +109,8 @@ CopyResult copyFile(const Item &item, const std::atomic<bool> *cancel, const std
     }
     if (total != expected)
         return CopyResult::ReadError; // se ha acortado mientras se leía
-    return out.commit() ? CopyResult::Ok : CopyResult::WriteError;
+    // `commit` también espera, pero no dice si ha fallado.
+    return syncToDisk(out) && out.commit() ? CopyResult::Ok : CopyResult::WriteError;
 }
 
 } // namespace
@@ -148,17 +132,21 @@ CopySummary copyToDevice(Store &store, const ReaderRegistry &readers, const Devi
         return stop(Stop::Disconnected);
     const auto &[volume, current] = *found;
     const QString root = QFileInfo(current.root).canonicalFilePath();
-    const QString folder = QDir::cleanPath(root + QLatin1Char('/') + current.folder);
-    summary.collection = collectionContaining(store, folder);
-    if (!summary.collection.isEmpty())
+    const QString plain = QDir::cleanPath(root + QLatin1Char('/') + current.folder);
+    // Donde se escribe de verdad: puede ser un enlace a una colección, o la colección un enlace a esto.
+    const QString real = QFileInfo(plain).canonicalFilePath();
+    const QString folder = real.isEmpty() ? plain : real;
+    if (const std::optional<Collection> collection = collectionAt(store, folder)) {
+        summary.collection = collection->name;
         return stop(Stop::InsideCollection);
+    }
     if (volume.readOnly)
         return stop(Stop::NotWritable);
 
     // Primero se decide todo, para saber si cabe antes de empezar.
     const QStringList formats = deviceFormats(current.kind);
     QList<Item> items;
-    QSet<QString> taken;
+    QHash<QString, QString> taken;
     CopyProgress state;
     // Lo que ocupa de más cada fichero, por pequeño que sea, en un disco FAT grande.
     constexpr qint64 overhead = 64 * 1024;
@@ -187,14 +175,20 @@ CopySummary copyToDevice(Store &store, const ReaderRegistry &readers, const Devi
             return a.readable != b.readable ? a.readable : formats.indexOf(a.format) < formats.indexOf(b.format);
         });
         // Se mira si está de verdad: lo que dice el catálogo es de la última vez que se escaneó.
-        const auto file = std::find_if(
+        const bool there = std::any_of(
             usable.cbegin(), usable.cend(), [](const WorkFile &f) { return QFileInfo(f.path).isFile(); });
+        const auto file = std::find_if(usable.cbegin(), usable.cend(), [](const WorkFile &f) {
+            const QFileInfo info(f.path);
+            return info.isFile() && info.size() > 0; // uno vacío no es un libro
+        });
         if (file == usable.cend()) {
-            summary.skipped.append({ book.title, Reason::Unavailable, present });
+            summary.skipped.append({ book.title, there ? Reason::ReadError : Reason::Unavailable, present });
             continue;
         }
         const QString target = targetFor(
-            folder, deviceFileName(book.title, book.authors), suffixFor(*file, readers), file->path, taken);
+            folder, deviceFileName(book.title, book.authors), suffixFor(*file, readers), file->path, taken, cancel);
+        if (isSet(cancel))
+            return stop(Stop::Cancelled);
         if (target.isEmpty()) {
             ++summary.already;
             continue;

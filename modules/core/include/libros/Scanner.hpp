@@ -32,6 +32,7 @@ struct ScanSummary {
     qint64 unreadable = 0;
     qint64 hashed = 0; // huellas completas calculadas
     qint64 elapsedMs = 0;
+    int finishedCleanup = 0; // ficheros de una limpieza que no llegó a apuntarse: hay algo nuevo en el historial
 };
 
 // Lo que le pasa ahora a un fichero de una colección, leyéndolo otra vez como al escanear; nada, si se lee bien.

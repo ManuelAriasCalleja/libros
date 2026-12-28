@@ -367,6 +367,25 @@ private slots:
         QVERIFY2(timer.elapsed() < allowed(8000), qPrintable(QString::number(timer.elapsed())));
     }
 
+    // Un cómic cuyos datos van comprimidos de otra forma no está estropeado; con contraseña, está protegido.
+    void comicsWithOddDetails()
+    {
+        const auto cbz = formats::makeCbzReader();
+        const auto patched = [](int offset, char value) {
+            QByteArray data = ZipBuilder().add(QStringLiteral("ComicInfo.xml"), "<ComicInfo><Title>T</Title></ComicInfo>")
+                                  .add(QStringLiteral("1.jpg"), "imagen").build();
+            // En el índice, que es lo que se mira.
+            data[data.indexOf("PK\x01\x02") + offset] = value;
+            return data;
+        };
+        const ReadResult lzma = readWith(cbz, patched(10, 14));
+        QVERIFY(lzma.readable && !lzma.issue);
+        const ReadResult locked = readWith(cbz, patched(8, 1));
+        QVERIFY(locked.readable);
+        QVERIFY(locked.issue == IssueType::Protected);
+        QCOMPARE(readWith(cbz, patched(10, 8)).metadata.title, QStringLiteral("T"));
+    }
+
     // Lo que se lee del PDF entre todas sus partes tiene un tope, y las vacías no se leen una a una.
     void hostilePdf()
     {

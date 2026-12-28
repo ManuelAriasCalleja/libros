@@ -48,9 +48,9 @@ struct CleanupProgress {
 // Uno que no se ha quitado, y por qué.
 struct KeptFile {
     enum class Reason {
-        Changed, // no está, o no es como cuando se escaneó
+        Changed, // no está, o no es como cuando se vio en la lista
         Recovered, // ya no le pasa lo que el usuario vio en la lista
-        KeeperChanged, // el que se iba a quedar en su lugar no está, o ha cambiado
+        KeeperChanged, // el que se iba a quedar en su lugar no está, ha cambiado o no se lee bien
         Different, // no se ha podido comprobar que sean idénticos
         SameFile, // son el mismo fichero, visto por dos sitios
         Companions, // hay otros ficheros que van con él
@@ -75,14 +75,19 @@ struct CleanupSummary {
     QString message; // con `Failed`, por qué
 };
 
-// Antes de quitar cada uno se comprueba que sigue siendo como se catalogó, y que el que se queda está y se puede
+// Antes de quitar cada uno se comprueba que sigue siendo como se vio en la lista, y que el que se queda está y se puede
 // leer; y si eran idénticos, se comparan enteros. Los que tienen algún problema se vuelven a leer, por si ya no lo
 // tienen. Lo quitado es una sola operación del historial. `redo`: lo que se está rehaciendo, si es el caso.
 CleanupSummary cleanUp(Store &store, Trash &trash, const ReaderRegistry &readers, const QList<Discard> &discards,
     const std::atomic<bool> *cancel = nullptr, const std::function<void(const CleanupProgress &)> &progress = {},
     qint64 redo = 0);
 
-// Deshace una limpieza: devuelve a su sitio lo que siga en la papelera. `lost`, los que no.
+// Deshace una limpieza: devuelve a su sitio lo que siga en la papelera. `lost`, los que no. Si la carpeta de los
+// libros no está accesible, lanza un error y no cambia nada.
 std::optional<Change> undoCleanup(Store &store, Trash &trash, qint64 changeId, int &lost);
+
+// Apunta en el historial lo que quitó una limpieza que no llegó a acabar porque el programa murió. Con el candado de los
+// escaneos puesto. Devuelve cuántos ficheros.
+int finishInterruptedCleanup(Store &store);
 
 } // namespace libros

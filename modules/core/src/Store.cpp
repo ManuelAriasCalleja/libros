@@ -275,6 +275,9 @@ void Store::migrate(const QList<Migration> &migrations)
         // Hasta la versión 2, los libros de un mismo autor podían quedar ordenados por nombres distintos.
         if (migration.version == 3 && current > 0)
             refreshAuthorSorts();
+        // Hasta la 6, el orden por título podía quedarse con el artículo de otro idioma.
+        if (migration.version == 7 && current > 0)
+            refreshTitleSorts();
         // Los PRAGMA no admiten parámetros; los números son del programa.
         run(QStringLiteral("PRAGMA application_id = %1").arg(catalogApplicationId));
         run(QStringLiteral("PRAGMA user_version = %1").arg(migration.version));
@@ -418,13 +421,38 @@ Collection Store::addCollection(const QString &name, const QString &root)
 QList<Collection> Store::collections()
 {
     QList<Collection> list;
-    run(QStringLiteral("SELECT id, nombre, raiz, disponible, texto_completo, coalesce(ultimo_escaneo, '') "
+    run(QStringLiteral("SELECT id, nombre, raiz, disponible, texto_completo, coalesce(ultimo_escaneo, ''), de_convertidos "
                        "FROM coleccion ORDER BY nombre_clave"),
         {}, [&](QSqlQuery &q) {
             list.append({ q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(),
-                q.value(3).toBool(), q.value(4).toBool(), q.value(5).toString() });
+                q.value(3).toBool(), q.value(4).toBool(), q.value(5).toString(), q.value(6).toBool() });
         });
     return list;
+}
+
+Collection Store::convertedCollection(const QString &root)
+{
+    const QString canonical = QFileInfo(root).canonicalFilePath();
+    const QList<Collection> all = collections();
+    for (const Collection &c : all) {
+        if (c.converted && !canonical.isEmpty() && rootKey(c.root) == rootKey(canonical))
+            return c;
+    }
+    Transaction transaction(*this);
+    const qint64 id = addCollection({}, root).id;
+    run(QStringLiteral("UPDATE coleccion SET de_convertidos = 1 WHERE id = ?"), { id });
+    transaction.commit();
+    return *collection(id);
+}
+
+bool Store::isFreeRoot(const QString &real)
+{
+    try {
+        checkRoot(real, 0);
+        return true;
+    } catch (const Error &) {
+        return false;
+    }
 }
 
 std::optional<Collection> Store::collection(qint64 id)
@@ -444,8 +472,18 @@ void Store::setCollectionRoot(qint64 id, const QString &root)
     if (canonical.isEmpty() || !info.isDir())
         throw Error(QCoreApplication::translate("Store", "No se encuentra la carpeta."), root);
     checkRoot(canonical, id);
-    run(QStringLiteral("UPDATE coleccion SET raiz = ?, raiz_clave = ? WHERE id = ?"),
-        { canonical, rootKey(canonical), id });
+    // La de los convertidos lo sigue siendo si se ha movido con su nombre. Si no, puede ser una con libros del usuario,
+    // y ahí no se guarda nada (E-11).
+    const std::optional<Collection> before = collection(id);
+    const bool converted = before && before->converted
+        && pathKey(QFileInfo(before->root).fileName()) == pathKey(QFileInfo(canonical).fileName());
+    Transaction transaction(*this);
+    run(QStringLiteral("UPDATE coleccion SET raiz = ?, raiz_clave = ?, de_convertidos = ? WHERE id = ?"),
+        { canonical, rootKey(canonical), converted ? 1 : 0, id });
+    if (converted)
+        run(QStringLiteral("UPDATE OR REPLACE convertido SET carpeta = ? WHERE carpeta = ?"),
+            { rootKey(canonical), rootKey(before->root) });
+    transaction.commit();
 }
 
 void Store::setCollectionAvailable(qint64 id, bool available)
@@ -499,12 +537,12 @@ void Store::afterLosingEditions(qint64 workId)
     if (editions.size() == 1 && !previous.isNull() && previous.toLongLong() != workId && !isLive(previous.toLongLong())) {
         run(QStringLiteral("UPDATE edicion SET obra = ?, obra_previa = NULL WHERE id = ?"),
             { previous, editions.first().first });
-        updateDateSort(previous.toLongLong());
+        updateSorts(previous.toLongLong());
         indexWork(previous.toLongLong());
         refreshFromSources(previous.toLongLong(), workFields());
         return;
     }
-    updateDateSort(workId);
+    updateSorts(workId);
     indexWork(workId);
     refreshFromSources(workId, workFields());
 }
@@ -521,6 +559,21 @@ void Store::refreshAuthorSorts()
         });
     for (const auto &[work, sort] : std::as_const(sorts))
         run(QStringLiteral("UPDATE obra SET autor_orden = ? WHERE id = ?"), { text(sort), work });
+}
+
+void Store::refreshTitleSorts()
+{
+    QList<std::pair<qint64, QString>> sorts;
+    run(QStringLiteral("SELECT o.id, o.titulo, o.titulo_orden, (SELECT e.idioma FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                       "JOIN obra p ON p.id = e.obra WHERE e.obra = o.id ORDER BY (f.id IS p.principal) DESC, f.id LIMIT 1) "
+                       "FROM obra o WHERE o.visible = 1"),
+        {}, [&](QSqlQuery &q) {
+            const QString sort = titleSortKey(q.value(1).toString(), q.value(3).toString());
+            if (sort != q.value(2).toString())
+                sorts.append({ q.value(0).toLongLong(), sort });
+        });
+    for (const auto &[work, sort] : std::as_const(sorts))
+        run(QStringLiteral("UPDATE obra SET titulo_orden = ? WHERE id = ?"), { text(sort), work });
 }
 
 void Store::removeOrphans()
@@ -584,6 +637,68 @@ QList<KnownFile> Store::filesByQuickHash(quint64 quickHash, qint64 size, qint64 
         { static_cast<qint64>(quickHash), size, notInCollection },
         [&](QSqlQuery &q) { list.append(knownFileFrom(q)); });
     return list;
+}
+
+std::optional<KnownFile> Store::fileAt(const QString &path)
+{
+    const QString key = pathKey(path);
+    const QList<Collection> all = collections();
+    for (const Collection &c : all) {
+        const QString root = rootKey(c.root);
+        if (!key.startsWith(root))
+            continue;
+        const QVariant id = scalar(
+            QStringLiteral("SELECT id FROM fichero WHERE coleccion = ? AND ruta_clave = ? AND estado <> 'desaparecido'"),
+            { c.id, key.mid(root.size()) });
+        return id.isValid() ? knownFile(id.toLongLong()) : std::nullopt;
+    }
+    return std::nullopt;
+}
+
+bool Store::isCatalogued(const QString &file) { return fileAt(file).has_value(); }
+
+bool Store::hasFiles(qint64 collectionId)
+{
+    return scalar(QStringLiteral("SELECT 1 FROM fichero WHERE coleccion = ? AND estado <> 'desaparecido' LIMIT 1"),
+        { collectionId }).isValid();
+}
+
+qint64 Store::workAt(const QString &path)
+{
+    const QString key = pathKey(path);
+    const QList<Collection> all = collections();
+    for (const Collection &c : all) {
+        const QString root = rootKey(c.root);
+        if (key.startsWith(root))
+            return scalar(QStringLiteral("SELECT e.obra FROM fichero f JOIN edicion e ON e.id = f.edicion "
+                                         "WHERE f.coleccion = ? AND f.ruta_clave = ?"),
+                { c.id, key.mid(root.size()) }).toLongLong();
+    }
+    return 0;
+}
+
+void Store::addConversion(const QString &file, const QString &source)
+{
+    const std::optional<KnownFile> original = fileAt(source);
+    if (!original || !original->quickHash)
+        return;
+    const QFileInfo info(file);
+    run(QStringLiteral("INSERT OR REPLACE INTO convertido (carpeta, nombre_clave, huella_rapida, tamano) VALUES (?, ?, ?, ?)"),
+        { rootKey(info.path()), pathKey(info.fileName()), static_cast<qint64>(*original->quickHash), original->size });
+}
+
+QStringList Store::conversions(const QString &folder, qint64 workId)
+{
+    QStringList names;
+    const auto add = [&](QSqlQuery &q) { names << q.value(0).toString(); };
+    if (workId == 0)
+        run(QStringLiteral("SELECT nombre_clave FROM convertido WHERE carpeta = ?"), { rootKey(folder) }, add);
+    else
+        run(QStringLiteral("SELECT DISTINCT c.nombre_clave FROM edicion e CROSS JOIN fichero f ON f.edicion = e.id "
+                           "CROSS JOIN convertido c ON c.huella_rapida = f.huella_rapida AND c.tamano = f.tamano "
+                           "WHERE e.obra = ? AND c.carpeta = ? ORDER BY c.nombre_clave"),
+            { workId, rootKey(folder) }, add);
+    return names;
 }
 
 std::optional<KnownFile> Store::knownFile(qint64 fileId)
@@ -784,18 +899,14 @@ void Store::updateBook(qint64 fileId, const FileData &file, const ResolvedBook &
         }
     }
     if (primaryFile(workId) != fileId) {
-        updateDateSort(workId);
+        updateSorts(workId);
         indexWork(workId);
         return;
     }
 
     // Un campo corregido por el usuario no se toca (M-3).
     if (!isCorrected(QStringLiteral("obra"), workId, QStringLiteral("titulo")))
-        run(QStringLiteral("UPDATE obra SET titulo = ?, titulo_orden = ? WHERE id = ?"),
-            { book.title,
-                text(titleSortKey(book.title,
-                    scalar(QStringLiteral("SELECT idioma FROM edicion WHERE id = ?"), { primaryEdition(workId) }).toString())),
-                workId });
+        run(QStringLiteral("UPDATE obra SET titulo = ? WHERE id = ?"), { book.title, workId });
     if (!isCorrected(QStringLiteral("obra"), workId, QStringLiteral("descripcion")))
         run(QStringLiteral("UPDATE obra SET descripcion = ? WHERE id = ?"), { text(m.description), workId });
     if (!isCorrected(QStringLiteral("obra"), workId, QStringLiteral("serie"))) {
@@ -813,7 +924,7 @@ void Store::updateBook(qint64 fileId, const FileData &file, const ResolvedBook &
         || (book.missingAuthor && !isCorrected(QStringLiteral("obra"), workId, QStringLiteral("autores")));
     updateIncomplete(workId, incomplete);
     indexWork(workId);
-    updateDateSort(workId);
+    updateSorts(workId);
 }
 
 void Store::relocateFile(qint64 fileId, qint64 collectionId, const QString &path, qint64 mtimeMs)
@@ -927,7 +1038,8 @@ QList<Issue> Store::issues(std::optional<qint64> collectionId)
 {
     QList<Issue> list;
     run(QStringLiteral("SELECT i.coleccion, i.fichero, i.ruta, i.tipo, i.detalle, i.fecha, f.tamano, "
-                       "f.firma_externa <> 0, f.estado <> 'desaparecido' AND f.accesible = 1 AND c.disponible = 1 "
+                       "f.firma_externa <> 0, f.estado <> 'desaparecido' AND f.accesible = 1 AND c.disponible = 1, "
+                       "f.modificado, f.huella_rapida "
                        "FROM incidencia i CROSS JOIN coleccion c ON c.id = i.coleccion "
                        "LEFT JOIN fichero f ON f.id = i.fichero "
                        "WHERE i.coleccion = coalesce(?, i.coleccion) ORDER BY i.tipo, i.ruta"),
@@ -944,6 +1056,10 @@ QList<Issue> Store::issues(std::optional<qint64> collectionId)
             issue.size = issue.type == IssueType::Empty ? 0 : q.value(6).toLongLong();
             issue.external = q.value(7).toBool();
             issue.removable = isBookFault(issue.type) && q.value(8).toBool();
+            if (issue.fileId)
+                issue.stamp = { q.value(6).toLongLong(), q.value(9).toLongLong(),
+                    q.value(10).isNull() ? std::nullopt
+                                         : std::optional(static_cast<quint64>(q.value(10).toLongLong())) };
             list.append(issue);
         });
     return list;
@@ -1047,6 +1163,15 @@ QList<WorkFile> Store::workFiles(qint64 workId)
             files.append({ q.value(0).toString(), q.value(1).toString(), q.value(2).toBool() });
         });
     return files;
+}
+
+QString Store::authorSort(qint64 workId)
+{
+    QStringList names;
+    run(QStringLiteral("SELECT a.nombre_orden FROM obra_autor oa JOIN autor a ON a.id = oa.autor "
+                       "WHERE oa.obra = ? AND oa.papel = 'autor' ORDER BY oa.orden"),
+        { workId }, [&](QSqlQuery &q) { names << q.value(0).toString(); });
+    return names.join(QStringLiteral(" & "));
 }
 
 QList<SearchRow> Store::rows(const QList<qint64> &workIds)

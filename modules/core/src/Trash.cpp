@@ -1,6 +1,6 @@
 #include "libros/Trash.hpp"
 
-#include "Folder.hpp"
+#include "FileContents.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -54,13 +54,13 @@ public:
         QString trashed;
         if (!QFile::moveToTrash(path, &trashed))
             return std::nullopt;
-        // En una carpeta de la que no deja quitar nada puede haberse quedado también donde estaba.
-        if (presenceOf(path) != Presence::Missing) {
-            if (!trashed.isEmpty() && QFile::remove(trashed))
-                forget(trashed);
-            return std::nullopt;
-        }
-        return trashed;
+        // En una carpeta de la que no deja quitar nada puede haberse quedado también donde estaba. Pero lo que hay
+        // ahora puede ser otra cosa que acaban de dejar: sobra lo de la papelera solo si es lo mismo.
+        if (trashed.isEmpty() || !haveSameContents(path, trashed))
+            return trashed;
+        if (QFile::remove(trashed))
+            forget(trashed);
+        return std::nullopt;
     }
 
     bool restore(const QString &trashed, const QString &path) override

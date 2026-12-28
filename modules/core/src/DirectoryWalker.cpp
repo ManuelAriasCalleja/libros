@@ -141,6 +141,8 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
                     result.invalidNames << relative;
                 else if (dir.depth < maxDepth)
                     stack.push_back({ relative, dir.depth + 1, program });
+                else
+                    result.unreadableDirs << relative; // que no se diga que ahí no hay nada
                 continue;
             }
             if (f.type != EntryType::File && f.type != EntryType::Link)
@@ -159,7 +161,8 @@ WalkResult walkCollection(const QString &root, const std::function<FileKind(cons
                 const Presence target = presenceOf(prefix + relative);
                 if (target == Presence::Missing && f.type == EntryType::File)
                     vanished = true;
-                else if (target != Presence::Present)
+                else if (target != Presence::Present || f.type == EntryType::File)
+                    // Un fichero que está y no se deja mirar: en Windows, los de una carpeta que acaba en punto.
                     result.unreadableFiles << relative;
                 continue;
             }

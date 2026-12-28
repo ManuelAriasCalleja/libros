@@ -30,6 +30,9 @@ public:
     // El programa con el que el usuario quiere abrir un formato; vacío: el más adecuado.
     QString viewer(const QString &format) const;
     void setViewer(const QString &format, const QString &id);
+    // Donde se guardaron los últimos libros convertidos; vacía si no se ha convertido ninguno.
+    QString conversionFolder() const;
+    void setConversionFolder(const QString &folder);
     QByteArray geometry() const;
     void setGeometry(const QByteArray &data);
     QByteArray splitter() const;

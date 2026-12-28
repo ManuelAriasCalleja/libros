@@ -92,7 +92,7 @@ private slots:
     void coverOfAnEpubIsShrunkAndKept()
     {
         Fixture f;
-        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red));
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red, { 800, 1200 }));
         CoverLoader loader(f.cache(), f.readers);
         const QImage image = loader.load(book);
         QCOMPARE(image.size(), CoverLoader::thumbnailSize);
@@ -105,6 +105,50 @@ private slots:
         FileLocation other = book;
         other.coverKey = 2;
         QVERIFY(loader.load(other).isNull());
+    }
+
+    // Las miniaturas de la versión 0.3 eran más pequeñas: se vuelven a sacar del libro, si está, y sobran las de antes.
+    void olderThumbnailsAreReplaced()
+    {
+        Fixture f;
+        const auto older = [&](quint64 key, const QByteArray &data) {
+            const QString path = QStringLiteral("%1/00/%2.jpg").arg(f.cache()).arg(key, 16, 16, QLatin1Char('0'));
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() ? path : QString();
+        };
+        CoverLoader loader(f.cache(), f.readers);
+        const FileLocation book = f.epub(QStringLiteral("a.epub"), picture(Qt::red, { 800, 1200 }));
+        const QString first = older(1, picture(Qt::blue, { 240, 360 }, "JPEG"));
+        QVERIFY(!first.isEmpty());
+        // Con el disco sin conectar, la que hay.
+        FileLocation away = book;
+        away.path += QStringLiteral(".no-está");
+        QImage image = loader.load(away);
+        QVERIFY(isColor(image, Qt::blue));
+        QCOMPARE(f.cached(), QStringList { first });
+        image = loader.load(book);
+        QVERIFY(isColor(image, Qt::red));
+        QCOMPARE(image.size(), CoverLoader::thumbnailSize);
+        QCOMPARE(f.cached().size(), 1);
+        QVERIFY(!QFile::exists(first));
+        QCOMPARE(loader.load(away).size(), CoverLoader::thumbnailSize);
+
+        // Las que no hubo que reducir, y las de los que no tenían portada, siguen valiendo: ni se abre el libro.
+        const FileLocation small = f.epub(QStringLiteral("b.epub"), picture(Qt::red, { 800, 1200 }), 2);
+        QVERIFY(!older(2, picture(Qt::blue, { 200, 300 }, "JPEG")).isEmpty());
+        QVERIFY(isColor(loader.load(small), Qt::blue));
+        const FileLocation none = f.epub(QStringLiteral("c.epub"), picture(Qt::red), 3);
+        QVERIFY(!older(3, {}).isEmpty());
+        QVERIFY(loader.load(none).isNull());
+        // Y si está estropeada, como si no estuviera.
+        const FileLocation damaged = f.epub(QStringLiteral("d.epub"), picture(Qt::red), 4);
+        QVERIFY(!older(4, QByteArray(500, 'z')).isEmpty());
+        QVERIFY(isColor(loader.load(damaged), Qt::red));
+        QCOMPARE(f.cached().size(), 4);
+        // Al hacer sitio también se van las de antes.
+        CoverLoader::trim(f.cache(), 0);
+        QCOMPARE(f.cached(), QStringList());
     }
 
     void nothingIsWrittenNextToTheBooks()
@@ -229,7 +273,8 @@ private slots:
         Fixture f;
         const QStringList others { QStringLiteral("playa.jpg"), QStringLiteral("Vacaciones/playa.JPG"), QStringLiteral("ab/playa.jpg"),
             QStringLiteral("ab/cd/ab0123456789abcd.jpg"), QStringLiteral("cd/ab0123456789abcd.jpg"), QStringLiteral("ab/AB0123456789ABCD.jpg"),
-            QStringLiteral("ab/abuela.jpg"), QStringLiteral("ab0/ab0123456789abcd.jpg") };
+            QStringLiteral("ab/abuela.jpg"), QStringLiteral("ab0/ab0123456789abcd.jpg"), QStringLiteral("ab/ab0123456789abcd-1.jpg"),
+            QStringLiteral("cd/ab0123456789abcd-720.jpg") };
         for (const QString &name : others) {
             const QString path = f.cache() + QLatin1Char('/') + name;
             QDir().mkpath(QFileInfo(path).absolutePath());
@@ -333,7 +378,8 @@ private slots:
         CoverLoader loader(f.cache(), f.readers);
         for (int i = 1; i <= 4; ++i) {
             loader.load(f.epub(QStringLiteral("%1.epub").arg(i), picture(Qt::red), quint64(i)));
-            QFile file(f.cached().isEmpty() ? QString() : QStringLiteral("%1/00/%2.jpg").arg(f.cache()).arg(i, 16, 16, QLatin1Char('0')));
+            QFile file(f.cached().isEmpty() ? QString() : QStringLiteral("%1/00/%2-720.jpg").arg(f.cache()).arg(i, 16, 16, QLatin1Char('0')));
+            QVERIFY(file.exists());
             QVERIFY(file.open(QIODevice::ReadWrite));
             file.setFileTime(QDateTime::currentDateTime().addDays(i - 10), QFileDevice::FileModificationTime);
         }
@@ -345,7 +391,7 @@ private slots:
         const QStringList left = f.cached();
         QCOMPARE(left.size(), 2);
         for (const QString &p : left)
-            QVERIFY(p.endsWith(QStringLiteral("3.jpg")) || p.endsWith(QStringLiteral("4.jpg")));
+            QVERIFY(p.endsWith(QStringLiteral("3-720.jpg")) || p.endsWith(QStringLiteral("4-720.jpg")));
     }
 };
 

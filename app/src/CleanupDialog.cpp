@@ -176,11 +176,12 @@ qint64 CleanupModel::bytes() const
     for (const Row &row : rows_) {
         if (unchecked_.contains(row.book))
             continue;
-        for (const RepeatedFile &file : books_[row.book].files) {
-            if (std::any_of(
-                    row.discards.cbegin(), row.discards.cend(), [&](const Discard &d) { return d.file == file.id; }))
-                total += file.size;
-        }
+        // Puede haber miles de copias de lo mismo.
+        QSet<qint64> gone;
+        for (const Discard &discard : row.discards)
+            gone << discard.file;
+        for (const RepeatedFile &file : books_[row.book].files)
+            total += gone.contains(file.id) ? file.size : 0;
     }
     return total;
 }

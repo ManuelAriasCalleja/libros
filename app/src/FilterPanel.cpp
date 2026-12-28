@@ -44,12 +44,32 @@ void FilterPanel::refill(QComboBox *box, const QString &all, const QList<std::pa
         return; // la próxima vez
     filled_.insert(box, values);
     const QVariant current = box->currentData();
+    const QString name = box == format_ ? formatName(current.toString())
+        : box == language_              ? languageName(current.toString())
+                                        : box->itemText(box->currentIndex());
     box->clear();
     box->addItem(all, QVariant());
     for (const auto &[text, value] : values)
         box->addItem(text, value);
-    const int at = current.isValid() ? box->findData(current) : 0;
-    box->setCurrentIndex(std::max(0, at));
+    // Si ya no hay ninguno, deja de filtrarse por él. Lo de una búsqueda guardada, no: sería enseñar otra cosa con su nombre.
+    choose(box, fromSaved_ || box->findData(current) >= 0 ? current : QVariant(), name);
+}
+
+// Elige un valor, aunque ahora no haya ningún libro que lo tenga.
+void FilterPanel::choose(QComboBox *box, const QVariant &value, const QString &name)
+{
+    if (value.isValid() && box->findData(value) < 0)
+        box->addItem(name, value);
+    box->setCurrentIndex(value.isValid() ? box->findData(value) : 0);
+}
+
+QTreeWidgetItem *FilterPanel::addFolder(QTreeWidgetItem *collection, const QString &name)
+{
+    auto *item = new QTreeWidgetItem(collection);
+    item->setText(0, name);
+    item->setData(0, CollectionRole, collection->data(0, CollectionRole));
+    item->setData(0, FolderRole, name);
+    return item;
 }
 
 FilterPanel::FilterPanel(QWidget *parent)
@@ -253,6 +273,10 @@ void FilterPanel::setFacets(const Facets &facets)
             if (before.collectionId == c.collection.id && before.folder == folder.name)
                 current = child;
         }
+        // La de una búsqueda guardada, aunque ya no haya nada en ella.
+        if (fromSaved_ && before.collectionId == c.collection.id && !before.folder.isEmpty()
+            && (current->parent() != item || current->data(0, FolderRole).toString() != before.folder))
+            current = addFolder(item, before.folder);
         // La primera vez se abre, para que se vea que tiene carpetas dentro.
         const qint64 id = c.collection.id;
         item->setExpanded(known.contains(id) ? expanded.contains(id) : c.folders.size() <= 40);
@@ -324,6 +348,7 @@ void FilterPanel::changed()
 {
     if (updating_)
         return;
+    fromSaved_ = false;
     updateChips();
     emit filterChanged();
 }
@@ -347,6 +372,14 @@ void FilterPanel::filterByAuthor(const NamedRef &author)
 {
     clear();
     author_ = author;
+    changed();
+}
+
+void FilterPanel::followAuthor(const NamedRef &before, const NamedRef &now)
+{
+    if (!author_ || author_->id != before.id || (now.id == author_->id && now.name == author_->name))
+        return;
+    author_ = now;
     changed();
 }
 
@@ -443,16 +476,18 @@ void FilterPanel::fromJson(const QJsonObject &json)
                 if (!folder.isEmpty() && item->child(j)->data(0, FolderRole).toString() == folder)
                     current = item->child(j);
             }
+            // Como con lo demás: si ya no hay nada, que no salga nada, y no todo.
+            if (!folder.isEmpty() && current == item)
+                current = addFolder(item, folder);
         }
         tree_->setCurrentItem(current);
-        const auto choose = [](QComboBox *box, const QVariant &value) {
-            box->setCurrentIndex(value.isValid() ? std::max(0, box->findData(value)) : 0);
-        };
-        choose(format_, json.value(QStringLiteral("formato")).toVariant());
-        choose(language_, json.value(QStringLiteral("idioma")).toVariant());
+        const QString format = json.value(QStringLiteral("formato")).toString();
+        const QString language = json.value(QStringLiteral("idioma")).toString();
+        choose(format_, format.isEmpty() ? QVariant() : QVariant(format), formatName(format));
+        choose(language_, language.isEmpty() ? QVariant() : QVariant(language), languageName(language));
         choose(tag_, json.contains(QStringLiteral("etiqueta"))
                 ? QVariant(json.value(QStringLiteral("etiqueta")).toInteger())
-                : QVariant());
+                : QVariant(), json.value(QStringLiteral("etiqueta_nombre")).toString());
         maintenance_->setCurrentIndex(
             std::clamp(json.value(QStringLiteral("revisar")).toInt(), 0, maintenance_->count() - 1));
         yearFrom_->setValue(json.value(QStringLiteral("desde")).toInt(yearFrom_->minimum()));
@@ -466,7 +501,9 @@ void FilterPanel::fromJson(const QJsonObject &json)
         author_ = ref(QStringLiteral("autor"));
         series_ = ref(QStringLiteral("serie"));
     }
-    changed();
+    updateChips();
+    fromSaved_ = true;
+    emit filterChanged();
 }
 
 void FilterPanel::clear()

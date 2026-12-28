@@ -1276,7 +1276,7 @@ private slots:
                 f.store->resetBooks({ work(), work(), work() });
                 break;
             case 4:
-                f.store->groupWorks({ { work(), work(), work() }, { work(), work() } });
+                f.store->groupWorks({ { work(), work(), work() }, { work(), work() } }, next(2) == 1);
                 break;
             case 5:
                 f.store->splitWork(work());
@@ -1905,6 +1905,218 @@ private slots:
                 return;
         }
         QFAIL(qPrintable(QStringLiteral("%1 y %2 ms").arg(small).arg(large)));
+    }
+
+    // Lo corregido manda también cuando es de la edición: al agrupar o quitar el otro fichero, no se esconde.
+    void correctionsOfTheEditionAreKept_data()
+    {
+        QTest::addColumn<int>("how");
+        QTest::newRow("agrupar") << 0;
+        QTest::newRow("agrupar con el otro delante") << 1;
+        QTest::newRow("quitar el fichero") << 2;
+    }
+
+    void correctionsOfTheEditionAreKept()
+    {
+        QFETCH(int, how);
+        Fixture f;
+        const qint64 mine = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        BookMetadata rich = Fixture::metadata(QStringLiteral("El faro"), { QStringLiteral("Julio Ferrán") });
+        rich.description = QStringLiteral("Un faro.");
+        rich.date = QStringLiteral("2001");
+        rich.isbn = QStringLiteral("9780306406157");
+        const qint64 other = f.add(rich);
+        BookEdit e;
+        e.date = QStringLiteral("1950");
+        e.language = QStringLiteral("ca");
+        e.publisher = QStringLiteral("Editorial Buena");
+        QCOMPARE(f.store->editBooks({ mine }, e), 1);
+        const QStringList before = f.dump();
+        if (how == 0)
+            f.store->groupWorks({ { mine, other } });
+        else if (how == 1)
+            f.store->groupWorks({ { other, mine } }, true);
+        else
+            f.store->discardFiles({ { { f.fileOf(mine), f.fileOf(other), DiscardReason::Identical, false }, QStringLiteral("p") } });
+        const QList<qint64> all = f.store->searchIds({}, SortOrder::Title);
+        QCOMPARE(all.size(), 1);
+        const BookView book = f.book(all.first());
+        QCOMPARE(book.date, *e.date);
+        QCOMPARE(book.language, *e.language);
+        QCOMPARE(book.publisher, *e.publisher);
+        QCOMPARE(f.titles({}, Maintenance::Corrected), QStringList { QStringLiteral("El faro") });
+        if (how < 2) {
+            f.store->undo();
+            QCOMPARE(f.dump(), before);
+        }
+    }
+
+    // «Corregidos por mí» enseña lo que se puede volver a dejar como estaba.
+    void correctedIsWhatCanBeReset()
+    {
+        Fixture f;
+        BookMetadata m = Fixture::metadata(QStringLiteral("El faro"), { QStringLiteral("Julio Ferrán") });
+        const qint64 a = f.add(m), b = f.add(m);
+        BookEdit e;
+        e.date = QStringLiteral("1950");
+        f.store->editBooks({ a, b }, e);
+        f.store->groupWorks({ { a, b } });
+        const qint64 group = f.store->lastChange()->work;
+        QCOMPARE(f.titles({}, Maintenance::Corrected).size(), 1);
+        QCOMPARE(f.store->resetBooks({ group }), 1);
+        QCOMPARE(f.titles({}, Maintenance::Corrected), QStringList());
+        QCOMPARE(f.store->resetBooks({ group }), 0);
+    }
+
+    // Un libro agrupado sale por el año que enseña, y no solo por el de la última edición.
+    void aGroupIsFoundByTheYearItShows()
+    {
+        Fixture f;
+        BookMetadata m = Fixture::metadata(QStringLiteral("El faro"), { QStringLiteral("Julio Ferrán") });
+        m.date = QStringLiteral("2005");
+        const qint64 a = f.add(m), b = f.add(m);
+        f.store->groupWorks({ { a, b } });
+        const qint64 group = f.store->lastChange()->work;
+        BookEdit e;
+        e.date = QStringLiteral("1950");
+        f.store->editBooks({ group }, e);
+        QCOMPARE(f.book(group).date, *e.date);
+        const auto found = [&](int from, int to) {
+            SearchFilter filter;
+            filter.yearFrom = from;
+            filter.yearTo = to;
+            return f.store->searchIds({}, SortOrder::Title, filter).size();
+        };
+        QCOMPARE(found(1950, 1950), 1);
+        QCOMPARE(found(2005, 0), 1);
+        QCOMPARE(found(0, 1949), 0);
+        QCOMPARE(found(1951, 2004), 0);
+        QCOMPARE(found(2006, 0), 0);
+    }
+
+    // El artículo que se salta al ordenar es el del idioma del libro, se llegue como se llegue. De eso depende también que
+    // se proponga como repetido.
+    void theTitleSortFollowsTheLanguage()
+    {
+        Fixture f;
+        const auto sort = [&](qint64 id) {
+            return f.store->scalar(QStringLiteral("SELECT titulo_orden FROM obra WHERE id = ?"), { id }).toString();
+        };
+        BookMetadata m = Fixture::metadata(QStringLiteral("The Lighthouse"), { QStringLiteral("Eva Nadal") });
+        m.language = QStringLiteral("en");
+        m.description = QStringLiteral("d");
+        const qint64 a = f.add(m);
+        m = Fixture::metadata(QStringLiteral("A Sea"), { QStringLiteral("Eva Nadal") });
+        m.language = QStringLiteral("en");
+        const qint64 b = f.add(m), c = f.add(m);
+        QCOMPARE(sort(b), QStringLiteral("sea"));
+        const QStringList before = f.dump();
+        f.store->groupWorks({ { a, b } });
+        QCOMPARE(f.store->lastChange()->work, a);
+        f.store->splitWork(a);
+        f.store->undo();
+        f.store->undo();
+        QCOMPARE(sort(b), QStringLiteral("sea"));
+        QCOMPARE(f.dump(), before);
+        QCOMPARE(f.book(b).duplicates, QList<qint64> { c });
+
+        // Con el título corregido, al leer el fichero otra vez.
+        m = Fixture::metadata(QStringLiteral("x"), { QStringLiteral("Julio Ferrán") });
+        const qint64 d = f.add(m);
+        f.store->editBooks({ d }, titleEdit(QStringLiteral("The Sea")));
+        QCOMPARE(sort(d), QStringLiteral("the sea"));
+        m.language = QStringLiteral("en");
+        f.rescan(d, m, 99);
+        QCOMPARE(sort(d), QStringLiteral("sea"));
+    }
+
+    // El de los otros dos vuelve a su título, y no se queda con el que se corrigió en el que ya no está.
+    void splittingWhenTheOwnerIsGone()
+    {
+        Fixture f;
+        QVERIFY(QDir(f.dir.path()).mkpath(QStringLiteral("otros")));
+        const Collection other = f.store->addCollection(QStringLiteral("Otros"), f.dir.filePath(QStringLiteral("otros")));
+        const auto resolved = resolveBook(Fixture::metadata(QStringLiteral("A"), { QStringLiteral("Julio Ferrán") }), std::nullopt, {},
+            QStringLiteral("a.epub"), [](const QString &) { return false; });
+        f.store->insertBook(other.id, Fixture::file(QStringLiteral("a.epub"), 7), resolved);
+        const qint64 a = f.store->searchIds({}, SortOrder::Title).first();
+        const qint64 b = f.add(QStringLiteral("B"), QStringLiteral("Julio Ferrán"));
+        const qint64 c = f.add(QStringLiteral("C"), QStringLiteral("Julio Ferrán"));
+        f.store->editBooks({ a }, titleEdit(QStringLiteral("A corregido")));
+        f.store->editBooks({ b }, titleEdit(QStringLiteral("B corregido")));
+        f.store->groupWorks({ { a, b, c } });
+        const qint64 group = f.store->lastChange()->work;
+        QCOMPARE(group, a);
+        f.store->removeCollection(other.id);
+        const QStringList before = f.dump();
+        QCOMPARE(f.store->splitWork(group), 2);
+        const QStringList apart = f.dump();
+        QCOMPARE(f.titles({}), (QStringList { QStringLiteral("B corregido"), QStringLiteral("C") }));
+        QVERIFY(f.store->undo());
+        QCOMPARE(f.dump(), before);
+        QVERIFY(f.store->redo());
+        QCOMPARE(f.dump(), apart);
+    }
+
+    // Un nombre mal escrito que se deshizo no impide escribirlo bien.
+    void aNameWithoutBooksIsSpelledAgain()
+    {
+        Fixture f;
+        const qint64 a = f.add(QStringLiteral("Uno"), QStringLiteral("Ana Gil"));
+        BookEdit e;
+        e.authors = QStringList { QStringLiteral("julio ferran") };
+        f.store->editBooks({ a }, e);
+        f.store->undo();
+        const QStringList before = f.dump();
+        e.authors = QStringList { QStringLiteral("Julio Ferrán") };
+        f.store->editBooks({ a }, e);
+        QCOMPARE(f.book(a).authors, *e.authors);
+        f.store->undo();
+        QCOMPARE(f.dump(), before);
+        f.store->redo();
+        QCOMPARE(f.book(a).authors, *e.authors);
+    }
+
+    // El historial dice el libro del que se acaba de decir algo.
+    void rejectingNamesTheRightBook()
+    {
+        Fixture f;
+        const auto add = [&](const char *title) { return f.add(QString::fromLatin1(title), QStringLiteral("Eva Nadal")); };
+        const qint64 a = add("Uno"), b = add("Uno"), c = add("Dos"), d = add("Dos");
+        QCOMPARE(f.store->rejectGroups({ { a, b } }), 1);
+        QCOMPARE(f.store->rejectGroups({ { a, b }, { c, d } }), 1);
+        QCOMPARE(f.store->lastChange()->name, QStringLiteral("Dos"));
+    }
+
+    void aMissingCoverIsNotACover()
+    {
+        Fixture f;
+        BookMetadata m = Fixture::metadata(QStringLiteral("El faro"), { QStringLiteral("Julio Ferrán") });
+        m.coverPath = QStringLiteral("p.jpg");
+        const qint64 a = f.add(m);
+        const qint64 b = f.add(QStringLiteral("El faro"), QStringLiteral("Julio Ferrán"));
+        const qint64 file = f.fileOf(a);
+        f.store->groupWorks({ { a, b } });
+        QCOMPARE(f.titles({}, Maintenance::NoCover), QStringList());
+        f.store->markMissing(file);
+        QCOMPARE(f.titles({}, Maintenance::NoCover).size(), 1);
+    }
+
+    // En Linux son dos carpetas, y cada una enseña lo suyo.
+    void foldersThatDifferInCase()
+    {
+        Fixture f;
+        f.add(Fixture::metadata(QStringLiteral("Uno"), { QStringLiteral("Eva") }), QStringLiteral("Novela/a.epub"));
+        f.add(Fixture::metadata(QStringLiteral("Dos"), { QStringLiteral("Eva") }), QStringLiteral("novela/b.epub"));
+        f.add(Fixture::metadata(QStringLiteral("Tres"), { QStringLiteral("Eva") }), QStringLiteral("Novela 2/c.epub"));
+        const Facets facets = f.store->facets();
+        QCOMPARE(facets.collections.first().folders.size(), 3);
+        for (const Facet &folder : facets.collections.first().folders) {
+            SearchFilter filter;
+            filter.collectionId = f.collection.id;
+            filter.folder = folder.name;
+            QCOMPARE(f.store->searchIds({}, SortOrder::Title, filter).size(), folder.count);
+        }
     }
 };
 

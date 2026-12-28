@@ -42,14 +42,16 @@ void BookModel::setResults(const QList<qint64> &workIds)
     if (rows_.size() > maxRows) {
         rows_.clear();
         requested_.clear();
+        asked_.clear();
     }
     endResetModel();
 }
 
 void BookModel::setCoverHeight(int height)
 {
-    // Unos pocos tamaños, para no volver a pedirlas con cada paso del deslizador.
-    constexpr int heights[] { 90, 180 };
+    // Unos pocos tamaños, para no volver a pedirlas con cada paso del deslizador. Por encima, la miniatura entera: si
+    // se guardaran todas así, las de una pantalla grande no cabrían en `pixmapCache`.
+    constexpr int heights[] { 90, 180, 360, 540 };
     const auto *fits = std::find_if(std::begin(heights), std::end(heights), [&](int h) { return h >= height; });
     const int wanted = fits == std::end(heights) ? 0 : *fits;
     if (wanted == coverHeight_)
@@ -77,6 +79,7 @@ void BookModel::invalidate()
 {
     rows_.clear();
     requested_.clear();
+    asked_.clear();
     withoutCover_.clear();
     coverRequested_.clear();
     if (!ids_.isEmpty())
@@ -115,11 +118,13 @@ void BookModel::requestWanted()
     }
     wanted_.clear();
     if (!ask.isEmpty())
-        library_.loadRows(ask);
+        asked_.insert(library_.loadRows(ask));
 }
 
-void BookModel::onRows(const QList<SearchRow> &rows)
+void BookModel::onRows(const QList<SearchRow> &rows, quint64 request)
 {
+    if (!asked_.remove(request))
+        return;
     int first = -1;
     int last = -1;
     for (const SearchRow &row : rows) {

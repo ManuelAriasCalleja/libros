@@ -18,6 +18,10 @@
 #include <cstdlib> // define __GLIBC__
 #include <thread>
 
+#ifndef Q_OS_WIN
+#include <unistd.h>
+#endif
+
 using namespace libros;
 using namespace libros::test;
 
@@ -565,12 +569,52 @@ private slots:
         QVERIFY(problem.wait());
         QVERIFY(std::get<0>(problem.first()).contains(QStringLiteral("Actualizar")));
 
+#ifndef Q_OS_WIN
+        // No poder mirar no es que no esté.
+        if (::geteuid() != 0) {
+            f.write(QStringLiteral("a/uno.epub"), "x");
+            const QFile::Permissions before = QFile::permissions(f.path(QStringLiteral("a")));
+            problem.clear();
+            QVERIFY(QFile::setPermissions(f.path(QStringLiteral("a")), QFile::Permissions()));
+            f.library->prepareOpen(file, OpenMode::Read);
+            const bool said = problem.wait();
+            QVERIFY(QFile::setPermissions(f.path(QStringLiteral("a")), before));
+            QVERIFY(said);
+            QVERIFY2(std::get<0>(problem.first()).contains(QStringLiteral("permiso")), qPrintable(std::get<0>(problem.first())));
+        }
+#endif
+
         problem.clear();
         QVERIFY(QDir().rename(f.path(QStringLiteral("a")), f.path(QStringLiteral("desconectado"))));
         f.library->prepareOpen(file, OpenMode::ShowInFolder);
         QVERIFY(problem.wait());
         QVERIFY(std::get<0>(problem.first()).contains(QStringLiteral("no está disponible")));
         QCOMPARE(ready.size(), 1);
+    }
+
+    // Si una vez no se ha podido abrir el catálogo, a la siguiente se vuelve a intentar.
+    void openingAfterAFailure()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("En Windows no se puede apartar un catálogo que está abierto.");
+#endif
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), simpleEpub(QStringLiteral("Uno"), QStringLiteral("Ana")));
+        f.addAndScan(QStringLiteral("a"));
+        const SignalRecorder rows(f.library.get(), &Library::rowsReady);
+        f.library->loadRows(f.search({ QStringLiteral("uno") }));
+        QVERIFY(rows.wait());
+        const qint64 file = std::get<0>(rows.first()).first().file.fileId;
+        const QString catalog = f.library->catalogPath();
+        QVERIFY(QFile::rename(catalog, catalog + QStringLiteral(".aparte")));
+        QVERIFY(QDir().mkpath(catalog));
+        const SignalRecorder problem(f.library.get(), &Library::problem);
+        f.library->prepareOpen(file, OpenMode::Read);
+        QVERIFY(problem.wait());
+        QVERIFY(QDir().rmdir(catalog));
+        QVERIFY(QFile::rename(catalog + QStringLiteral(".aparte"), catalog));
+        const SignalRecorder ready(f.library.get(), &Library::fileReady);
+        QTRY_VERIFY_WITH_TIMEOUT((f.library->prepareOpen(file, OpenMode::Read), !ready.isEmpty()), 15000);
     }
 
     // Quitar una colección mientras se escanea: se para, se quita y lo demás sigue.

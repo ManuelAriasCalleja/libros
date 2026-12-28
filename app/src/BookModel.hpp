@@ -40,7 +40,7 @@ public:
 
 private:
     const SearchRow *rowAt(int row) const;
-    void onRows(const QList<SearchRow> &rows);
+    void onRows(const QList<SearchRow> &rows, quint64 request);
     void onCover(qint64 workId, const QImage &image);
     void requestWanted();
 
@@ -50,6 +50,7 @@ private:
     QHash<qint64, int> rowOf_;
     QHash<qint64, SearchRow> rows_;
     mutable QSet<qint64> requested_;
+    QSet<quint64> asked_; // las peticiones que valen: lo leído antes de un cambio llega tarde
     mutable QList<qint64> wanted_;
     mutable QTimer wantedTimer_;
     // Cada portada, con la clave de lo que se pidió: si el fichero cambia, o el número de un libro que ya

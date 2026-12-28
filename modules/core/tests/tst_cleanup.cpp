@@ -39,12 +39,13 @@ namespace {
 struct FakeTrash : Trash {
     QString folder;
     bool available = true;
+    QString without = {}; // donde no la hay
     bool works = true;
     bool tells = true; // dice dónde lo deja
     int moved = 0;
     std::function<void()> afterMoving = {};
 
-    bool isAvailable(const QString &) override { return available; }
+    bool isAvailable(const QString &path) override { return available && (without.isEmpty() || !path.contains(without)); }
     std::optional<QString> move(const QString &path) override
     {
         const QString target = QStringLiteral("%1/%2").arg(folder).arg(++moved);
@@ -176,7 +177,7 @@ struct Fixture {
         const QList<Issue> issues = listIssues(*store, trash);
         for (const Issue &issue : issues) {
             if (issue.removable && types.contains(issue.type))
-                all.append({ *issue.fileId, 0, DiscardReason::Faulty, !issue.recoverable, issue.type });
+                all.append({ *issue.fileId, 0, DiscardReason::Faulty, !issue.recoverable, issue.type, issue.stamp });
         }
         return all;
     }
@@ -509,7 +510,7 @@ private slots:
         f.add(QStringLiteral("b.epub"), data);
         const QString keeper = f.path(QStringLiteral("a/a.epub"));
         const QString other = f.path(QStringLiteral("a/b.epub"));
-        const QList<Discard> plan = f.plan();
+        QList<Discard> plan = f.plan();
         QCOMPARE(plan.size(), 1);
 
         const auto link = [](const QString &path, const QString &target) {
@@ -557,6 +558,8 @@ private slots:
             QCOMPARE(::link(QFile::encodeName(keeper).constData(), QFile::encodeName(other).constData()), 0);
             f.store->relocateFile(plan.first().file, f.collection.id, QStringLiteral("b.epub"),
                 QFileInfo(other).lastModified().toMSecsSinceEpoch());
+            const KnownFile known = *f.store->knownFile(plan.first().file);
+            plan.first().seen = { known.size, known.mtimeMs, known.quickHash };
 #endif
         }
         const QStringList before = f.files();
@@ -580,9 +583,16 @@ private slots:
         f.add(QStringLiteral("c.rar"), "tomo", QStringLiteral("Mareas"));
         f.add(QStringLiteral("d.rar"), "tomo", QStringLiteral("Mareas"));
         f.write(QStringLiteral("a/d.r00"), "más tomo");
+        // En otro idioma, y en mayúsculas.
+        f.add(QStringLiteral("e.html"), "otra página", QStringLiteral("Bahía"));
+        f.add(QStringLiteral("f.html"), "otra página", QStringLiteral("Bahía"));
+        QDir(f.path(QStringLiteral("a"))).mkdir(QStringLiteral("f_arquivos"));
+        f.add(QStringLiteral("G.rar"), "otro tomo", QStringLiteral("Dunas"));
+        f.add(QStringLiteral("H.rar"), "otro tomo", QStringLiteral("Dunas"));
+        f.write(QStringLiteral("a/H.R00"), "más del otro tomo");
         const CleanupSummary summary = f.clean(f.plan());
         QCOMPARE(summary.trashed, 0);
-        QCOMPARE(summary.kept.size(), 2);
+        QCOMPARE(summary.kept.size(), 4);
         for (const KeptFile &kept : summary.kept)
             QVERIFY(kept.reason == Reason::Companions);
     }
@@ -835,6 +845,323 @@ private slots:
         QVERIFY(lock.tryLock(0));
         QVERIFY_THROWS_EXCEPTION(Error, f.clean(f.plan()));
         QCOMPARE(f.files().size(), 2);
+    }
+
+    // Entre la lista y «Quitar» pasa un escaneo, y en el mismo sitio hay ahora otro libro: para el catálogo todo está
+    // bien, pero no es lo que vio el usuario.
+    void theListIsOld_data()
+    {
+        QTest::addColumn<QString>("changed");
+        QTest::addColumn<QByteArray>("data");
+        QTest::addColumn<int>("reason");
+        QTest::newRow("el que se queda") << "a.epub" << QByteArray("otro libro, y más grande") << int(Reason::KeeperChanged);
+        QTest::newRow("protegido el que se queda")
+            << "a.epub" << QByteArray("protegido ahora, y más grande") << int(Reason::KeeperChanged);
+        QTest::newRow("el que se quita") << "b.epub" << QByteArray("otro") << int(Reason::Changed);
+    }
+
+    void theListIsOld()
+    {
+        QFETCH(QString, changed);
+        QFETCH(QByteArray, data);
+        QFETCH(int, reason);
+        CleanupRules largest;
+        largest.sameFormat = KeepFirst::Largest;
+        const auto rescan = [](Fixture &f) { Scanner(*f.store, f.readers).scan(f.collection.id); };
+        for (const bool redoing : { false, true }) {
+            Fixture f;
+            f.add(QStringLiteral("a.epub"), "el más grande de los dos");
+            f.add(QStringLiteral("b.epub"), "el menor");
+            rescan(f);
+            const QList<Discard> plan = f.plan(largest);
+            QCOMPARE(text(plan).size(), 1);
+            qint64 undone = 0;
+            if (redoing) {
+                QCOMPARE(f.clean(plan).trashed, 1);
+                int lost = 0;
+                QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+                QCOMPARE(lost, 0);
+                undone = f.store->lastUndone()->id;
+            }
+            f.write(QStringLiteral("a/") + changed, data);
+            rescan(f);
+            const CleanupSummary summary = redoing
+                ? cleanUp(*f.store, f.trash, f.readers, f.store->discardsToRedo(undone), nullptr, {}, undone)
+                : f.clean(plan);
+            QCOMPARE(summary.trashed + summary.deleted, 0);
+            QCOMPARE(int(summary.kept.value(0).reason), reason);
+            QCOMPARE(f.files().size(), 2);
+        }
+    }
+
+    // Con el disco desconectado, ni se deshace ni se rehace, pero tampoco se olvida.
+    void undoingWaitsForTheDisk()
+    {
+        Fixture f;
+        f.add(QStringLiteral("a.epub"), "uno");
+        f.add(QStringLiteral("b.epub"), "uno");
+        QCOMPARE(f.clean(f.plan()).trashed, 1);
+        const QString root = f.path(QStringLiteral("a")), away = f.path(QStringLiteral("desconectado"));
+        int lost = 0;
+        QVERIFY(QDir().rename(root, away));
+        QVERIFY_THROWS_EXCEPTION(Error, undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QVERIFY(QDir().mkdir(root)); // la carpeta en la que se monta
+        QVERIFY_THROWS_EXCEPTION(Error, undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QVERIFY(QDir().rmdir(root) && QDir().rename(away, root));
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QCOMPARE(lost, 0);
+        QCOMPARE(f.files().size(), 2);
+
+        const qint64 undone = f.store->lastUndone()->id;
+        const auto redo
+            = [&] { return cleanUp(*f.store, f.trash, f.readers, f.store->discardsToRedo(undone), nullptr, {}, undone); };
+        QVERIFY(QDir().rename(root, away));
+        QVERIFY_THROWS_EXCEPTION(Error, redo());
+        QVERIFY(QDir().rename(away, root));
+        QCOMPARE(redo().trashed, 1);
+    }
+
+    // El disco está ahora en otro sitio, y con él su papelera.
+    void theDiskIsElsewhere()
+    {
+        Fixture f;
+        f.add(QStringLiteral("Sur/a.epub"), "uno");
+        f.add(QStringLiteral("b.epub"), "uno");
+        QCOMPARE(f.clean(f.plan()).trashed, 1);
+        QVERIFY(QDir().mkdir(f.path(QStringLiteral("otro"))));
+        for (const QString &folder : { QStringLiteral("a"), QStringLiteral("papelera") })
+            QVERIFY(QDir().rename(f.path(folder), f.path(QStringLiteral("otro/") + folder)));
+        f.store->setCollectionRoot(f.collection.id, f.path(QStringLiteral("otro/a")));
+        int lost = 0;
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QCOMPARE(lost, 0);
+        QVERIFY(QFileInfo::exists(f.path(QStringLiteral("otro/a/b.epub"))));
+        QVERIFY(QFileInfo::exists(f.path(QStringLiteral("otro/a/Sur/a.epub"))));
+    }
+
+    // Se quedó vacía y el usuario la quitó.
+    void theFolderComesBackToo()
+    {
+        Fixture f;
+        f.add(QStringLiteral("a.epub"), "uno");
+        f.add(QStringLiteral("Sur/b.epub"), "uno");
+        QCOMPARE(f.clean(f.plan()).trashed, 1);
+        QVERIFY(QDir(f.path(QStringLiteral("a"))).rmdir(QStringLiteral("Sur")));
+        int lost = 0;
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QCOMPARE(lost, 0);
+        QVERIFY(f.exists(QStringLiteral("Sur/b.epub")));
+    }
+
+    // En la papelera, o en su sitio, hay otra cosa que se llama igual: ni se saca ni se da por recuperado.
+    void onlyItsOwnFilesComeBack_data()
+    {
+        QTest::addColumn<bool>("inTrash");
+        QTest::newRow("en la papelera") << true;
+        QTest::newRow("en su sitio") << false;
+    }
+
+    void onlyItsOwnFilesComeBack()
+    {
+        QFETCH(bool, inTrash);
+        Fixture f;
+        f.add(QStringLiteral("a.epub"), "uno");
+        const qint64 gone = f.add(QStringLiteral("b.epub"), "uno");
+        QCOMPARE(f.clean(f.plan()).trashed, 1);
+        QVERIFY(QFile::remove(f.trash.folder + QStringLiteral("/1")));
+        f.write(inTrash ? QStringLiteral("papelera/1") : QStringLiteral("a/b.epub"), "eso");
+        int lost = 0;
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QCOMPARE(lost, 1);
+        QCOMPARE(f.exists(QStringLiteral("b.epub")), !inTrash);
+        QCOMPARE(QFileInfo::exists(f.trash.folder + QStringLiteral("/1")), inTrash);
+        QCOMPARE(f.state(gone), QStringLiteral("desaparecido"));
+    }
+
+    // Si no se puede apuntar, vuelven; y de los que ya no pueden volver, se dice.
+    void whenItCannotBeWrittenDown()
+    {
+        for (const bool withTrash : { true, false }) {
+            Fixture f;
+            f.trash.available = withTrash;
+            for (int i = 0; i < 4; ++i)
+                f.add(QStringLiteral("%1.epub").arg(i), "uno");
+            const QList<Discard> plan = f.plan();
+            f.store->scalar(QStringLiteral(
+                "CREATE TRIGGER falla BEFORE INSERT ON historial BEGIN SELECT RAISE(ABORT, 'no se puede'); END"));
+            const CleanupSummary summary = f.clean(plan);
+            QVERIFY(summary.stop == Stop::Failed);
+            QVERIFY(!summary.message.isEmpty());
+            QCOMPARE(summary.trashed, 0);
+            QCOMPARE(summary.deleted, withTrash ? 0 : 3);
+            QCOMPARE(f.files().size(), withTrash ? 4 : 1);
+            QVERIFY(!f.store->lastChange());
+        }
+    }
+
+    // El programa muere a mitad: lo que ya se había quitado se apunta en cuanto se puede, y se deshace.
+    void interruptedCleanupIsFinished()
+    {
+        Fixture f;
+        for (int i = 0; i < 5; ++i)
+            f.add(QStringLiteral("%1.epub").arg(i), "uno");
+        struct Death { };
+        f.trash.afterMoving = [&] {
+            if (f.trash.moved == 3)
+                throw Death();
+        };
+        const QList<Discard> plan = f.plan();
+        QVERIFY_THROWS_EXCEPTION(Death, f.clean(plan));
+        f.trash.afterMoving = {};
+        QVERIFY(!f.store->lastChange());
+        QCOMPARE(f.store->pendingDiscards().size(), 2);
+        // Uno lo ha devuelto el usuario entretanto.
+        QVERIFY(QFile::rename(f.trash.folder + QStringLiteral("/1"), f.path(QStringLiteral("a/%1.epub").arg(1))));
+        const ScanSummary scanned = Scanner(*f.store, f.readers).scan(f.collection.id);
+        QCOMPARE(scanned.finishedCleanup, 1);
+        QCOMPARE(f.store->lastChange()->count, 1);
+        QVERIFY(f.store->pendingDiscards().isEmpty());
+        int lost = 0;
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QCOMPARE(lost, 0);
+        QCOMPARE(f.files().size(), 4); // el que se quitó sin que diera tiempo a decirlo sigue en la papelera
+        QCOMPARE(Scanner(*f.store, f.readers).scan(f.collection.id).finishedCleanup, 0);
+        QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    // Mientras se rehace, el usuario corrige un libro: ya no hay nada que rehacer, pero lo quitado se apunta.
+    void correctingWhileRedoing()
+    {
+        Fixture f;
+        f.add(QStringLiteral("a.epub"), "uno");
+        f.add(QStringLiteral("b.epub"), "uno");
+        f.add(QStringLiteral("c.epub"), "dos", QStringLiteral("Bahía"));
+        const qint64 other = f.store->searchIds(QString(), SortOrder::Title).value(0);
+        QCOMPARE(f.clean(f.plan()).trashed, 1);
+        int lost = 0;
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        const qint64 undone = f.store->lastUndone()->id;
+        f.trash.afterMoving = [&] {
+            BookEdit edit;
+            edit.series = QStringLiteral("Mareas");
+            QCOMPARE(Store::open(f.path(QStringLiteral("datos/c.sqlite")))->editBooks({ other }, edit), 1);
+        };
+        QCOMPARE(cleanUp(*f.store, f.trash, f.readers, f.store->discardsToRedo(undone), nullptr, {}, undone).trashed, 1);
+        f.trash.afterMoving = {};
+        QVERIFY(removesFiles(f.store->lastChange()->type));
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QCOMPARE(lost, 0);
+        QCOMPARE(f.files().size(), 3);
+        QVERIFY(f.store->lastChange()->type == ChangeType::Edit);
+        // Y al revés: si lo último es otra cosa, no se saca nada de la papelera.
+        bool asked = false;
+        QVERIFY(!f.store->undoDiscard(999, [&] {
+            asked = true;
+            return QSet<qint64>();
+        }));
+        QVERIFY(!asked);
+    }
+
+    // Vuelve uno y otro no: el que no vuelve era el corregido, y lo corregido se sigue viendo.
+    void whatIsLostKeepsItsCorrections()
+    {
+        Fixture f;
+        f.add(QStringLiteral("a.epub"), "el más grande de los tres");
+        f.add(QStringLiteral("b.epub"), "el menor");
+        f.add(QStringLiteral("c.epub"), "el mediano, digo");
+        const auto workOf = [&](const QString &name) {
+            return f.store->scalar(QStringLiteral("SELECT e.obra FROM fichero f JOIN edicion e ON e.id = f.edicion WHERE f.ruta = ?"),
+                { name }).toLongLong();
+        };
+        BookEdit edit;
+        edit.series = QStringLiteral("Mareas");
+        QCOMPARE(f.store->editBooks({ workOf(QStringLiteral("c.epub")) }, edit), 1);
+        CleanupRules largest;
+        largest.sameFormat = KeepFirst::Largest;
+        QCOMPARE(f.clean(f.plan(largest)).trashed, 2);
+        const QList<DiscardedFile> files = f.store->discardedIn(f.store->lastChange()->id);
+        for (const DiscardedFile &file : files) {
+            if (file.path.endsWith(QStringLiteral("c.epub")))
+                QVERIFY(QFile::remove(file.trashed));
+        }
+        int lost = 0;
+        QVERIFY(undoCleanup(*f.store, f.trash, f.store->lastChange()->id, lost));
+        QCOMPARE(lost, 1);
+        QCOMPARE(f.visible(), 2); // b, por su lado
+        QCOMPARE(f.store->book(workOf(QStringLiteral("a.epub")))->series, QStringLiteral("Mareas"));
+        QVERIFY(workOf(QStringLiteral("a.epub")) != workOf(QStringLiteral("b.epub")));
+        QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    // El que ha hecho el programa a partir de otro no gana nunca al original, ni por la portada, que puede ser inventada.
+    void theConvertedGoesFirst()
+    {
+        RepeatedFile original = file(1, epub, 100, false, 5), converted = file(2, epub, 900, true, 6);
+        converted.converted = true;
+        for (const KeepFirst first : { KeepFirst::WithCover, KeepFirst::Largest }) {
+            CleanupRules rules;
+            rules.sameFormat = first;
+            QCOMPARE(text(planCleanup({ {}, { original, converted } }, rules)), QStringList { "2<1" });
+        }
+        converted.hash = original.hash;
+        converted.size = original.size;
+        converted.principal = true;
+        QCOMPARE(text(planCleanup({ {}, { original, converted } }, {})), QStringList { "2<1" });
+    }
+
+    // Dos que no son el mismo no acaban juntos porque los dos se parezcan a un tercero.
+    void rejectedPairsStayApart()
+    {
+        Fixture f;
+        const qint64 a = f.add(QStringLiteral("a.epub"), "uno"), b = f.add(QStringLiteral("b.epub"), "dos"),
+                     c = f.add(QStringLiteral("c.epub"), "tres");
+        const auto workOf = [&](qint64 id) {
+            return f.store->scalar(QStringLiteral("SELECT e.obra FROM fichero f JOIN edicion e ON e.id = f.edicion WHERE f.id = ?"),
+                { id }).toLongLong();
+        };
+        const QList<QList<qint64>> groups { { workOf(a), workOf(b) }, { workOf(a), workOf(c) } };
+        QCOMPARE(repeatedBooks(*f.store, f.trash, groups).value(0).files.size(), 3);
+        QCOMPARE(f.store->rejectGroups({ { workOf(b), workOf(c) } }), 1);
+        const QList<RepeatedBook> books = repeatedBooks(*f.store, f.trash, groups);
+        QCOMPARE(books.size(), 1);
+        QCOMPARE(books.first().files.size(), 2);
+        QCOMPARE(books.first().files.last().id, b);
+    }
+
+    // Un enlace no es otra copia: ni se propone quitarlo ni vale para quedarse en su lugar.
+    void linksAreNotCopies()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Solo en Linux.");
+#else
+        Fixture f;
+        f.add(QStringLiteral("a.epub"), "uno");
+        f.add(QStringLiteral("b.epub"), "uno");
+        QVERIFY(QFile::rename(f.path(QStringLiteral("a/a.epub")), f.path(QStringLiteral("a/z.epub"))));
+        QVERIFY(QFile::link(f.path(QStringLiteral("a/z.epub")), f.path(QStringLiteral("a/a.epub"))));
+        Scanner(*f.store, f.readers).scan(f.collection.id);
+        QCOMPARE(f.store->repeatedBooks().value(0).files.size(), 3);
+        // Sin el fichero al que lleva, el enlace no serviría: quedan una copia y nada con qué compararla.
+        QVERIFY(f.plan().isEmpty());
+        f.add(QStringLiteral("c.epub"), "uno");
+        f.add(QStringLiteral("d.epub"), "uno");
+        QCOMPARE(repeatedBooks(*f.store, f.trash).value(0).files.size(), 3);
+        QCOMPARE(f.clean(f.plan()).trashed, 2);
+        QVERIFY(f.plan().isEmpty());
+        QCOMPARE(f.files().size(), 3);
+        QVERIFY(QFile::exists(f.path(QStringLiteral("a/a.epub")))); // lleva a algún sitio
+#endif
+    }
+
+    // Sin papelera se aparta antes con otro nombre, que tiene que caber.
+    void longNamesCanGo()
+    {
+        Fixture f;
+        f.trash.available = false;
+        f.add(QStringLiteral("a.epub"), "uno");
+        f.add(QString(245, QLatin1Char('b')) + QStringLiteral(".epub"), "uno");
+        QCOMPARE(f.clean(f.plan()).deleted, 1);
+        QCOMPARE(f.files(), QStringList { QStringLiteral("a.epub") });
     }
 
     // La de verdad, en una carpeta de prueba. Solo si está en el disco de la carpeta personal: en otro, la papelera

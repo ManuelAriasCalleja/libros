@@ -16,7 +16,7 @@ La primera versión incluye:
 Quedan fuera de la primera versión:
 
 - Reorganización de directorios (mover o renombrar ficheros). Se pospone a una fase posterior; véase la sección 11.
-- Conversión entre formatos.
+- Conversión entre formatos, salvo pasar libros a EPUB con Calibre, si el usuario lo tiene instalado. Los convertidos se guardan en una colección propia (E-11).
 - Lector integrado.
 - Sincronización con dispositivos y descarga de metadatos desde Internet.
 - Eliminación de DRM, que no se contempla en ninguna fase.
@@ -63,7 +63,7 @@ El escaneo recorre las colecciones en segundo plano y deja el catálogo al día 
 - **E-8. Tolerancia a fallos.** Un fichero ilegible, corrupto o protegido se anota en un informe y el escaneo continúa. Desde ese informe el usuario puede quitarlos según lo que les pase: los vacíos, los estropeados, los protegidos contra copia y los que no corresponden a su tipo; todos los de un mismo problema, o de uno en uno. No se ofrece cuando lo que falla es el disco, un permiso, una carpeta o un nombre, porque el libro puede estar bien. Se confirman y van a la papelera como los repetidos (E-6).
 - **E-9. Colecciones no disponibles.** Si la carpeta raíz no es accesible, sus libros siguen en el catálogo marcados como no disponibles. Nunca se interpretan como borrados.
 - **E-10. Disparo.** Se escanea al añadir una colección, al arrancar el programa y cuando el usuario pulsa "Actualizar". No hay vigilancia continua de ficheros.
-- **E-11. Solo lectura.** El escaneo abre los ficheros en modo lectura y no crea nada dentro de las colecciones. Lo único que las cambia es quitar repetidos (E-6) o ficheros con algún problema (E-8).
+- **E-11. Solo lectura.** El escaneo abre los ficheros en modo lectura y no crea nada dentro de las colecciones. Lo único que las cambia es quitar repetidos (E-6) o ficheros con algún problema (E-8). La única en la que se añade algo es la de los libros convertidos a EPUB, que hace el programa en una carpeta aparte: en ella se guardan los que el usuario manda convertir, sin sustituir ninguno.
 
 ## 5. Metadatos
 

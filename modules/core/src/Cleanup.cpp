@@ -1,6 +1,7 @@
 #include "libros/Cleanup.hpp"
 
 #include "CatalogFile.hpp"
+#include "FileContents.hpp"
 #include "Folder.hpp"
 #include "libros/DirectoryWalker.hpp"
 #include "libros/Errors.hpp"
@@ -10,6 +11,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -27,6 +29,7 @@ namespace libros {
 
 namespace {
 
+constexpr qsizetype longestName = 255; // en octetos
 constexpr int writeAttempts = 4; // de diez segundos cada uno, si otro está escribiendo
 
 bool isSet(const std::atomic<bool> *flag) { return flag && flag->load(std::memory_order_relaxed); }
@@ -70,6 +73,31 @@ std::unique_ptr<QLockFile> holdScans(const Store &store)
     return lock;
 }
 
+FileStamp stampOf(const KnownFile &file) { return { file.size, file.mtimeMs, file.quickHash }; }
+
+// ¿Es ese el fichero que se quitó, o es otro que se llama igual?
+bool isThatFile(const QString &path, qint64 size, const std::optional<quint64> &hash)
+{
+    WatchedFile file(path);
+    if (!QFileInfo(path).isFile() || !file.open(QIODevice::ReadOnly) || file.size() != size)
+        return false;
+    return size == 0 || !hash || (quickHash(file) == hash && !file.failed);
+}
+
+// Sin el disco no se puede saber nada de sus ficheros: ni darlos por perdidos, ni por cambiados.
+void requireFolder(Store &store, qint64 collectionId, const QString &root)
+{
+    const auto isEmpty = [&] {
+        const FolderListing listing = listFolder(root, [](const QString &) { return false; });
+        return listing.complete && listing.seen == 0;
+    };
+    if (presenceOf(root) != Presence::Present || (isEmpty() && store.hasFiles(collectionId)))
+        throw Error(QCoreApplication::translate("Store",
+                        "La carpeta de esos libros no está accesible ahora. Si está en otro disco, conéctalo e inténtalo "
+                        "otra vez."),
+            root);
+}
+
 // Como se catalogó. Los enlaces, no: quitar aquello a lo que llevan no es quitar una copia.
 bool isAsKnown(const QString &path, const KnownFile &known)
 {
@@ -85,25 +113,6 @@ bool isSound(const QString &path, const KnownFile &known)
         return false;
     WatchedFile file(path);
     return file.open(QIODevice::ReadOnly) && quickHash(file) == known.quickHash && !file.failed;
-}
-
-// Enteros, y no por la huella: el siguiente paso no siempre tiene vuelta atrás.
-bool areIdentical(const QString &a, const QString &b, const std::atomic<bool> *cancel)
-{
-    WatchedFile first(a);
-    WatchedFile second(b);
-    if (!first.open(QIODevice::ReadOnly) || !second.open(QIODevice::ReadOnly) || first.size() != second.size())
-        return false;
-    constexpr qint64 block = 1 << 20;
-    for (qint64 left = first.size(); left > 0;) {
-        if (isSet(cancel))
-            return false;
-        const QByteArray one = first.read(std::min(block, left));
-        if (one.isEmpty() || one != second.read(one.size()) || first.failed || second.failed)
-            return false;
-        left -= one.size();
-    }
-    return true;
 }
 
 // Vacío del todo: no hay nada que perder, aunque el catálogo recuerde lo que había antes.
@@ -132,15 +141,18 @@ bool hasCompanions(const QString &path, const QString &format)
     const qsizetype dot = path.lastIndexOf(QLatin1Char('.'));
     const QString stem = dot > path.lastIndexOf(QLatin1Char('/')) ? path.left(dot) : path;
     QStringList others;
+    // Los navegadores le ponen el nombre en su idioma.
     if (format == QLatin1String("html"))
-        others << stem + QStringLiteral("_files") << stem + QStringLiteral("_archivos")
-               << stem + QStringLiteral("_fichiers") << stem + QStringLiteral("-Dateien");
+        for (const char *suffix : { "_files", ".files", "_archivos", "_fichiers", "-Dateien", "_file", "_arquivos",
+                 "_ficheiros", "_fitxers", "_fitxategiak", "_bestanden", "-filer", "_pliki" })
+            others << stem + QLatin1String(suffix);
     else if (format == QLatin1String("rar") || format == QLatin1String("cbr"))
-        others << stem + QStringLiteral(".r00") << stem + QStringLiteral(".r01");
+        others << stem + QStringLiteral(".r00") << stem + QStringLiteral(".r01") << stem + QStringLiteral(".R00")
+               << stem + QStringLiteral(".R01");
     else if (format == QLatin1String("zip") || format == QLatin1String("cbz"))
-        others << stem + QStringLiteral(".z01");
+        others << stem + QStringLiteral(".z01") << stem + QStringLiteral(".Z01");
     else if (format == QLatin1String("ace"))
-        others << stem + QStringLiteral(".c00");
+        others << stem + QStringLiteral(".c00") << stem + QStringLiteral(".C00");
     // No poder mirar no es que no estén.
     return std::any_of(
         others.cbegin(), others.cend(), [](const QString &other) { return presenceOf(other) != Presence::Missing; });
@@ -172,6 +184,9 @@ public:
             return Reason::Changed;
         const QString path = pathOf(*file);
         name = file->path.section(QLatin1Char('/'), -1);
+        // Un escaneo posterior a la lista puede haber puesto otro libro en su sitio, con el mismo número.
+        if (stampOf(*file) != discard.seen)
+            return Reason::Changed;
         if (discard.reason == DiscardReason::Faulty) {
             if (const std::optional<Reason> doubt = doubtAbout(*file, path, discard.issue))
                 return doubt;
@@ -180,7 +195,9 @@ public:
         const std::optional<KnownFile> keeper = store_.knownFile(discard.keeper);
         if (!isPresent(*file) || !isAsKnown(path, *file))
             return Reason::Changed;
-        if (!keeper || going_.contains(discard.keeper) || !isPresent(*keeper))
+        // Uno protegido, por ejemplo, está, pero no vale por el otro.
+        if (!keeper || going_.contains(discard.keeper) || !isPresent(*keeper) || stampOf(*keeper) != discard.keeperSeen
+            || store_.fileIssue(keeper->id))
             return Reason::KeeperChanged;
         const QString keeperPath = pathOf(*keeper);
         if (!isSound(keeperPath, *keeper))
@@ -189,7 +206,7 @@ public:
         const FolderIdentity identity = folderIdentity(path);
         if (identity != FolderIdentity() && identity == folderIdentity(keeperPath))
             return Reason::SameFile;
-        if (discard.reason == DiscardReason::Identical && !areIdentical(path, keeperPath, cancel_))
+        if (discard.reason == DiscardReason::Identical && !haveSameContents(path, keeperPath, cancel_))
             return Reason::Different;
         return take(path, *file, discard.permanent, [&] { return isSound(keeperPath, *keeper); }, trashed);
     }
@@ -240,7 +257,9 @@ private:
     // Sin vuelta atrás: primero se le cambia el nombre, que sí la tiene, para ver que el otro sigue en su sitio.
     static std::optional<KeptFile::Reason> erase(const QString &path, const std::function<bool()> &intact)
     {
-        const QString aside = path + QStringLiteral(".quitar");
+        QString aside = path + QStringLiteral(".quitar");
+        if (QFile::encodeName(aside.section(QLatin1Char('/'), -1)).size() > longestName)
+            aside = path.section(QLatin1Char('/'), 0, -2) + QStringLiteral("/libro.quitar");
         if (!QFile::rename(path, aside))
             return KeptFile::Reason::Failed;
         const bool sound = intact();
@@ -258,35 +277,86 @@ private:
     QHash<qint64, QString> roots_;
 };
 
-// En qué colecciones hay papelera. Se pregunta una vez por cada una: en una red puede tardar.
-QHash<qint64, bool> collectionsWithTrash(Store &store, Trash &trash)
-{
-    QHash<qint64, bool> available;
-    const QList<Collection> collections = store.collections();
-    for (const Collection &collection : collections)
-        available.insert(collection.id, collection.available && trash.isAvailable(collection.root));
-    return available;
-}
+// Dónde está cada fichero, y si hay papelera. Dentro de una colección puede haber una carpeta que es de otro disco. Se
+// pregunta una vez por cada disco: en una red puede tardar.
+class Places {
+public:
+    Places(Store &store, Trash &trash)
+        : trash_(trash)
+    {
+        const QList<Collection> collections = store.collections();
+        for (const Collection &collection : collections)
+            collections_.insert(collection.id, collection);
+    }
+
+    QString path(qint64 collection, const QString &relative) const
+    {
+        return collections_.value(collection).root + QLatin1Char('/') + relative;
+    }
+    // `shown` empieza por el nombre de la colección.
+    QString shownPath(qint64 collection, const QString &shown) const
+    {
+        return path(collection, shown.mid(collections_.value(collection).name.size() + 1));
+    }
+
+    bool hasTrash(qint64 collection, const QString &path)
+    {
+        if (!collections_.value(collection).available)
+            return false;
+        const QString folder = path.section(QLatin1Char('/'), 0, -2);
+        const auto known = byFolder_.constFind(folder);
+        if (known != byFolder_.constEnd())
+            return *known;
+        const FolderIdentity identity = folderIdentity(folder);
+        const auto sameDisk = byDisk_.constFind(identity.device);
+        const bool available
+            = identity != FolderIdentity() && sameDisk != byDisk_.constEnd() ? *sameDisk : trash_.isAvailable(folder);
+        if (identity != FolderIdentity())
+            byDisk_.insert(identity.device, available);
+        byFolder_.insert(folder, available);
+        return available;
+    }
+
+private:
+    Trash &trash_;
+    QHash<qint64, Collection> collections_;
+    QHash<QString, bool> byFolder_;
+    QHash<quint64, bool> byDisk_;
+};
 
 } // namespace
 
 QList<Issue> listIssues(Store &store, Trash &trash)
 {
     QList<Issue> issues = store.issues();
-    const QHash<qint64, bool> available = collectionsWithTrash(store, trash);
+    Places places(store, trash);
     for (Issue &issue : issues)
-        issue.recoverable = available.value(issue.collectionId);
+        issue.recoverable = places.hasTrash(issue.collectionId, places.path(issue.collectionId, issue.path));
     return issues;
 }
 
 QList<RepeatedBook> repeatedBooks(Store &store, Trash &trash, const QList<QList<qint64>> &groups)
 {
     QList<RepeatedBook> books = store.repeatedBooks(groups);
-    const QHash<qint64, bool> available = collectionsWithTrash(store, trash);
+    Places places(store, trash);
     for (RepeatedBook &book : books) {
+        // Un enlace no es una copia: ni sobra, ni vale para quedarse en lugar de otra. Y sin el fichero al que lleva no
+        // serviría de nada: ese tampoco se toca.
+        QSet<QString> linked;
+        for (const RepeatedFile &file : std::as_const(book.files)) {
+            if (const QFileInfo info(places.shownPath(file.collection, file.path)); info.isSymLink())
+                linked << info.canonicalFilePath() << info.absoluteFilePath();
+        }
+        if (!linked.isEmpty()) {
+            book.files.removeIf([&](const RepeatedFile &file) {
+                const QFileInfo info(places.shownPath(file.collection, file.path));
+                return linked.contains(info.absoluteFilePath()) || linked.contains(info.canonicalFilePath());
+            });
+        }
         for (RepeatedFile &file : book.files)
-            file.recoverable = available.value(file.collection);
+            file.recoverable = places.hasTrash(file.collection, places.shownPath(file.collection, file.path));
     }
+    books.removeIf([](const RepeatedBook &book) { return book.files.size() < 2; });
     return books;
 }
 
@@ -301,7 +371,9 @@ QList<Discard> planCleanup(const RepeatedBook &book, const CleanupRules &rules)
     const auto rank = [&](qsizetype i) {
         const qint64 cover = files[i].cover ? 0 : 1;
         const qint64 size = -files[i].size;
-        return rules.sameFormat == KeepFirst::Largest ? std::pair(size, cover) : std::pair(cover, size);
+        // El convertido, el último: la portada se la ha podido inventar Calibre.
+        return rules.sameFormat == KeepFirst::Largest ? std::tuple(files[i].converted, size, cover)
+                                                      : std::tuple(files[i].converted, cover, size);
     };
     const auto best = [&](const QList<qsizetype> &list) {
         return *std::min_element(
@@ -345,8 +417,8 @@ QList<Discard> planCleanup(const RepeatedBook &book, const CleanupRules &rules)
                 order.append(i);
         }
         std::stable_sort(order.begin(), order.end(), [&](qsizetype a, qsizetype b) {
-            return std::tuple(removable(a), !files[a].external, !files[a].principal)
-                < std::tuple(removable(b), !files[b].external, !files[b].principal);
+            return std::tuple(removable(a), !files[a].external, files[a].converted, !files[a].principal)
+                < std::tuple(removable(b), !files[b].external, files[b].converted, !files[b].principal);
         });
         for (const qsizetype i : std::as_const(order)) {
             const std::pair<quint64, qint64> contents { *files[i].hash, files[i].size };
@@ -367,7 +439,8 @@ QList<Discard> planCleanup(const RepeatedBook &book, const CleanupRules &rules)
         const DiscardReason reason = sameContents(files[i], files[keeper]) ? DiscardReason::Identical
             : files[i].format == files[keeper].format                      ? DiscardReason::SameFormat
                                                                            : DiscardReason::OtherFormat;
-        discards.append({ files[i].id, files[keeper].id, reason, !files[i].recoverable });
+        discards.append({ files[i].id, files[keeper].id, reason, !files[i].recoverable, std::nullopt, files[i].stamp,
+            files[keeper].stamp });
     }
     return discards;
 }
@@ -376,6 +449,18 @@ CleanupSummary cleanUp(Store &store, Trash &trash, const ReaderRegistry &readers
     const std::atomic<bool> *cancel, const std::function<void(const CleanupProgress &)> &progress, qint64 redo)
 {
     const std::unique_ptr<QLockFile> lock = holdScans(store);
+    if (redo) {
+        QHash<qint64, QString> roots;
+        for (const Discard &discard : discards) {
+            if (const std::optional<KnownFile> file = store.knownFile(discard.file); file && !roots.contains(file->collectionId)) {
+                if (const std::optional<Collection> collection = store.collection(file->collectionId))
+                    roots.insert(collection->id, collection->root);
+            }
+        }
+        for (auto it = roots.cbegin(); it != roots.cend(); ++it)
+            requireFolder(store, it.key(), it.value());
+    }
+    finishInterruptedCleanup(store);
     const Remover remover(store, trash, readers, discards, cancel);
     CleanupSummary summary;
     CleanupProgress state;
@@ -388,7 +473,15 @@ CleanupSummary cleanUp(Store &store, Trash &trash, const ReaderRegistry &readers
             break;
         }
         QString name, trashed;
-        const std::optional<KeptFile::Reason> kept = remover.remove(discard, name, trashed);
+        std::optional<KeptFile::Reason> kept;
+        try {
+            kept = remover.remove(discard, name, trashed);
+        } catch (const Error &e) {
+            // Falla el catálogo. Lo que ya se ha quitado hay que apuntarlo igual.
+            summary.stop = CleanupSummary::Stop::Failed;
+            summary.message = e.message();
+            break;
+        }
         ++state.done;
         state.name = name;
         // Miles de avisos por segundo no sirven de nada.
@@ -403,6 +496,11 @@ CleanupSummary cleanUp(Store &store, Trash &trash, const ReaderRegistry &readers
             continue;
         }
         done.append({ discard, trashed });
+        try {
+            store.addPending(done.last());
+        } catch (const Error &) {
+            // Es por si el programa muere a mitad; si no, se apunta todo al final.
+        }
         ++(discard.permanent && trashed.isEmpty() ? summary.deleted : summary.trashed);
         if (trashed.isEmpty() && !discard.permanent) {
             summary.stop = CleanupSummary::Stop::Unknown;
@@ -412,20 +510,29 @@ CleanupSummary cleanUp(Store &store, Trash &trash, const ReaderRegistry &readers
 
     for (int attempt = 1;; ++attempt) {
         try {
-            if (redo)
-                store.redo(redo, done);
-            else
+            // Mientras se quitaban, el usuario puede haber corregido un libro: entonces ya no es rehacer, sino algo nuevo.
+            if (!redo || !store.redo(redo, done))
                 store.discardFiles(done);
             return summary;
         } catch (const Error &e) {
             if (e.kind() == Error::Kind::Busy && attempt < writeAttempts)
                 continue;
-            // Si no se puede apuntar, no se podría deshacer: cada uno a su sitio.
+            // Si no se puede apuntar, no se podría deshacer: cada uno a su sitio. Los que se han borrado del todo no
+            // vuelven, y hay que decirlo.
+            summary.stop = CleanupSummary::Stop::Failed;
+            summary.message = e.message();
             for (const Discarded &discarded : std::as_const(done)) {
-                if (const std::optional<FileLocation> location = store.fileLocation(discarded.discard.file))
-                    trash.restore(discarded.trashed, location->path);
+                if (discarded.trashed.isEmpty())
+                    continue;
+                try {
+                    const std::optional<FileLocation> location = store.fileLocation(discarded.discard.file);
+                    if (location && trash.restore(discarded.trashed, location->path))
+                        --summary.trashed;
+                } catch (const Error &) {
+                    // Sigue en la papelera, y así se dice.
+                }
             }
-            throw;
+            return summary;
         }
     }
 }
@@ -434,17 +541,61 @@ std::optional<Change> undoCleanup(Store &store, Trash &trash, qint64 changeId, i
 {
     const std::unique_ptr<QLockFile> lock = holdScans(store);
     lost = 0;
-    QSet<qint64> back;
     const QList<DiscardedFile> files = store.discardedIn(changeId);
+    QSet<QString> checked;
     for (const DiscardedFile &file : files) {
-        // Puede haberlo devuelto ya el usuario, desde la papelera.
-        const bool inTrash = !file.trashed.isEmpty() && presenceOf(file.trashed) == Presence::Present;
-        if (inTrash ? trash.restore(file.trashed, file.path) : presenceOf(file.path) == Presence::Present)
-            back << file.file;
-        else
-            ++lost;
+        if (checked.contains(file.root))
+            continue;
+        checked << file.root;
+        const std::optional<KnownFile> known = store.knownFile(file.file);
+        requireFolder(store, known ? known->collectionId : 0, file.root);
     }
-    return store.undo(changeId, back);
+    const auto bringBack = [&](const DiscardedFile &file) {
+        // En la papelera puede haber ahora otra cosa con ese nombre.
+        const QStringList places = file.trashed.isEmpty()
+            ? QStringList()
+            : QStringList { file.trashed, QDir::cleanPath(QDir(file.root).filePath(file.trashedFromRoot)) };
+        const auto place = std::find_if(places.cbegin(), places.cend(),
+            [&](const QString &path) { return isThatFile(path, file.size, file.quickHash); });
+        // Puede haberlo devuelto ya el usuario, desde la papelera.
+        if (place == places.cend())
+            return isThatFile(file.path, file.size, file.quickHash);
+        // Su carpeta se quedaría vacía, y el usuario puede haberla quitado.
+        QDir().mkpath(QFileInfo(file.path).path());
+        return trash.restore(*place, file.path);
+    };
+    return store.undoDiscard(changeId, [&] {
+        QSet<qint64> back;
+        for (const DiscardedFile &file : files) {
+            if (bringBack(file))
+                back << file.file;
+        }
+        lost = int(files.size() - back.size());
+        return back;
+    });
+}
+
+int finishInterruptedCleanup(Store &store)
+{
+    const QList<Discarded> pending = store.pendingDiscards();
+    QList<Discarded> gone;
+    QList<qint64> stale;
+    for (const Discarded &discarded : pending) {
+        const std::optional<KnownFile> file = store.knownFile(discarded.discard.file);
+        const std::optional<Collection> collection = file ? store.collection(file->collectionId) : std::nullopt;
+        if (!collection) {
+            stale << discarded.discard.file;
+            continue;
+        }
+        if (presenceOf(collection->root) != Presence::Present)
+            continue; // cuando esté el disco
+        if (presenceOf(collection->root + QLatin1Char('/') + file->path) == Presence::Missing)
+            gone.append(discarded);
+        else
+            stale << discarded.discard.file; // se devolvió
+    }
+    store.forgetPending(stale);
+    return gone.isEmpty() ? 0 : store.discardFiles(gone);
 }
 
 } // namespace libros

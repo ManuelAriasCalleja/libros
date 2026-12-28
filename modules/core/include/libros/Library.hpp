@@ -5,11 +5,12 @@
 // Hay seis hilos, cada uno con su conexión al catálogo: uno para buscar; otro para lo que se enseña de
 // lo encontrado (filas, ficha), que así no espera a una búsqueda lenta; otro para lo que puede tardar
 // (facetas, correcciones, añadir colecciones), otro para escanear, otro para ver si un fichero está
-// antes de abrirlo y otro para copiar al eReader.
+// antes de abrirlo y otro para copiar al eReader y para convertir.
 #pragma once
 
 #include "libros/Backups.hpp"
 #include "libros/Cleanup.hpp"
+#include "libros/Convert.hpp"
 #include "libros/DeviceCopy.hpp"
 #include "libros/Devices.hpp"
 #include "libros/Export.hpp"
@@ -38,7 +39,7 @@ class Library : public QObject {
 
 public:
     Library(const QString &catalogPath, std::shared_ptr<const ReaderRegistry> readers, QObject *parent = nullptr);
-    // Para el escaneo y la copia, si los hay, y espera a que el primero guarde lo leído.
+    // Para el escaneo, la copia y la conversión, si los hay, y espera a que el primero guarde lo leído.
     ~Library() override;
 
     QString catalogPath() const { return catalogPath_; }
@@ -48,7 +49,9 @@ public:
 
     // Solo se responde a la última búsqueda pedida: las anteriores ya no interesan.
     quint64 search(const SearchQuery &query);
-    void loadRows(const QList<qint64> &workIds);
+    quint64 loadRows(const QList<qint64> &workIds); // un número, para reconocer la respuesta
+    // Responde con `authorFollowed`.
+    void followAuthor(const NamedRef &author);
     void loadBook(qint64 workId);
     void loadFacets();
     void loadIssues();
@@ -90,6 +93,18 @@ public:
     // Para las pruebas, que no tienen un eReader. Se cambia antes de pedir nada.
     VolumeLister listVolumes = mountedVolumes;
 
+    // Convertir a EPUB con Calibre, si está instalado. Lo primero dice si lo está, y dónde se guardaría (véase
+    // `conversionPlace`). Lo segundo responde siempre con `conversionDone`, también si no se puede; y lo
+    // convertido entra en el catálogo.
+    void loadConverter(const QStringList &folders, const QString &name);
+    void convertToEpub(const QList<qint64> &workIds, const QString &folder);
+    void cancelConversion();
+    // Hace un solo libro de cada original y su copia, cuando acabe el escaneo que la mete en el catálogo. Es una
+    // operación del historial, como `group`, y responde siempre con `copiesJoined`.
+    void joinCopies(const QList<ConvertedCopy> &copies);
+    // Para las pruebas, que no usan el Calibre de verdad. Se cambia antes de pedir nada.
+    ConverterFinder findConverter = installedConverter;
+
     // Quitar ficheros: los repetidos o, de `loadIssues`, los que tienen algún problema. Lo primero responde con
     // `repeatedReady`: los de esos grupos, o todos. Lo segundo, siempre con `cleanupDone`, también si no se puede.
     void loadRepeated(const QList<QList<qint64>> &groups = {});
@@ -114,7 +129,8 @@ signals:
     void problem(const QString &message);
 
     void searchDone(quint64 ticket, const QList<qint64> &workIds);
-    void rowsReady(const QList<libros::SearchRow> &rows);
+    void rowsReady(const QList<libros::SearchRow> &rows, quint64 request);
+    void authorFollowed(const libros::NamedRef &before, const libros::NamedRef &now);
     void bookReady(const libros::BookView &book);
     void bookGone(qint64 workId);
     void facetsReady(const libros::Facets &facets);
@@ -144,6 +160,11 @@ signals:
     void copyProgress(const libros::CopyProgress &progress);
     void copyDone(const libros::CopySummary &summary);
 
+    void converterReady(bool installed, const libros::ConversionPlace &place);
+    void conversionProgress(const libros::ConversionProgress &progress);
+    void conversionDone(const libros::ConversionSummary &summary);
+    void copiesJoined(int joined, int asked);
+
     void repeatedReady(const QList<libros::RepeatedBook> &books);
     void cleanupProgress(const libros::CleanupProgress &progress);
     void cleanupDone(const libros::CleanupSummary &summary);
@@ -162,6 +183,7 @@ private:
     using Task = std::function<void(Store &)>;
     void post(Worker *worker, Task task);
     void postWrite(Worker *worker, Task task);
+    void write(Worker *worker, const Task &task); // en su hilo
     // De lo que se pide entero cada vez (facetas, repetidos, autores), si se vuelve a pedir antes de que le
     // toque, solo se hace el último: los demás se pisarían, y harían esperar a las correcciones.
     void postLatest(std::atomic<quint64> &latest, Task task);
@@ -183,6 +205,7 @@ private:
     // momento, en curso o en espera, y no a los que se pidan después.
     std::shared_ptr<std::atomic<bool>> cancel_ = std::make_shared<std::atomic<bool>>(false);
     std::shared_ptr<std::atomic<bool>> copyCancel_ = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> conversionCancel_ = std::make_shared<std::atomic<bool>>(false);
     std::shared_ptr<std::atomic<bool>> cleanupCancel_ = std::make_shared<std::atomic<bool>>(false);
     std::atomic<bool> closing_ { false };
     int scansPending_ = 0;
@@ -199,6 +222,7 @@ private:
     Worker *scanner_ = nullptr;
     Worker *opener_ = nullptr;
     Worker *copier_ = nullptr;
+    quint64 rowsRequest_ = 0;
     std::atomic<int> waitingWrites_ { 0 }; // lo que el usuario ha pedido guardar y no se ha guardado
     QSet<qint64> queuedScans_;
     QSet<std::pair<qint64, int>> opening_;

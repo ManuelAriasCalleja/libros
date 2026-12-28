@@ -149,7 +149,7 @@ QList<Discard> IssuesModel::discards() const
     for (qsizetype i = 0; i < issues_.size(); ++i) {
         const Issue &issue = issues_[i];
         if (checked_[i])
-            all.append({ *issue.fileId, 0, DiscardReason::Faulty, !issue.recoverable, issue.type });
+            all.append({ *issue.fileId, 0, DiscardReason::Faulty, !issue.recoverable, issue.type, issue.stamp });
     }
     return all;
 }

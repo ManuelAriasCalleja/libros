@@ -279,6 +279,99 @@ private slots:
         QCOMPARE(f.files(QStringLiteral("ereader")), QStringList());
     }
 
+    // La carpeta del eReader puede ser un enlace a una colección, o la colección un enlace a ella.
+    void linksIntoACollection()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Solo en Linux.");
+#else
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), simpleEpub(faro, ferran));
+        f.scan();
+        const auto before = f.snapshot();
+        const Device kobo = f.kobo();
+        QVERIFY(QFile::link(f.path(QStringLiteral("a")), f.path(QStringLiteral("ereader/Libros"))));
+        const CopySummary summary = f.copy(kobo, { f.work(faro) });
+        QCOMPARE(summary.stop, Stop::InsideCollection);
+        QCOMPARE(summary.collection, QStringLiteral("Mis libros"));
+        QCOMPARE(f.snapshot(), before);
+
+        QVERIFY(QFile::remove(f.path(QStringLiteral("ereader/Libros"))));
+        QVERIFY(QDir(f.path(QStringLiteral("ereader"))).mkdir(QStringLiteral("Libros")));
+        QVERIFY(QFile::link(f.path(QStringLiteral("ereader/Libros")), f.path(QStringLiteral("b"))));
+        f.store->addCollection(QStringLiteral("La otra"), f.path(QStringLiteral("b")));
+        QCOMPARE(f.copy(kobo, { f.work(faro) }).stop, Stop::InsideCollection);
+        QCOMPARE(f.files(QStringLiteral("ereader")), QStringList());
+#endif
+    }
+
+    // Un enlace que no lleva a nada también ocupa el nombre: no se escribe donde él dice.
+    void aDanglingLinkIsNotFollowed()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Solo en Linux.");
+#else
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), simpleEpub(faro, ferran));
+        f.scan();
+        const Device kobo = f.kobo();
+        QVERIFY(QDir(f.path(QStringLiteral("ereader"))).mkdir(QStringLiteral("Libros")));
+        const QString link = f.path(QStringLiteral("ereader/Libros/El faro - Julio Ferrán.epub"));
+        QVERIFY(QFile::link(f.path(QStringLiteral("a/nuevo.epub")), link));
+        QCOMPARE(f.copy(kobo, { f.work(faro) }).copied, 1);
+        QVERIFY(QFileInfo(link).isSymLink());
+        QCOMPARE(f.files(QStringLiteral("a")), QStringList { QStringLiteral("uno.epub") });
+        QVERIFY(QFile::exists(f.path(QStringLiteral("ereader/Libros/El faro - Julio Ferrán (2).epub"))));
+#endif
+    }
+
+    // Estropeada por el medio, empieza, acaba y mide lo mismo que la buena.
+    void aDamagedCopyIsNotTheBook()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), simpleEpub(faro, ferran, noise(3'000'000)));
+        f.scan();
+        const Device kobo = f.kobo();
+        QCOMPARE(f.copy(kobo, { f.work(faro) }).copied, 1);
+        const QString copy = QStringLiteral("ereader/Libros/El faro - Julio Ferrán.epub");
+        QByteArray data = f.read(copy);
+        QCOMPARE(data, f.read(QStringLiteral("a/uno.epub")));
+        data.replace(data.size() / 2, 4096, QByteArray(4096, '\0'));
+        f.write(copy, data);
+        const CopySummary summary = f.copy(kobo, { f.work(faro) });
+        QCOMPARE(summary.already, 0);
+        QCOMPARE(summary.copied, 1);
+        QCOMPARE(f.read(QStringLiteral("ereader/Libros/El faro - Julio Ferrán (2).epub")), f.read(QStringLiteral("a/uno.epub")));
+    }
+
+    // El mismo fichero en dos obras se copia una vez.
+    void theSameFileTwice()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), simpleEpub(faro, ferran));
+        f.write(QStringLiteral("a/otro/uno.epub"), simpleEpub(faro, ferran));
+        f.scan();
+        const QList<qint64> ids = f.store->searchIds({}, SortOrder::Title);
+        QCOMPARE(ids.size(), 2);
+        const CopySummary summary = f.copy(f.kobo(), ids);
+        QCOMPARE(summary.copied, 1);
+        QCOMPARE(summary.already, 1);
+    }
+
+    // Uno vacío no es un libro: se copia otro, o se dice que no se ha podido leer.
+    void emptyFilesAreNotCopied()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), simpleEpub(faro, ferran));
+        f.scan();
+        f.write(QStringLiteral("a/uno.epub"), "");
+        const CopySummary summary = f.copy(f.kobo(), { f.work(faro) });
+        QCOMPARE(summary.copied, 0);
+        QCOMPARE(summary.skipped.size(), 1);
+        QCOMPARE(summary.skipped.first().reason, Reason::ReadError);
+        QCOMPARE(f.files(QStringLiteral("ereader")), QStringList());
+    }
+
     void readOnlyReader()
     {
         Fixture f;

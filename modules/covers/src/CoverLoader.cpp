@@ -26,6 +26,10 @@ constexpr qint64 maxPixels = 50'000'000;
 // Un JPEG progresivo lleva unas decenas de barridos; con miles, decodificarlo no acaba nunca.
 constexpr int maxScans = 200;
 
+// Las de hasta la versión 0.3 eran de este tamaño, y se guardaban sin nada detrás de la huella.
+constexpr QSize olderSize { 240, 360 };
+const QString currentSuffix = QStringLiteral("-720");
+
 // Solo formatos de imagen corrientes, reconocidos aquí. Si lo hace Qt, prueba todos los
 // complementos que haya instalados (PSD, RAW, TGA...), que no hacen falta y que serían una
 // puerta más para ficheros hostiles.
@@ -143,31 +147,43 @@ void CoverLoader::run()
     }
 }
 
-QString CoverLoader::cachePath(const FileLocation &file) const
+QString CoverLoader::cachePath(const FileLocation &file, const QString &suffix) const
 {
     const QString name = QStringLiteral("%1").arg(file.coverKey, 16, 16, QLatin1Char('0'));
-    return folder_ + QLatin1Char('/') + name.left(2) + QLatin1Char('/') + name + QStringLiteral(".jpg");
+    return folder_ + QLatin1Char('/') + name.left(2) + QLatin1Char('/') + name + suffix + QStringLiteral(".jpg");
 }
 
 QImage CoverLoader::load(const FileLocation &file) const
 {
     // Sin huella no se sabe si la portada guardada es de este libro.
-    const QString cached = file.coverKey ? cachePath(file) : QString();
+    const QString cached = file.coverKey ? cachePath(file, currentSuffix) : QString();
     if (!cached.isEmpty() && QFileInfo::exists(cached)) {
         QImage image;
         // Un fichero vacío es que ya se miró y no tenía portada.
         if (QFileInfo(cached).size() == 0 || image.load(cached, "JPEG"))
             return image;
     }
+    // Una de las de antes vale si no hubo que reducirla, o si no había portada. Si no, se vuelve a sacar del libro.
+    const QString older = file.coverKey ? cachePath(file, {}) : QString();
+    QImage small;
+    if (!older.isEmpty() && QFileInfo::exists(older)) {
+        if (QFileInfo(older).size() == 0)
+            return {};
+        if (small.load(older, "JPEG") && small.width() < olderSize.width() && small.height() < olderSize.height())
+            return small;
+    }
     bool certain = true;
     const QImage image = extract(file, certain);
+    if (image.isNull() && !certain && !small.isNull())
+        return small; // el disco no está: mejor borrosa que ninguna
     if (!cached.isEmpty() && certain) {
         QDir().mkpath(QFileInfo(cached).absolutePath());
         QSaveFile out(cached);
         if (out.open(QIODevice::WriteOnly)) {
             if (!image.isNull())
                 image.save(&out, "JPEG", 82);
-            out.commit();
+            if (out.commit())
+                QFile::remove(older);
         }
     }
     return image;
@@ -209,10 +225,10 @@ QImage CoverLoader::extract(const FileLocation &file, bool &certain) const
 
 void CoverLoader::trim(const QString &cacheFolder, qint64 maximum)
 {
-    // Solo lo que tiene la forma de lo que guarda el programa, «ab/ab0123456789cdef.jpg»: si alguien dice
+    // Solo lo que tiene la forma de lo que guarda el programa, «ab/ab0123456789cdef-720.jpg»: si alguien dice
     // que la caché es una carpeta con fotos, las fotos no se tocan.
     static const QRegularExpression folderName(QStringLiteral("^[0-9a-f]{2}$"));
-    static const QRegularExpression fileName(QStringLiteral("^[0-9a-f]{16}\\.jpg$"));
+    static const QRegularExpression fileName(QStringLiteral("^[0-9a-f]{16}(-720)?\\.jpg$"));
     QFileInfoList files;
     qint64 total = 0;
     const QFileInfoList folders = QDir(cacheFolder).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);

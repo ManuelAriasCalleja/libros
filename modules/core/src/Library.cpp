@@ -5,6 +5,7 @@
 #include "libros/Memory.hpp"
 
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QScopeGuard>
 
 #include <algorithm>
@@ -86,6 +87,7 @@ Library::~Library()
     closing_ = true;
     *cancel_ = true;
     *copyCancel_ = true;
+    *conversionCancel_ = true;
     *cleanupCancel_ = true;
     // De uno en uno: SQLite recoge el diario al cerrar la última conexión, y si dos se cierran a la
     // vez, ninguna es la última.
@@ -126,22 +128,27 @@ void Library::postWrite(Worker *worker, Task task)
     QMetaObject::invokeMethod(
         worker,
         [this, worker, task = std::move(task)] {
-            for (int attempt = 1;; ++attempt) {
-                try {
-                    task(worker->store());
-                } catch (const Error &e) {
-                    if (e.kind() == Error::Kind::Busy && attempt < writeAttempts)
-                        continue;
-                    emit problem(e.message());
-                } catch (const std::exception &) {
-                    emit problem(QCoreApplication::translate("Library", "No se ha podido completar la operación."));
-                }
-                break;
-            }
+            write(worker, task);
             --waitingWrites_;
             releaseMemorySoon();
         },
         Qt::QueuedConnection);
+}
+
+void Library::write(Worker *worker, const Task &task)
+{
+    for (int attempt = 1;; ++attempt) {
+        try {
+            task(worker->store());
+        } catch (const Error &e) {
+            if (e.kind() == Error::Kind::Busy && attempt < writeAttempts)
+                continue;
+            emit problem(e.message());
+        } catch (const std::exception &) {
+            emit problem(QCoreApplication::translate("Library", "No se ha podido completar la operación."));
+        }
+        break;
+    }
 }
 
 void Library::postLatest(std::atomic<quint64> &latest, Task task)
@@ -188,9 +195,16 @@ quint64 Library::search(const SearchQuery &query)
     return ticket;
 }
 
-void Library::loadRows(const QList<qint64> &workIds)
+quint64 Library::loadRows(const QList<qint64> &workIds)
 {
-    post(quick_, [this, workIds](Store &store) { emit rowsReady(store.rows(workIds)); });
+    const quint64 request = ++rowsRequest_;
+    post(quick_, [this, workIds, request](Store &store) { emit rowsReady(store.rows(workIds), request); });
+    return request;
+}
+
+void Library::followAuthor(const NamedRef &author)
+{
+    post(quick_, [this, author](Store &store) { emit authorFollowed(author, store.currentAuthor(author)); });
 }
 
 void Library::loadBook(qint64 workId)
@@ -220,12 +234,13 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
     if (opening_.contains(request))
         return;
     opening_.insert(request);
+    // Se quita al acabar, y también si no llega a empezar porque no se ha podido abrir el catálogo.
+    const std::shared_ptr<void> done(nullptr, [this, request](void *) {
+        QMetaObject::invokeMethod(
+            this, [this, request] { opening_.remove(request); }, Qt::QueuedConnection);
+    });
     // En su propio hilo: una carpeta de red que no contesta no debe parar lo demás.
-    post(opener_, [this, fileId, mode, request](Store &store) {
-        const auto done = qScopeGuard([&] {
-            QMetaObject::invokeMethod(
-                this, [this, request] { opening_.remove(request); }, Qt::QueuedConnection);
-        });
+    post(opener_, [this, fileId, mode, done](Store &store) {
         const std::optional<FileLocation> location = store.fileLocation(fileId);
         if (!location)
             throw Error(QCoreApplication::translate("Library", "Este libro ya no está en el catálogo."));
@@ -233,7 +248,9 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
             const Presence presence = presenceOf(path);
             return presence == Presence::Present || presence == Presence::Forbidden;
         };
-        if (isThere(location->path)) {
+        const Presence presence = presenceOf(location->path);
+        // Hay carpetas de Windows que no dejan preguntar por un fichero y sí abrirlo.
+        if (presence == Presence::Present || (presence == Presence::Forbidden && QFileInfo(location->path).isReadable())) {
             emit fileReady(location->path, location->format, mode);
             return;
         }
@@ -245,6 +262,10 @@ void Library::prepareOpen(qint64 fileId, OpenMode mode)
             return std::nullopt;
         }();
         const bool rootPresent = collection && isThere(collection->root);
+        // No poder mirar no es que no esté.
+        if (rootPresent && presence != Presence::Missing)
+            throw Error(QCoreApplication::translate(
+                "Library", "El sistema no deja mirar en la carpeta de este libro. Comprueba que tienes permiso para abrirla."));
         throw Error(rootPresent
                 ? QCoreApplication::translate(
                     "Library", "Este libro ya no está en su carpeta. Pulsa «Actualizar» para buscarlo de nuevo.")
@@ -471,6 +492,84 @@ void Library::copyToDevice(const QList<qint64> &workIds, const Device &device)
 
 void Library::cancelCopy() { *copyCancel_ = true; }
 
+void Library::loadConverter(const QStringList &folders, const QString &name)
+{
+    // Sin `post`, como lo siguiente: quien espera tiene que tener respuesta.
+    QMetaObject::invokeMethod(
+        copier_,
+        [this, folders, name, find = findConverter] {
+            if (closing_)
+                return;
+            const bool installed = find().has_value();
+            ConversionPlace place;
+            try {
+                place = conversionPlace(copier_->store(), folders, name);
+            } catch (const std::exception &) {
+                // Sin saber dónde están las colecciones no se propone ninguna.
+            }
+            emit converterReady(installed, place);
+        },
+        Qt::QueuedConnection);
+}
+
+void Library::convertToEpub(const QList<qint64> &workIds, const QString &folder)
+{
+    conversionCancel_ = std::make_shared<std::atomic<bool>>(false);
+    QMetaObject::invokeMethod(
+        copier_,
+        [this, workIds, folder, find = findConverter, cancel = conversionCancel_] {
+            if (closing_)
+                return;
+            ConversionSummary summary;
+            try {
+                summary = libros::convertToEpub(copier_->store(), *readers_, find, folder, workIds, cancel.get(),
+                    [this](const ConversionProgress &progress) { emit conversionProgress(progress); }, &waitingWrites_);
+            } catch (const std::exception &) {
+                summary.stop = ConversionSummary::Stop::Failed;
+            }
+            if (!summary.folder.isEmpty()) {
+                // Que el escaneo que haya en marcha deje sitio, como con lo demás que se guarda.
+                ++waitingWrites_;
+                try {
+                    const Collection collection = copier_->store().convertedCollection(summary.folder);
+                    summary.collection = collection.name;
+                    emit collectionsChanged();
+                    QMetaObject::invokeMethod(this, [this, id = collection.id] { scan(id); }, Qt::QueuedConnection);
+                } catch (const std::exception &) {
+                    summary.collection.clear(); // los ficheros están; la próxima vez se vuelve a intentar
+                }
+                --waitingWrites_;
+            }
+            emit conversionDone(summary);
+            releaseMemorySoon();
+        },
+        Qt::QueuedConnection);
+}
+
+void Library::cancelConversion() { *conversionCancel_ = true; }
+
+void Library::joinCopies(const QList<ConvertedCopy> &copies)
+{
+    // En el hilo del escaneo, detrás del que se pidió al convertirlos. Sin `postWrite`: el escaneo le dejaría sitio a
+    // algo que está esperando a que él acabe.
+    QMetaObject::invokeMethod(
+        scanner_,
+        [this, copies] {
+            int joined = 0;
+            write(scanner_, [&](Store &store) {
+                joined = store.groupWorks(store.joinableCopies(copies), true);
+                if (joined == 0)
+                    return;
+                if (const std::optional<Change> last = store.lastChange())
+                    emit changed(*last, false);
+                emitHistory(store);
+            });
+            emit copiesJoined(joined, int(copies.size()));
+            releaseMemorySoon();
+        },
+        Qt::QueuedConnection);
+}
+
 void Library::loadRepeated(const QList<QList<qint64>> &groups)
 {
     post(slow_,
@@ -494,7 +593,7 @@ void Library::cleanUp(const QList<Discard> &discards)
                 Store &store = scanner_->store();
                 summary = libros::cleanUp(store, *trash, *readers_, discards, cancel.get(),
                     [this](const CleanupProgress &progress) { emit cleanupProgress(progress); });
-                if (summary.trashed + summary.deleted > 0) {
+                if (summary.trashed + summary.deleted > 0 && summary.stop != CleanupSummary::Stop::Failed) {
                     if (const std::optional<Change> last = store.lastChange())
                         emit changed(*last, false);
                     emitHistory(store);
@@ -506,7 +605,8 @@ void Library::cleanUp(const QList<Discard> &discards)
                 summary.stop = CleanupSummary::Stop::Failed;
             }
             emit cleanupDone(summary);
-            if (interrupted)
+            // Si se ha quitado algo y no se ha podido apuntar, que lo vea el escaneo.
+            if (interrupted || (summary.stop == CleanupSummary::Stop::Failed && summary.trashed + summary.deleted > 0))
                 QMetaObject::invokeMethod(this, [this] { scanAll(); }, Qt::QueuedConnection);
             releaseMemorySoon();
         },
@@ -557,10 +657,12 @@ void Library::redoCleanup(qint64 undoneId)
             const CleanupSummary summary
                 = libros::cleanUp(store, *trash, *readers_, store.discardsToRedo(undoneId), &closing_, {}, undoneId);
             const std::optional<Change> last = store.lastChange();
-            if (last && summary.trashed + summary.deleted > 0)
+            if (last && summary.trashed + summary.deleted > 0 && summary.stop != CleanupSummary::Stop::Failed)
                 emit changed(*last, false);
             else
                 emit nothingChanged();
+            if (summary.stop == CleanupSummary::Stop::Failed)
+                emit problem(summary.message);
             if (!summary.kept.isEmpty())
                 emit problem(QCoreApplication::translate("Library",
                     "No se han quitado %Ln fichero(s), porque han cambiado o no se puede.", nullptr,
@@ -655,6 +757,11 @@ void Library::scanInBackground(qint64 collectionId)
                                   emit scanProgress(collection->name, progress);
                               });
                         emit scanDone(collection->name, summary);
+                        if (summary.finishedCleanup > 0) {
+                            if (const std::optional<Change> last = store.lastChange())
+                                emit changed(*last, false);
+                            emitHistory(store);
+                        }
                     }
                 } catch (const Error &e) {
                     emit problem(e.message());

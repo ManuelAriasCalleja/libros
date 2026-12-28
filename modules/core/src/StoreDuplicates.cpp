@@ -7,8 +7,10 @@
 #include "libros/Text.hpp"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
@@ -48,6 +50,44 @@ public:
 private:
     std::vector<size_t> parent_;
 };
+
+// Los números de 64 bits, como texto: en JSON perderían cifras.
+QJsonValue fromHash(const std::optional<quint64> &hash)
+{
+    return hash ? QJsonValue(QString::number(*hash)) : QJsonValue();
+}
+
+std::optional<quint64> toHash(const QJsonValue &value)
+{
+    bool ok = false;
+    const quint64 hash = value.toString().toULongLong(&ok);
+    return ok ? std::optional(hash) : std::nullopt;
+}
+
+QJsonValue fromStamp(const FileStamp &stamp)
+{
+    return stamp.size < 0 ? QJsonValue() : QJsonArray { stamp.size, stamp.mtimeMs, fromHash(stamp.quickHash) };
+}
+
+FileStamp toStamp(const QJsonValue &value)
+{
+    // De una versión que no lo apuntaba: no se sabe cómo era.
+    return value.isArray() ? FileStamp { value[0].toInteger(-1), value[1].toInteger(), toHash(value[2]) } : FileStamp();
+}
+
+QJsonArray fromDiscard(const Discard &discard)
+{
+    return { discard.file, discard.keeper, int(discard.reason), discard.permanent,
+        discard.issue ? QJsonValue(issueCode(*discard.issue)) : QJsonValue(), fromStamp(discard.seen),
+        fromStamp(discard.keeperSeen) };
+}
+
+Discard toDiscard(const QJsonValue &value)
+{
+    return { value[0].toInteger(), value[1].toInteger(),
+        static_cast<DiscardReason>(std::clamp(value[2].toInt(), 0, int(DiscardReason::Faulty))), value[3].toBool(),
+        issueFromCode(value[4].toString()), toStamp(value[5]), toStamp(value[6]) };
+}
 
 QJsonArray fromGroups(const QList<QList<qint64>> &groups)
 {
@@ -330,7 +370,7 @@ qint64 Store::markDistinct(const QList<qint64> &works, QJsonArray &pairs)
     return group;
 }
 
-QJsonArray Store::joinWorks(const QList<QList<qint64>> &groups, QString &name)
+QJsonArray Store::joinWorks(const QList<QList<qint64>> &groups, QString &name, bool keepFirst)
 {
     QJsonArray history;
     for (const QList<qint64> &requested : groups) {
@@ -356,10 +396,13 @@ QJsonArray Store::joinWorks(const QList<QList<qint64>> &groups, QString &name)
         qint64 target = 0;
         int bestScore = -1;
         for (const qint64 id : std::as_const(works)) {
-            const int score
-                = scalar(
+            // Más que todo lo demás junto, pero menos que lo corregido.
+            const int first = keepFirst && id == works.first() ? 500 : 0;
+            const int score = first
+                + scalar(
                     QStringLiteral(
-                        "SELECT 1000 * ((SELECT count(*) FROM correccion c WHERE c.obra = o.id) > 0) "
+                        "SELECT 1000 * (EXISTS (SELECT 1 FROM correccion c WHERE c.obra = o.id) OR EXISTS "
+                        "    (SELECT 1 FROM edicion e JOIN correccion c ON c.edicion = e.id WHERE e.obra = o.id)) "
                         "+ 200 * (o.datos_incompletos = 0) + 50 * (o.serie IS NOT NULL) + 40 * (o.descripcion <> '') "
                         "+ 100 * EXISTS (SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id WHERE e.obra = o.id "
                         "    AND (f.portada <> '' OR f.firma_externa <> 0)) "
@@ -396,9 +439,7 @@ QJsonArray Store::joinWorks(const QList<QList<qint64>> &groups, QString &name)
         }
         run(QStringLiteral("UPDATE obra SET principal = ? WHERE id = ?"),
             { principal ? QVariant(principal) : QVariant(), target });
-        run(QStringLiteral("UPDATE obra SET fecha_orden = coalesce((SELECT max(e.fecha) FROM edicion e "
-                           "WHERE e.obra = obra.id), '') WHERE id = ?"),
-            { target });
+        updateSorts(target);
         indexWork(target);
         name = workTitle(target);
         history.append(QJsonObject { { QStringLiteral("o"), target },
@@ -409,18 +450,63 @@ QJsonArray Store::joinWorks(const QList<QList<qint64>> &groups, QString &name)
     return history;
 }
 
-int Store::groupWorks(const QList<QList<qint64>> &groups)
+int Store::groupWorks(const QList<QList<qint64>> &groups, bool keepFirst)
 {
     Transaction transaction(*this);
     QString name;
-    const QJsonArray history = joinWorks(groups, name);
+    const QJsonArray history = joinWorks(groups, name, keepFirst);
     const int count = int(history.size());
-    if (count > 0)
+    if (count > 0) {
+        QJsonObject request { { QStringLiteral("grupos"), fromGroups(groups) } };
+        if (keepFirst)
+            request.insert(QStringLiteral("primero"), true);
         addHistory(ChangeType::Group, count, count == 1 ? name : QString(),
             count == 1 ? history[0][QStringLiteral("o")].toInteger() : 0, { { QStringLiteral("grupos"), history } },
-            { { QStringLiteral("grupos"), fromGroups(groups) } });
+            request);
+    }
     transaction.commit();
     return count;
+}
+
+QList<QList<qint64>> Store::joinableCopies(const QList<ConvertedCopy> &copies)
+{
+    QList<QList<qint64>> groups;
+    QSet<qint64> used;
+    for (const ConvertedCopy &copy : copies) {
+        const std::optional<KnownFile> file = fileAt(copy.file);
+        if (!file || !isLive(copy.workId))
+            continue;
+        const qint64 work = scalar(QStringLiteral("SELECT e.obra FROM fichero f JOIN edicion e ON e.id = f.edicion WHERE f.id = ?"),
+            { file->id }).toLongLong();
+        // Con ficheros en otra colección ya es la copia de otro original, y al juntarla se juntarían los dos. Lo mismo
+        // si dos originales han dado la misma.
+        const bool elsewhere = scalar(QStringLiteral("SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                                                     "WHERE e.obra = ? AND f.coleccion <> ?"),
+            { work, file->collectionId }).isValid();
+        if (work == 0 || work == copy.workId || elsewhere || used.contains(work))
+            continue;
+        // De la que no está apuntada solo se sabe que se llama igual: vale si no hay otro libro del que pueda ser.
+        if (copy.known ? areDistinct(copy.workId, work) : likelyDuplicatesOf(work) != QList<qint64> { copy.workId })
+            continue;
+        used.insert(work);
+        groups.append({ copy.workId, work });
+    }
+    return groups;
+}
+
+bool Store::mayBelongToAnother(const QString &file, qint64 workId)
+{
+    const std::optional<KnownFile> known = fileAt(file);
+    const qint64 work = known ? workAt(file) : 0;
+    if (work == 0 || work == workId)
+        return false;
+    // Junto a ficheros de otra colección, ya es la copia de otro original.
+    if (scalar(QStringLiteral("SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id "
+                              "WHERE e.obra = ? AND f.coleccion <> ?"),
+            { work, known->collectionId }).isValid())
+        return true;
+    const QList<qint64> likely = likelyDuplicatesOf(work);
+    return !likely.isEmpty() && likely != QList<qint64> { workId };
 }
 
 int Store::splitWork(qint64 workId)
@@ -433,10 +519,21 @@ int Store::splitWork(qint64 workId)
     if (editions.isEmpty())
         return 0;
 
+    // Si el libro de esta obra ya no está (se quitó su colección), el que se queda también vuelve a la suya: lo que se
+    // corrigió aquí era del otro.
+    const QVariant home = scalar(QStringLiteral("SELECT obra_previa FROM edicion WHERE id = ?"), { stays });
+    const bool ownerGone = !home.isNull() && home.toLongLong() != workId && !isLive(home.toLongLong())
+        && std::none_of(editions.cbegin(), editions.cend(),
+            [&](const auto &e) { return e.second.isNull() || e.second.toLongLong() == workId; });
+    if (ownerGone)
+        editions.prepend({ stays, home });
+
     const QString added = scalar(QStringLiteral("SELECT incorporada FROM obra WHERE id = ?"), { workId }).toString();
     const QVariant principal = scalar(QStringLiteral("SELECT principal FROM obra WHERE id = ?"), { workId });
     QJsonArray moved, created, states, pairs;
-    QList<qint64> works { workId };
+    QList<qint64> works;
+    if (!ownerGone)
+        works << workId;
     for (const auto &[edition, previous] : std::as_const(editions)) {
         // Si vino de otra obra, vuelve a ella, con las correcciones que tuviera.
         const bool reusable = !previous.isNull() && previous.toLongLong() != workId
@@ -453,15 +550,13 @@ int Store::splitWork(qint64 workId)
         moved.append(QJsonArray { edition, workId,
             previous.isNull() ? QJsonValue() : QJsonValue(previous.toLongLong()) });
         run(QStringLiteral("UPDATE edicion SET obra = ?, obra_previa = NULL WHERE id = ?"), { work, edition });
-        updateDateSort(work);
+        updateSorts(work);
         indexWork(work);
         // Lo que no esté corregido, como lo digan ahora las fuentes.
         refreshFromSources(work, workFields());
         works.append(work);
     }
-    run(QStringLiteral("UPDATE obra SET fecha_orden = coalesce((SELECT max(e.fecha) FROM edicion e "
-                       "WHERE e.obra = obra.id), '') WHERE id = ?"),
-        { workId });
+    updateSorts(workId);
     indexWork(workId);
     // Separarlos es decir que no son el mismo: no se vuelven a proponer.
     const qint64 group = markDistinct(works, pairs);
@@ -482,6 +577,7 @@ int Store::rejectGroups(const QList<QList<qint64>> &groups)
     Transaction transaction(*this);
     QJsonArray pairs, marked;
     int count = 0;
+    QString name;
     for (const QList<qint64> &group : groups) {
         QList<qint64> works;
         for (const qint64 id : group) {
@@ -492,11 +588,14 @@ int Store::rejectGroups(const QList<QList<qint64>> &groups)
         const qint64 number = works.size() > 1 ? markDistinct(works, pairs) : 0;
         if (number)
             marked.append(number);
-        count += number || pairs.size() > before ? 1 : 0;
+        if (!number && pairs.size() == before)
+            continue;
+        if (++count == 1)
+            name = workTitle(works.first());
     }
     if (count > 0)
         addHistory(ChangeType::Reject, count,
-            count == 1 && !groups.isEmpty() && !groups.first().isEmpty() ? workTitle(groups.first().first()) : QString(), 0,
+            count == 1 ? name : QString(), 0,
             { { QStringLiteral("d"), pairs }, { QStringLiteral("dg"), marked } }, { { QStringLiteral("grupos"), fromGroups(groups) } });
     transaction.commit();
     return count;
@@ -519,18 +618,35 @@ QList<RepeatedBook> Store::repeatedBooks(const QList<QList<qint64>> &groups)
             {}, [&](QSqlQuery &q) { together.append(QList<qint64> { q.value(0).toLongLong() }); });
     }
 
-    // Un libro puede estar en más de un grupo: entonces es todo uno.
+    // Un libro puede estar en más de un grupo: entonces es todo uno, salvo que el usuario haya dicho de dos de ellos que
+    // no son el mismo.
     QHash<qint64, size_t> at;
+    std::vector<QList<qint64>> members;
     for (const QList<qint64> &group : std::as_const(together)) {
         for (const qint64 work : group) {
-            if (!at.contains(work))
-                at.insert(work, size_t(at.size()));
+            if (!at.contains(work)) {
+                at.insert(work, members.size());
+                members.push_back({ work });
+            }
         }
     }
-    UnionFind same(size_t(at.size()));
+    UnionFind same(members.size());
+    const bool anyDistinct
+        = scalar(QStringLiteral("SELECT 1 FROM distinto UNION ALL SELECT 1 FROM distinto_grupo LIMIT 1")).isValid();
     for (const QList<qint64> &group : std::as_const(together)) {
-        for (const qint64 work : group)
-            same.join(at.value(work), at.value(group.first()));
+        for (const qint64 work : group) {
+            const size_t from = same.find(at.value(work));
+            const size_t into = same.find(at.value(group.first()));
+            if (from == into)
+                continue;
+            const auto apart = [&](qint64 a) {
+                return std::any_of(members[into].cbegin(), members[into].cend(), [&](qint64 b) { return areDistinct(a, b); });
+            };
+            if (anyDistinct && std::any_of(members[from].cbegin(), members[from].cend(), apart))
+                continue;
+            same.join(from, into);
+            members[same.find(into)] = members[from] + members[into];
+        }
     }
 
     // De los volúmenes de un comprimido solo se cataloga el primero, que solo no es el libro.
@@ -546,7 +662,7 @@ QList<RepeatedBook> Store::repeatedBooks(const QList<QList<qint64>> &groups)
             "SELECT e.obra, f.id, f.coleccion, c.nombre || '/' || f.ruta, f.formato, f.tamano, f.huella_completa, "
             "e.idioma, CASE WHEN o.serie IS NOT NULL THEN o.posicion_serie END, "
             "f.portada <> '' OR f.firma_externa <> 0 OR f.formato IN ('cbz', 'cbr'), f.firma_externa <> 0, "
-            "o.principal IS f.id, o.titulo, o.titulo_orden "
+            "o.principal IS f.id, o.titulo, o.titulo_orden, c.de_convertidos, f.modificado, f.huella_rapida "
             "FROM fichero f CROSS JOIN edicion e ON e.id = f.edicion CROSS JOIN obra o ON o.id = e.obra "
             "CROSS JOIN coleccion c ON c.id = f.coleccion "
             "WHERE f.estado = 'presente' AND f.accesible = 1 AND c.disponible = 1 "
@@ -571,6 +687,9 @@ QList<RepeatedBook> Store::repeatedBooks(const QList<QList<qint64>> &groups)
             file.cover = q.value(9).toBool();
             file.external = q.value(10).toBool();
             file.principal = q.value(11).toBool();
+            file.converted = q.value(14).toBool();
+            file.stamp = { file.size, q.value(15).toLongLong(),
+                q.value(16).isNull() ? std::nullopt : std::optional(static_cast<quint64>(q.value(16).toLongLong())) };
             Found &entry = found[same.find(*it)];
             if (entry.book.files.isEmpty()) {
                 entry.book.title = q.value(12).toString();
@@ -614,19 +733,24 @@ int Store::discardFiles(const QList<Discarded> &files)
                 issues.append(QJsonArray { q.value(0).toString(), q.value(1).toString(), q.value(2).toString() });
             });
         qint64 work = 0;
-        run(QStringLiteral("SELECT e.obra, f.coleccion, f.ruta, f.estado, f.reintentar FROM fichero f "
-                           "JOIN edicion e ON e.id = f.edicion WHERE f.id = ? AND f.estado <> 'desaparecido'"),
+        run(QStringLiteral("SELECT e.obra, f.coleccion, f.ruta, f.estado, f.reintentar, c.raiz, f.tamano, f.huella_rapida "
+                           "FROM fichero f JOIN edicion e ON e.id = f.edicion JOIN coleccion c ON c.id = f.coleccion "
+                           "WHERE f.id = ? AND f.estado <> 'desaparecido'"),
             { discard.file }, [&](QSqlQuery &q) {
                 work = q.value(0).toLongLong();
+                // De uno que se ha quedado vacío, el catálogo recuerda cómo era antes.
+                const bool blank = discard.issue == IssueType::Empty;
+                const std::optional<quint64> hash = blank || q.value(7).isNull()
+                    ? std::nullopt
+                    : std::optional(static_cast<quint64>(q.value(7).toLongLong()));
                 gone.append(QJsonArray { discard.file, trashed, q.value(1).toLongLong(), q.value(2).toString(), work,
-                    q.value(3).toString(), q.value(4).toInt(), issues });
+                    q.value(3).toString(), q.value(4).toInt(), issues,
+                    trashed.isEmpty() ? QString() : QDir(q.value(5).toString()).relativeFilePath(trashed),
+                    blank ? qint64(0) : q.value(6).toLongLong(), fromHash(hash) });
             });
         if (!work)
             continue;
-        QJsonArray asked { discard.file, discard.keeper, int(discard.reason), discard.permanent };
-        if (discard.issue)
-            asked.append(issueCode(*discard.issue));
-        request.append(asked);
+        request.append(fromDiscard(discard));
         faulty = faulty || discard.reason == DiscardReason::Faulty;
         lost += trashed.isEmpty() ? 1 : 0;
         if (const qint64 other = workOf(discard.keeper); other && other != work)
@@ -673,20 +797,60 @@ int Store::discardFiles(const QList<Discarded> &files)
         only ? workTitle(only) : QString(), only,
         { { QStringLiteral("grupos"), joined }, { QStringLiteral("b"), gone }, { QStringLiteral("x"), lost } },
         { { QStringLiteral("ficheros"), request } });
+    run(QStringLiteral("DELETE FROM quitando"));
     transaction.commit();
     return int(gone.size());
+}
+
+void Store::addPending(const Discarded &file)
+{
+    run(QStringLiteral("INSERT OR REPLACE INTO quitando (fichero, papelera, datos) VALUES (?, ?, ?)"),
+        { file.discard.file, file.trashed.isNull() ? QStringLiteral("") : file.trashed,
+            QString::fromUtf8(QJsonDocument(fromDiscard(file.discard)).toJson(QJsonDocument::Compact)) });
+}
+
+QList<Discarded> Store::pendingDiscards()
+{
+    QList<Discarded> files;
+    run(QStringLiteral("SELECT papelera, datos FROM quitando ORDER BY fichero"), {}, [&](QSqlQuery &q) {
+        files.append({ toDiscard(QJsonDocument::fromJson(q.value(1).toString().toUtf8()).array()), q.value(0).toString() });
+    });
+    return files;
+}
+
+void Store::forgetPending(const QList<qint64> &files)
+{
+    for (const qint64 file : files)
+        run(QStringLiteral("DELETE FROM quitando WHERE fichero = ?"), { file });
 }
 
 QList<DiscardedFile> Store::discardedIn(qint64 changeId)
 {
     QList<DiscardedFile> files;
     run(QStringLiteral(
-            "SELECT json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), "
-            "c.raiz || '/' || json_extract(j.value, '$[3]') "
-            "FROM historial h, json_each(h.datos, '$.b') j JOIN coleccion c ON c.id = json_extract(j.value, '$[2]') "
-            "WHERE h.id = ? ORDER BY j.key"),
-        { changeId },
-        [&](QSqlQuery &q) { files.append({ q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString() }); });
+            "SELECT j.value, c.raiz FROM historial h, json_each(h.datos, '$.b') j "
+            "JOIN coleccion c ON c.id = json_extract(j.value, '$[2]') WHERE h.id = ? ORDER BY j.key"),
+        { changeId }, [&](QSqlQuery &q) {
+            const QJsonValue entry = QJsonDocument::fromJson(q.value(0).toString().toUtf8()).array();
+            DiscardedFile file;
+            file.file = entry[0].toInteger();
+            file.trashed = entry[1].toString();
+            file.trashedFromRoot = entry[8].toString();
+            file.root = q.value(1).toString();
+            file.path = file.root + QLatin1Char('/') + entry[3].toString();
+            file.size = entry[9].toInteger(-1);
+            file.quickHash = toHash(entry[10]);
+            files.append(file);
+        });
+    // De una versión que no apuntaba cómo eran.
+    for (DiscardedFile &file : files) {
+        if (file.size >= 0)
+            continue;
+        if (const std::optional<KnownFile> known = knownFile(file.file)) {
+            file.size = known->size;
+            file.quickHash = known->quickHash;
+        }
+    }
     return files;
 }
 
@@ -695,15 +859,11 @@ QList<Discard> Store::discardsToRedo(qint64 undoneId)
     QList<Discard> discards;
     // Los que no volvieron al deshacerlo ya están quitados.
     run(QStringLiteral(
-            "SELECT json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'), "
-            "json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]') "
-            "FROM deshecho d, json_each(d.datos, '$.r.ficheros') j "
+            "SELECT j.value FROM deshecho d, json_each(d.datos, '$.r.ficheros') j "
             "JOIN fichero f ON f.id = json_extract(j.value, '$[0]') "
             "WHERE d.id = ? AND f.estado <> 'desaparecido' ORDER BY j.key"),
         { undoneId }, [&](QSqlQuery &q) {
-            discards.append({ q.value(0).toLongLong(), q.value(1).toLongLong(),
-                static_cast<DiscardReason>(std::clamp(q.value(2).toInt(), 0, int(DiscardReason::Faulty))),
-                q.value(3).toBool(), issueFromCode(q.value(4).toString()) });
+            discards.append(toDiscard(QJsonDocument::fromJson(q.value(0).toString().toUtf8()).array()));
         });
     return discards;
 }

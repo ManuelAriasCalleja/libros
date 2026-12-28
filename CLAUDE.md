@@ -29,8 +29,9 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 
 - `modules/core` (`libros_core`): `Store` (todo el SQL; las correcciones en `StoreEdit.cpp`, la
   agrupación en `StoreDuplicates.cpp` y buscar en `StoreSearch.cpp`), `Resolve` (de las fuentes a lo que se enseña), `Migrations` (el esquema), `Scanner`,
-  `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, `Devices` y `DeviceCopy` (copiar al eReader), `Cleanup` y `Trash` (quitar repetidos y los que tienen algún problema), y lo que normaliza:
-  `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. `CatalogFile` mira el catálogo sin abrirlo y lleva
+  `DirectoryWalker`, `FormatReader` (interfaz y registro), `Search`, `Devices` y `DeviceCopy` (copiar al eReader), `Converter` y `Convert` (a EPUB, con Calibre), `Cleanup` y `Trash` (quitar repetidos y los que tienen algún problema), y lo que normaliza:
+  `Text`, `AuthorNames`, `FileNames`, `Values`, `Hash`. `Inside` dice si algo está dentro de una colección, también por enlaces,
+  y `FileContents` compara ficheros enteros y espera a que lleguen al disco. `CatalogFile` mira el catálogo sin abrirlo y lleva
   los candados. Qt Core y Qt Sql; nunca Qt Widgets.
 - `modules/formats` (`libros_formats`): un lector por formato (todo el XML, con `SafeXml`) y las fuentes de metadatos externos
   (Calibre). El núcleo no los conoce: `FormatReader` y `MetadataSource` son las interfaces.
@@ -45,16 +46,17 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 
 1. **Solo `Store` ejecuta SQL**, salvo `CalibreSource`, que lee la base de datos de Calibre en
    modo `immutable`: cualquier otro crearía ficheros auxiliares dentro de la colección.
-2. **Nada abre un fichero de libro si no es en solo lectura**, ni crea nada en una colección.
+2. **Nada abre un fichero de libro si no es en solo lectura**, ni crea nada en una colección, salvo `Convert` en la de los
+   convertidos (`Collection::converted`).
    `tst_scanner::scanNeverTouchesTheCollection` lo vigila. Solo `Cleanup` quita ficheros, y ninguno que el usuario
    no haya visto en la lista y confirmado: ante cualquier duda, se queda. En las pruebas, nunca la papelera de verdad:
-   `Library::trash`, como `listVolumes`.
+   `Library::trash`, como `listVolumes`. Ni el Calibre de verdad: `findConverter`.
 3. **No estar no es lo mismo que no poder mirar.** Raíz inaccesible o vacía, carpeta sin
    permiso o lectura a medias: los libros quedan «no disponibles», nunca «desaparecidos».
 4. **La identidad es la huella, no la ruta.** Los movimientos se emparejan antes de leer nada
    y se aplican en una transacción, soltando primero todas las rutas.
 5. **Un reescaneo nunca pisa una corrección** (tabla `correccion`).
-6. **Una migración publicada no se toca.** La 1 y la 2 ya están en uso, y la 3 y la 4 están en la rama: todo cambio
+6. **Una migración publicada no se toca.** Lo están las siete que hay (la 0.4.0 lleva hasta la 7): todo cambio
    del esquema va en una migración nueva, probada con una copia de un catálogo de verdad.
 7. **SQLite no tiene estadísticas y elige a ciegas.** Un filtro nuevo es una consulta sencilla que da sus obras
    (`worksWhere`, en `StoreSearch.cpp`), no otra condición en una grande. Al unir tablas, `CROSS JOIN` desde la que
@@ -92,6 +94,9 @@ cmake --preset asan  && cmake --build build-asan && ctest --preset asan   # ante
 
 19. **Qué hay en una carpeta y si algo existe, con `Folder.hpp`**, no con `std::filesystem`: en el instalador de
     Windows (MinGW) pasa por la biblioteca de C del sistema, que en muchos no admite las rutas `\\?\`.
+20. **Que se parezcan no es que sean iguales.** La huella rápida solo mira el principio y el final: antes de dar algo por
+    copiado, o de quitarlo, se compara entero (`haveSameContents`). Y antes de escribir, la ruta de verdad y no la escrita:
+    puede ser un enlace hacia una colección (`collectionAt`).
 
 ## Convenciones
 

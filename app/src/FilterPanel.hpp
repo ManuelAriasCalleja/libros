@@ -31,6 +31,9 @@ public:
 
     // Desde la ficha: ver los demás libros de un autor, de una serie o con una etiqueta.
     void filterByAuthor(const NamedRef &author);
+    std::optional<NamedRef> author() const { return author_; }
+    // Si se está filtrando por `before`, se filtra por `now`: es el mismo, con otro nombre o unido a otro.
+    void followAuthor(const NamedRef &before, const NamedRef &now);
     void filterBySeries(const NamedRef &series);
     void filterByTag(const NamedRef &tag);
     void clear();
@@ -65,6 +68,8 @@ private:
     void changed();
     void updateChips();
     void refill(QComboBox *box, const QString &all, const QList<std::pair<QString, QVariant>> &values);
+    static void choose(QComboBox *box, const QVariant &value, const QString &name);
+    static QTreeWidgetItem *addFolder(QTreeWidgetItem *collection, const QString &name);
 
     QLabel *collectionsLabel_;
     QTreeWidget *tree_;
@@ -87,6 +92,7 @@ private:
     Facets facets_;
     QList<SavedSearch> saved_;
     std::optional<NamedRef> author_;
+    bool fromSaved_ = false; // es lo de una búsqueda guardada, tal cual
     std::optional<NamedRef> series_;
     QHash<QComboBox *, QList<std::pair<QString, QVariant>>> filled_;
     bool implicit_ = true;

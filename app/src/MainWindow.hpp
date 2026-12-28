@@ -98,6 +98,7 @@ private:
     void showIssues(const QList<Issue> &issues);
     void copySelected();
     void showCopy(const QList<Device> &devices, const QList<qint64> &workIds);
+    void convertSelected();
     void exportList();
     void showBackups(const QList<Backup> &backups);
     bool confirmRestore(const QString &reason, const Backup &backup);
@@ -125,11 +126,14 @@ private:
     void showBookMenu(const QPoint &globalPosition);
     void showWork(qint64 workId);
     void onChanged(const Change &change, bool undone);
+    void showChange(const Change &change, bool undone);
+    void showNotice(const QString &text);
     QString describe(const Change &change, bool undone) const;
     void updateActions();
     void showAbout();
 
     void search();
+    void setSearchText(const QString &text);
     // Repite la búsqueda porque el catálogo ha cambiado, sin perder el sitio.
     void refresh();
     void onResults(quint64 ticket, const QList<qint64> &ids);
@@ -179,6 +183,7 @@ private:
     QAction *addAction_;
     QAction *updateAction_;
     QAction *copyAction_;
+    QAction *convertAction_;
     QAction *moveAction_;
     QAction *removeAction_;
     QAction *exportAction_;
@@ -227,7 +232,9 @@ private:
     bool cleanupWanted_ = false;
     std::optional<DuplicateGroup> duplicatesOf_; // los del libro de la ficha, tal como los da ella
     qint64 duplicatesFor_ = 0;
-    bool editWanted_ = false;
+    QList<qint64> editWanted_;
+    bool settingText_ = false;
+    std::optional<std::pair<Change, bool>> shown_; // lo que dice la barra que se ha hecho, y si es que se ha deshecho
     QList<qint64> copyWanted_; // los que hay que copiar cuando se sepa qué eReaders hay
     std::optional<Change> undoable_;
     std::optional<Change> redoable_;

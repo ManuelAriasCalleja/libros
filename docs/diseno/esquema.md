@@ -10,7 +10,8 @@ especificaciones, con estas precisiones:
   etiquetas tienen además su origen.
 - **`obra.visible`, `titulo_orden`, `autor_orden`, `serie_orden` y `fecha_orden`** se podrían
   deducir; se guardan para cumplir NF-1. `visible` lo mantienen disparadores; los demás,
-  `Store`. Al editar metadatos (fase 3) hay que ponerlos al día.
+  `Store`. Al mover una edición o cambiar su idioma o su fecha hay que llamar a `updateSorts`: el artículo que se salta
+  al ordenar es el del idioma, y del título ordenado depende también que se propongan los repetidos.
 - **`metadato_extraido.fuente`** separa lo que dijo el propio fichero de lo que dijo Calibre.
   `fichero.firma_externa` cambia cuando cambia lo segundo, y entonces se vuelve a leer.
 - **`autor_alias`** contiene todas las formas del nombre, también la principal: buscar un
@@ -27,6 +28,14 @@ especificaciones, con estas precisiones:
 - **`distinto_grupo`** (migración 3): lo mismo, de muchas obras a la vez; dos del mismo grupo son distintas.
 - **`historial`** y **`deshecho`** (migración 4): lo que se puede deshacer y lo que se puede rehacer. De lo
   deshecho se guarda **lo que se pidió**, no cómo quedó: rehacer es volver a pedirlo, sobre lo que haya entonces.
+- **`coleccion.de_convertidos`** (migración 5): es la de los libros convertidos a EPUB, la única en la que el programa
+  guarda ficheros (E-11). Las que añade el usuario no lo son nunca, se llamen como se llamen. Deja de serlo
+  si se le pone otra carpeta con otro nombre: podría tener libros del usuario.
+- **`convertido`** (migración 6): de qué libro salió cada EPUB que ha hecho el programa. Por el nombre no se sabe: dos
+  libros distintos pueden llamarse igual. El libro se reconoce por su huella y su tamaño, que no cambian si se mueve.
+- **`quitando`** (migración 7): los ficheros que se están quitando ahora mismo. Se apunta cada uno en cuanto se va, y se
+  vacía al apuntarlo todo en el historial. Si el programa se corta a la mitad, el siguiente escaneo lo acaba de apuntar
+  (`finishInterruptedCleanup`), y se puede deshacer. Esta migración pone además al día `titulo_orden`.
 - **Una obra sin ediciones** se ha agrupado en otra: no se ve, no se busca y no se corrige
   (`Store::isLive`), pero no se borra mientras alguna edición venga de ella.
 - **`indice_texto`** no está: la búsqueda por contenido se descartó.

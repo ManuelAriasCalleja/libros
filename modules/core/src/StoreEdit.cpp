@@ -294,15 +294,27 @@ void Store::refreshFromSources(qint64 workId, const QStringList &fields)
     updateIncomplete(workId,
         (resolved->missingTitle && !isFieldCorrected(workId, titulo))
             || (resolved->missingAuthor && !isFieldCorrected(workId, autores)));
-    updateDateSort(workId);
+    updateSorts(workId);
     indexWork(workId);
 }
 
-void Store::updateDateSort(qint64 workId)
+void Store::updateSorts(qint64 workId)
 {
     run(QStringLiteral("UPDATE obra SET fecha_orden = coalesce((SELECT max(e.fecha) FROM edicion e "
                        "WHERE e.obra = obra.id), '') WHERE id = ?"),
         { workId });
+    // El artículo que se salta depende del idioma, que es el de la edición que se enseña. Sin ninguna, se queda como esté.
+    const qint64 edition = primaryEdition(workId);
+    if (!edition)
+        return;
+    QString sort, before;
+    run(QStringLiteral("SELECT o.titulo, o.titulo_orden, e.idioma FROM obra o JOIN edicion e ON e.id = ? WHERE o.id = ?"),
+        { edition, workId }, [&](QSqlQuery &q) {
+            sort = titleSortKey(q.value(0).toString(), q.value(2).toString());
+            before = q.value(1).toString();
+        });
+    if (sort != before)
+        run(QStringLiteral("UPDATE obra SET titulo_orden = ? WHERE id = ?"), { sort.isNull() ? QStringLiteral("") : sort, workId });
 }
 
 const QStringList &Store::workFields()
@@ -347,13 +359,9 @@ void Store::writeField(qint64 workId, const QString &field, const QJsonValue &va
     if (isEditionField(field)) {
         run(QStringLiteral("UPDATE edicion SET %1 = ? WHERE id = ?").arg(field),
             { value.toString(QStringLiteral("")), primaryEdition(workId) });
-        if (field == fecha)
-            updateDateSort(workId);
-        // Del idioma depende el artículo que se salta al ordenar.
-        if (field == idioma)
-            run(QStringLiteral("UPDATE obra SET titulo_orden = ? WHERE id = ?"),
-                { titleSortKey(workTitle(workId), value.toString()), workId });
-    } else if (field == titulo) {
+        if (field == fecha || field == idioma)
+            updateSorts(workId);
+    } else if (field == titulo && value.toString() != workTitle(workId)) {
         const QString language = readField(workId, idioma).toString();
         run(QStringLiteral("UPDATE obra SET titulo = ?, titulo_orden = ? WHERE id = ?"),
             { value.toString(), titleSortKey(value.toString(), language), workId });
@@ -579,7 +587,7 @@ std::optional<Change> Store::redo(qint64 id, const QList<Discarded> &discarded)
             done = resetBooks(works) > 0;
             break;
         case ChangeType::Group:
-            done = groupWorks(toGroups(request[QStringLiteral("grupos")])) > 0;
+            done = groupWorks(toGroups(request[QStringLiteral("grupos")]), request[QStringLiteral("primero")].toBool()) > 0;
             break;
         case ChangeType::Split:
             done = splitWork(works.value(0)) > 0;
@@ -619,11 +627,17 @@ std::optional<Change> Store::redo(qint64 id, const QList<Discarded> &discarded)
 
 std::optional<Change> Store::undo(qint64 id, const QSet<qint64> &restored)
 {
+    return undoDiscard(id, [&] { return restored; });
+}
+
+std::optional<Change> Store::undoDiscard(qint64 id, const std::function<QSet<qint64>()> &bringBack)
+{
     Transaction transaction(*this);
     const std::optional<Change> change = lastChange();
     // Se deshace lo que el usuario ha visto: si mientras tanto la última es otra, no es eso lo que quería.
     if (!change || (id && change->id != id))
         return std::nullopt;
+    const QSet<qint64> restored = bringBack();
     const QJsonObject data
         = QJsonDocument::fromJson(
             scalar(QStringLiteral("SELECT datos FROM historial WHERE id = ?"), { change->id }).toString().toUtf8())
@@ -722,12 +736,28 @@ std::optional<Change> Store::undo(qint64 id, const QSet<qint64> &restored)
                             issue[2].toString() });
             }
             // Un libro del que no ha vuelto nada se queda con el otro: separarlos sería perder de vista lo corregido.
+            QSet<qint64> lost;
+            for (const QJsonValue &file : files) {
+                if (!works.contains(toId(file[4])))
+                    lost << toId(file[4]);
+            }
             QJsonArray back;
             for (const QJsonValue &group : std::as_const(groups)) {
-                const QJsonArray before = group[QStringLiteral("f")].toArray();
-                if (std::any_of(before.cbegin(), before.cend(),
-                        [&](const QJsonValue &entry) { return works.contains(toId(entry[0])); }))
-                    back.append(group);
+                QJsonObject kept = group.toObject();
+                const bool ownerLost = lost.contains(toId(group[QStringLiteral("o")]));
+                QJsonArray moved;
+                const QJsonArray editions = group[QStringLiteral("e")].toArray();
+                for (const QJsonValue &edition : editions) {
+                    const qint64 from = toId(edition[1]);
+                    if (works.contains(from) || (!ownerLost && !lost.contains(from)))
+                        moved.append(edition);
+                }
+                if (moved.isEmpty())
+                    continue;
+                kept[QStringLiteral("e")] = moved;
+                if (ownerLost)
+                    kept[QStringLiteral("p")] = QJsonValue(); // el suyo ya no está
+                back.append(kept);
             }
             groups = back;
         }
@@ -831,7 +861,7 @@ std::optional<Change> Store::undo(qint64 id, const QSet<qint64> &restored)
     }
 
     for (const qint64 work : std::as_const(touched)) {
-        writeField(work, fecha, readField(work, fecha)); // recalcula la fecha por la que se ordena
+        updateSorts(work);
         indexWork(work);
     }
     run(QStringLiteral("DELETE FROM historial WHERE id = ?"), { change->id });
@@ -891,11 +921,11 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
         // libro ya la tenía, lo que se corrige es cómo se escribe.
         QStringList respelled;
         // La que no tiene ningún libro quedó de algo deshecho: se escribe como se dice ahora.
-        const auto reuse = [&](const char *table, const char *used, qint64 id, const QString &name) {
+        const auto reuse = [&](const char *table, const char *used, qint64 id, const QString &name, const QString &sort) {
             if (scalar(QString::fromLatin1(used), { id }).isValid()
                 || !isBetterSpelled(name, scalar(QStringLiteral("SELECT nombre FROM %1 WHERE id = ?").arg(QLatin1String(table)), { id }).toString()))
                 return;
-            const QJsonArray old = respellName(QString::fromLatin1(table), id, name, {});
+            const QJsonArray old = respellName(QString::fromLatin1(table), id, name, sort);
             if (!old.isEmpty())
                 names.append(old);
         };
@@ -943,9 +973,12 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
                     rows.append(QJsonArray { id, QStringLiteral("autor"), order++ });
                 seen << id;
                 // Solo si es el mismo nombre: con un alias, es otra forma de llamarlo.
-                if (had.contains(id)
-                    && parseAuthor(scalar(QStringLiteral("SELECT nombre FROM autor WHERE id = ?"), { id }).toString()).key == author.key)
+                if (parseAuthor(scalar(QStringLiteral("SELECT nombre FROM autor WHERE id = ?"), { id }).toString()).key != author.key)
+                    continue;
+                if (had.contains(id))
                     respell(autores, "autor", id, author.display, author.sort);
+                else
+                    reuse("autor", "SELECT 1 FROM obra_autor WHERE autor = ? LIMIT 1", id, author.display, author.sort);
             }
             const QJsonArray current = readField(workId, autores).toArray();
             QJsonArray currentAuthors;
@@ -972,7 +1005,7 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
                 if (!name.isEmpty() && value[QStringLiteral("s")] == old)
                     respell(serie, "serie", toId(old), name, {});
                 else if (!name.isEmpty())
-                    reuse("serie", "SELECT 1 FROM obra WHERE serie = ? LIMIT 1", toId(value[QStringLiteral("s")]), name);
+                    reuse("serie", "SELECT 1 FROM obra WHERE serie = ? LIMIT 1", toId(value[QStringLiteral("s")]), name, {});
             }
             if (clean.seriesIndex)
                 value[QStringLiteral("p")] = *clean.seriesIndex ? QJsonValue(**clean.seriesIndex) : QJsonValue();
@@ -998,7 +1031,7 @@ int Store::editBooks(const QList<qint64> &workIds, const BookEdit &edit)
                     && isBetterSpelled(tag, scalar(QStringLiteral("SELECT nombre FROM etiqueta WHERE id = ?"), { id }).toString()))
                     respell(etiquetas, "etiqueta", id, tag, {});
                 else if (!origin.contains(id))
-                    reuse("etiqueta", "SELECT 1 FROM obra_etiqueta WHERE etiqueta = ? LIMIT 1", id, tag);
+                    reuse("etiqueta", "SELECT 1 FROM obra_etiqueta WHERE etiqueta = ? LIMIT 1", id, tag, {});
             };
             if (clean.tags) {
                 for (const QString &name : *clean.tags)
@@ -1330,6 +1363,15 @@ QList<SavedSearch> Store::savedSearches()
         list.append({ q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString() });
     });
     return list;
+}
+
+NamedRef Store::currentAuthor(const NamedRef &author)
+{
+    const QVariant alias
+        = scalar(QStringLiteral("SELECT autor FROM autor_alias WHERE clave = ?"), { parseAuthor(author.name).key });
+    const qint64 id = alias.isValid() ? alias.toLongLong() : author.id;
+    const QVariant name = scalar(QStringLiteral("SELECT nombre FROM autor WHERE id = ?"), { id });
+    return name.isValid() ? NamedRef { id, name.toString() } : author;
 }
 
 bool Store::saveSearch(const QString &name, const QString &data)

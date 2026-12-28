@@ -3,7 +3,9 @@
 #include "../../modules/core/tests/TimeLimit.hpp"
 #include "AuthorsDialog.hpp"
 #include "BackupsDialog.hpp"
+#include "CalibreHelp.hpp"
 #include "CleanupDialog.hpp"
+#include "ConvertDialog.hpp"
 #include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DesktopEntries.hpp"
@@ -24,6 +26,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QBuffer>
+#include <QClipboard>
 #include <QDir>
 #include <QDialog>
 #include <QDirIterator>
@@ -134,6 +137,8 @@ struct Fixture {
     bool answer = true;
     QString folder;
     QList<Volume> volumes; // los eReaders conectados
+    std::optional<Converter> converter; // el Calibre instalado
+    QFont font = QApplication::font(); // la ventana cambia la de todo el programa: la siguiente prueba, con la de antes
 
     Fixture()
     {
@@ -147,6 +152,7 @@ struct Fixture {
         window.reset();
         library.reset();
         covers.reset();
+        QApplication::setFont(font);
     }
 
     void start()
@@ -159,7 +165,11 @@ struct Fixture {
         library->listVolumes = [this] { return volumes; };
         trash->folder = path(QStringLiteral("papelera"));
         library->trash = trash;
+        library->findConverter = [this] { return converter; };
         settings = std::make_unique<Settings>(path(QStringLiteral("ajustes.ini")));
+        // Ni en los documentos de quien pasa las pruebas.
+        if (settings->conversionFolder().isEmpty())
+            settings->setConversionFolder(path(QStringLiteral("Libros convertidos")));
         window = std::make_unique<MainWindow>(*library, *covers, *settings, opener);
         window->askFolder = [this] { return folder; };
         window->showError = [this](const QString &text) { errors << text; };
@@ -1373,13 +1383,46 @@ private slots:
         }
     }
 
+    // El lanzador puede sobrevivir a su programa también cuando empieza por «env», que siempre está.
+    void uninstalledBehindEnv()
+    {
+        Desktop d;
+        d.add(QStringLiteral("a.desktop"), "Lector", "lector", epubType, "Viewer;");
+        const QByteArray program = d.program(QStringLiteral("lector")).toUtf8();
+        const auto entry = [&](const QByteArray &exec) {
+            d.write(QStringLiteral("sistema/applications/a.desktop"),
+                "[Desktop Entry]\nType=Application\nName=Lector\nExec=env A=b \"" + exec + "\" %U\nMimeType=" + epubType + "\n");
+        };
+        entry(program);
+#ifndef Q_OS_WIN
+        QCOMPARE(d.entries().viewers(QStringLiteral("epub")).size(), 1);
+#endif
+        entry(program + "-no-esta");
+        QCOMPARE(d.entries().viewers(QStringLiteral("epub")).size(), 0);
+    }
+
+    // El fichero puede ir dentro de otro argumento.
+    void theFileInsideAnArgument()
+    {
+        Desktop d;
+        d.add(QStringLiteral("a.desktop"), "Lector", "lector", epubType, "Viewer;", "--file=%f");
+        d.add(QStringLiteral("b.desktop"), "Lector", "lector", epubType, "Viewer;", "--sin=100%%f");
+        const QString path = QStringLiteral("/libros/a b.epub");
+        QCOMPARE(d.entries().command(QStringLiteral("a.desktop"), path)->arguments,
+            QStringList { QStringLiteral("--file=/libros/a b.epub") });
+        QCOMPARE(d.entries().command(QStringLiteral("b.desktop"), path)->arguments,
+            (QStringList { QStringLiteral("--sin=100%f"), path }));
+    }
+
     void programsBehindALauncher()
     {
         Desktop d;
         d.add(QStringLiteral("a.desktop"), "Foliate", "flatpak", epubType, "Viewer;",
             "run --branch=stable --command=foliate --file-forwarding com.ejemplo.Foliate @@u %U @@");
         d.add(QStringLiteral("b.desktop"), "Otro", "flatpak", epubType, "Viewer;", "run --branch=stable org.ejemplo.Lector %U");
-        d.add(QStringLiteral("c.desktop"), "Snap", "env", epubType, "Viewer;", "A=b C=d /snap/bin/thorium %U");
+        d.add(QStringLiteral("d.desktop"), "Thorium", "thorium", {}, {}); // para que esté instalado
+        d.add(QStringLiteral("c.desktop"), "Snap", "env", epubType, "Viewer;",
+            "A=b C=d \"" + d.program(QStringLiteral("thorium")).toUtf8() + "\" %U");
         QMap<QString, QString> programs;
         for (const Viewer &viewer : d.entries().viewers(QStringLiteral("epub")))
             programs.insert(viewer.id, viewer.program);
@@ -1822,8 +1865,8 @@ private slots:
         f.window->resize(700, 600);
         QTRY_VERIFY(bar->height() > before);
         QVERIFY(minimum < bar->duplicatesLabel()->sizeHint().width() * 2);
-        const QRect notice(bar->duplicatesLabel()->mapTo(bar, QPoint()), bar->duplicatesLabel()->size());
-        QVERIFY(bar->rect().contains(notice));
+        // La barra crece antes de que lo de dentro se recoloque.
+        QTRY_VERIFY(bar->rect().contains(QRect(bar->duplicatesLabel()->mapTo(bar, QPoint()), bar->duplicatesLabel()->size())));
         f.window->resize(1600, 600);
         QTRY_COMPARE(bar->height(), before);
     }
@@ -2055,6 +2098,266 @@ private slots:
         QVERIFY(dialog->skippedList()->item(0)->text().contains(faro));
         QVERIFY(dialog->skippedList()->item(0)->text().contains(QStringLiteral("EPUB")));
         QVERIFY(QDir(f.path(QStringLiteral("Kindle/documents"))).isEmpty());
+    }
+
+    void convertingToEpub()
+    {
+        Fixture f;
+        f.converter = Converter { QStringLiteral(FAKE_CONVERT), {} };
+        f.threeBooks();
+        f.write(QStringLiteral("libros/Nadal, Eva - Bruma.txt"), "uno");
+        f.write(QStringLiteral("libros/Nadal, Eva - Cala.txt"), "FALLA");
+        const auto before = f.snapshot();
+        f.startWithBooks(5);
+        TRY_TITLES(albatros, QStringLiteral("Bruma"), QStringLiteral("Cala"), faro, goleta);
+        QAction *convert = f.action(QStringLiteral("Convertir a EPUB…"));
+        QVERIFY(convert);
+        f.window->coverList()->selectionModel()->clear();
+        QTRY_VERIFY_WITH_TIMEOUT(!convert->isEnabled(), 15000); // sin ningún libro elegido
+        f.select({ 0, 1, 2 });
+        QTRY_VERIFY_WITH_TIMEOUT(convert->isEnabled(), 15000);
+        convert->trigger();
+        auto *dialog = f.dialog<ConvertDialog>();
+        QVERIFY(dialog);
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Choosing, 15000);
+        const QString folder = f.path(QStringLiteral("Libros convertidos"));
+        QCOMPARE(dialog->folder(), folder);
+        QVERIFY(!dialog->checkButton()->isVisible());
+        // Hasta que no se dice que sí, nada.
+        QVERIFY(!QFileInfo::exists(folder));
+        QTest::mouseClick(dialog->convertButton(), Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Finished, 15000);
+        const QString made = QStringLiteral("Bruma - Eva Nadal.epub");
+        QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+            QStringList { made });
+        QVERIFY(dialog->text().contains(QStringLiteral("colección «Libros convertidos»")));
+        QVERIFY(dialog->text().contains(QStringLiteral("EPUB"))); // el que ya lo estaba
+        QCOMPARE(dialog->skippedList()->count(), 1);
+        QVERIFY(dialog->skippedList()->isVisible());
+        QVERIFY(dialog->skippedList()->item(0)->text().startsWith(QStringLiteral("Cala")));
+        dialog->showButton()->click();
+        QCOMPARE(f.opener.shown.size(), 1);
+        QCOMPARE(QFileInfo(f.opener.shown.first()).fileName(), made);
+        QVERIFY(dialog->joinButton()->isVisible()); // se ofrece, y no se hace si no se pide
+        QCOMPARE(dialog->focusWidget(), dialog->closeButton());
+        dialog->closeButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->findChildren<ConvertDialog *>().isEmpty(), 15000);
+        // El convertido sale en la lista, en su propia colección, sin tener que hacer nada.
+        TRY_TITLES(albatros, QStringLiteral("Bruma"), QStringLiteral("Bruma"), QStringLiteral("Cala"), faro, goleta);
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->filters()->tree()->topLevelItemCount(), 3, 15000); // todas, y las dos
+        // La selección sigue, los libros no se han tocado y no hay nada que deshacer.
+        QCOMPARE(f.window->selectedWorks().size(), 3);
+        QCOMPARE(f.snapshot(), before);
+        QVERIFY(f.undoText().isEmpty());
+        QCOMPARE(f.errors.size(), 0);
+    }
+
+    // Cada convertido con su original, en un solo libro, si se quiere; y se deshace.
+    void convertedBooksJoinTheirOriginals()
+    {
+        Fixture f;
+        f.converter = Converter { QStringLiteral(FAKE_CONVERT), {} };
+        f.write(QStringLiteral("libros/Nadal, Eva - Bruma.txt"), "uno");
+        f.write(QStringLiteral("libros/Nadal, Eva - Cala.txt"), "dos");
+        f.write(QStringLiteral("libros/Ferrán, Julio - El faro.txt"), "tres");
+        const auto before = f.snapshot();
+        f.startWithBooks(3);
+        const QString bruma = QStringLiteral("Bruma"), cala = QStringLiteral("Cala");
+        TRY_TITLES(bruma, cala, faro);
+        const auto convert = [&](const QList<int> &rows) {
+            f.window->coverList()->selectionModel()->clear();
+            f.select(rows);
+            QAction *action = f.action(QStringLiteral("Convertir a EPUB…"));
+            (void)QTest::qWaitFor([&] { return action->isEnabled(); }, 15000);
+            action->trigger();
+            auto *dialog = f.dialog<ConvertDialog>();
+            (void)QTest::qWaitFor([&] { return dialog && dialog->stage() == ConvertDialog::Stage::Choosing; }, 15000);
+            return dialog;
+        };
+        auto *dialog = convert({ 0, 1 });
+        QVERIFY(dialog);
+        QVERIFY(!dialog->joinButton()->isVisible());
+        dialog->convertButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Finished, 15000);
+        QVERIFY(dialog->joinButton()->isVisible());
+        const QString offer = dialog->note();
+        QVERIFY(!offer.isEmpty());
+        // Enseguida, sin esperar a que el escaneo los meta en el catálogo.
+        dialog->joinButton()->click();
+        QVERIFY(!dialog->joinButton()->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->joinButton()->isVisible(), 15000);
+        QVERIFY(dialog->note() != offer);
+        QCOMPARE(dialog->focusWidget(), dialog->closeButton());
+        QVERIFY2(dialog->note().startsWith(QStringLiteral("2 ")), qPrintable(dialog->note()));
+        dialog->closeButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->findChildren<ConvertDialog *>().isEmpty(), 15000);
+        TRY_TITLES(bruma, cala, faro);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.window->scanBar()->duplicatesLabel()->isVisible(), 15000); // no hay repetidos
+        QTRY_VERIFY_WITH_TIMEOUT(!f.undoText().isEmpty(), 15000);
+        f.library->undo();
+        TRY_TITLES(bruma, bruma, cala, cala, faro);
+
+        // Los que ya estaban convertidos también se pueden juntar, otro día.
+        const QList<qint64> works = f.window->model()->works();
+        const int original = works[0] < works[1] ? 0 : 1; // el que se catalogó antes
+        dialog = convert({ original });
+        QVERIFY(dialog);
+        dialog->convertButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Finished, 15000);
+        QVERIFY(dialog->joinButton()->isVisible());
+        dialog->joinButton()->click();
+        dialog->closeButton()->click(); // sin esperar: se hace igual
+        TRY_TITLES(bruma, cala, cala, faro);
+        QCOMPARE(f.snapshot(), before);
+        QCOMPARE(f.errors.size(), 0);
+    }
+
+    // Se explica cómo instalarlo y, al hacerlo, se sigue sin salir de ahí.
+    void withoutCalibreItIsExplained()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.chooseRow(1, faro);
+        f.action(QStringLiteral("Convertir a EPUB…"))->trigger();
+        auto *dialog = f.dialog<ConvertDialog>();
+        QVERIFY(dialog);
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Missing, 15000);
+        const InstallHelp help = calibreHelp(installPlatform());
+        for (const QString &step : help.steps)
+            QVERIFY2(dialog->text().contains(step), qPrintable(step));
+        QCOMPARE(dialog->pageButton()->isVisible(), !help.page.isEmpty());
+        QCOMPARE(dialog->commandBox()->isVisible(), !help.command.isEmpty());
+        QCOMPARE(dialog->commandBox()->text(), help.command);
+        QVERIFY(!dialog->convertButton()->isVisible());
+        QStringList pages;
+        dialog->openPage = [&](const QString &url) { pages << url; };
+        if (!help.page.isEmpty()) {
+            dialog->pageButton()->click();
+            QCOMPARE(pages, QStringList { help.page });
+        }
+        if (!help.command.isEmpty()) {
+            dialog->copyCommandButton()->click();
+            QCOMPARE(QGuiApplication::clipboard()->text(), help.command);
+        }
+        // Todavía no.
+        QVERIFY(dialog->note().isEmpty());
+        dialog->checkButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->stage() == ConvertDialog::Stage::Missing && !dialog->note().isEmpty(), 15000);
+        // Y ahora sí.
+        f.converter = Converter { QStringLiteral(FAKE_CONVERT), {} };
+        dialog->checkButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Choosing, 15000);
+        QVERIFY(!dialog->commandBox()->isVisible());
+        QVERIFY(!dialog->pageButton()->isVisible());
+        QCOMPARE(f.errors.size(), 0);
+    }
+
+    // Entre los libros no se guarda: se dice al elegir la carpeta, y sigue la que había. En otra, sí, en una propia
+    // que se hace dentro y que se recuerda.
+    void convertedBooksGoOutsideTheCollections()
+    {
+        Fixture f;
+        f.converter = Converter { QStringLiteral(FAKE_CONVERT), {} };
+        f.write(QStringLiteral("libros/Ferrán, Julio - El faro.txt"), "uno");
+        f.write(QStringLiteral("libros/Nadal, Eva - Bruma.txt"), "dos");
+        f.write(QStringLiteral("otra/Nadal, Eva - No es de aquí.txt"), "esto no se cataloga");
+        const auto before = f.snapshot();
+        f.startWithBooks(2);
+        const auto open = [&](int row, const QString &title) {
+            f.chooseRow(row, title);
+            f.action(QStringLiteral("Convertir a EPUB…"))->trigger();
+            auto *dialog = f.dialog<ConvertDialog>();
+            (void)QTest::qWaitFor([&] { return dialog && dialog->stage() == ConvertDialog::Stage::Choosing; }, 15000);
+            return dialog;
+        };
+        TRY_TITLES(QStringLiteral("Bruma"), faro);
+        auto *dialog = open(1, faro);
+        QVERIFY(dialog);
+        QCOMPARE(dialog->stage(), ConvertDialog::Stage::Choosing);
+        const QString first = dialog->folder();
+        QString answer = f.folder;
+        dialog->askFolder = [&](const QString &) { return answer; };
+        dialog->folderButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->note().contains(QStringLiteral("«libros»")), 15000);
+        QCOMPARE(dialog->folder(), first);
+        answer.clear(); // se arrepiente de elegir
+        dialog->folderButton()->click();
+        QCOMPARE(dialog->folder(), first);
+        answer = f.path(QStringLiteral("otra"));
+        const QString own = answer + QStringLiteral("/Libros convertidos");
+        dialog->folderButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->folder(), own, 15000);
+        QVERIFY(!dialog->note().contains(QStringLiteral("«libros»")));
+        QVERIFY(dialog->convertButton()->isEnabled());
+        dialog->convertButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Finished, 15000);
+        QCOMPARE(QDir(own).entryList(QDir::Files), QStringList { QStringLiteral("El faro - Julio Ferrán.epub") });
+        QVERIFY(!QFileInfo::exists(first));
+        QCOMPARE(f.settings->conversionFolder(), own);
+        dialog->closeButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->findChildren<ConvertDialog *>().isEmpty(), 15000);
+        // Lo demás que había en la carpeta elegida no se cataloga.
+        TRY_TITLES(QStringLiteral("Bruma"), faro, faro);
+
+        // La siguiente vez, en la misma, aunque ya sea una colección.
+        dialog = open(0, QStringLiteral("Bruma"));
+        QVERIFY(dialog);
+        QCOMPARE(dialog->folder(), own);
+        dialog->convertButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Finished, 15000);
+        QCOMPARE(QDir(own).entryList(QDir::Files).size(), 2);
+        TRY_TITLES(QStringLiteral("Bruma"), QStringLiteral("Bruma"), faro, faro);
+        QCOMPARE(f.snapshot(), before);
+        QCOMPARE(f.errors.size(), 0);
+    }
+
+    void aConversionCanBeStopped()
+    {
+        Fixture f;
+        f.converter = Converter { QStringLiteral(FAKE_CONVERT), {} };
+        f.write(QStringLiteral("libros/Ferrán, Julio - El faro.txt"), "LENTO");
+        f.startWithBooks(1);
+        f.chooseRow(0, faro);
+        f.action(QStringLiteral("Convertir a EPUB…"))->trigger();
+        auto *dialog = f.dialog<ConvertDialog>();
+        QVERIFY(dialog);
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Choosing, 15000);
+        dialog->convertButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->text().contains(faro), 15000);
+        dialog->closeButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(dialog->stage(), ConvertDialog::Stage::Finished, 15000);
+        QVERIFY(dialog->isVisible()); // se queda para decirlo
+        QVERIFY(dialog->text().contains(QStringLiteral("parado")));
+        QVERIFY(!dialog->showButton()->isVisible());
+        QVERIFY(!QFileInfo::exists(f.path(QStringLiteral("Libros convertidos"))));
+        QCOMPARE(f.window->filters()->tree()->topLevelItemCount(), 2); // sin ninguno, no hay colección
+    }
+
+    void calibreIsExplainedForEachSystem()
+    {
+        const auto platform = [](const char *text) { return linuxPlatform(QString::fromLatin1(text)); };
+        QCOMPARE(platform("PRETTY_NAME=\"Debian GNU/Linux 13\"\nID=debian\n"), InstallPlatform::Debian);
+        QCOMPARE(platform("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"), InstallPlatform::Debian);
+        QCOMPARE(platform("ID=fedora\n"), InstallPlatform::Fedora);
+        QCOMPARE(platform("ID='opensuse-leap'\nID_LIKE='suse opensuse'\n"), InstallPlatform::Suse);
+        QCOMPARE(platform("ID=manjaro\nID_LIKE=arch\n"), InstallPlatform::Arch);
+        QCOMPARE(platform("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n"), InstallPlatform::OtherLinux);
+        QCOMPARE(platform("ID=nixos\n"), InstallPlatform::OtherLinux);
+        QCOMPARE(platform(""), InstallPlatform::OtherLinux);
+
+        for (const InstallPlatform each : { InstallPlatform::Windows, InstallPlatform::Debian, InstallPlatform::Fedora,
+                 InstallPlatform::Suse, InstallPlatform::Arch, InstallPlatform::OtherLinux }) {
+            const InstallHelp help = calibreHelp(each);
+            QVERIFY(help.steps.size() >= 3);
+            // De una forma o de otra: con una orden o desde su página.
+            QVERIFY(help.command.isEmpty() != help.page.isEmpty());
+            QVERIFY(help.command.isEmpty() || help.command.endsWith(QStringLiteral(" calibre")));
+            QVERIFY(help.page.isEmpty() || help.page.startsWith(QStringLiteral("https://calibre-ebook.com/")));
+            // Lo último es volver y pulsar el botón, que se llama así.
+            QVERIFY(help.steps.last().contains(QStringLiteral("«Ya está instalado»")));
+        }
+        QVERIFY(calibreHelp(InstallPlatform::Windows).page.endsWith(QStringLiteral("windows")));
     }
 
     // Con miles de libros solo se piden los datos de los que se ven.
@@ -2629,9 +2932,9 @@ private slots:
 
     // --- Portadas -----------------------------------------------------------------------------
 
-    static QByteArray coverEpub(const QColor &color, const QString &title)
+    static QByteArray coverEpub(const QColor &color, const QString &title, const QSize &size = { 200, 300 })
     {
-        QImage image(200, 300, QImage::Format_RGB32);
+        QImage image(size, QImage::Format_RGB32);
         image.fill(color);
         QByteArray data;
         QBuffer buffer(&data);
@@ -2717,6 +3020,18 @@ private slots:
         QTRY_COMPARE(height(), 90);
         model.setCoverHeight(170);
         QTRY_COMPARE(height(), 180);
+        model.setCoverHeight(400);
+        QTRY_COMPARE(height(), 300);
+        // Una de más resolución: lo justo para el tamaño al que se ve.
+        f.write(QStringLiteral("libros/b.epub"), coverEpub(Qt::blue, QStringLiteral("Azul"), { 1000, 1500 }));
+        f.action(QStringLiteral("Actualizar"))->trigger();
+        TRY_TITLES(QStringLiteral("Azul"), QStringLiteral("Rojo"));
+        model.setResults({ f.window->model()->workId(0) });
+        for (const auto &[wanted, kept] : { std::pair(300, 360), std::pair(500, 540), std::pair(700, 720), std::pair(170, 180) }) {
+            model.setCoverHeight(wanted);
+            QTRY_COMPARE(height(), kept);
+        }
+        model.setResults({ f.window->model()->workId(1) });
         model.setCoverHeight(400);
         QTRY_COMPARE(height(), 300);
         QVERIFY(isColor(model.index(0, 0).data(BookModel::CoverRole).value<QPixmap>(), Qt::red));
@@ -3188,13 +3503,16 @@ private slots:
             QVERIFY(ts.open(QIODevice::ReadOnly));
             QXmlStreamReader xml(&ts);
             QString source;
+            bool plural = false; // la traducción va en varios `numerusform`
             while (!xml.atEnd()) {
                 if (xml.readNext() != QXmlStreamReader::StartElement)
                     continue;
-                if (xml.name() == QLatin1String("source")) {
+                if (xml.name() == QLatin1String("message")) {
+                    plural = xml.attributes().value(QLatin1String("numerus")) == QLatin1String("yes");
+                } else if (xml.name() == QLatin1String("source")) {
                     source = xml.readElementText();
                 } else if (xml.name() == QLatin1String("numerusform")
-                    || (xml.name() == QLatin1String("translation") && !source.contains(QLatin1String("%Ln")))) {
+                    || (xml.name() == QLatin1String("translation") && !plural)) {
                     const QString text = xml.readElementText();
                     QVERIFY2(places(text) == places(source), qPrintable(l.code + QStringLiteral(": ") + text));
                 }
@@ -3231,6 +3549,213 @@ private slots:
         }
         QVERIFY(!xml.hasError());
         QVERIFY(count >= 5);
+    }
+
+    // Una búsqueda guardada de algo de lo que ya no hay libros no enseña ninguno: enseñarlos todos sería engañar.
+    void savedSearchesOfWhatIsGone_data()
+    {
+        QTest::addColumn<QString>("what");
+        for (const char *what : { "idioma", "formato", "carpeta", "etiqueta" })
+            QTest::newRow(what) << QString::fromLatin1(what);
+    }
+
+    void savedSearchesOfWhatIsGone()
+    {
+        QFETCH(QString, what);
+        Fixture f;
+        f.threeBooks();
+        f.write(QStringLiteral("libros/Oeste/Gil, Ana - Notas.txt"), "hola");
+        f.startWithBooks(4);
+        QTRY_VERIFY_WITH_TIMEOUT(f.titles().contains(QStringLiteral("Notas")), 15000);
+        const qint64 work = f.window->model()->workId(int(f.titles().indexOf(QStringLiteral("Notas"))));
+        FilterPanel *filters = f.window->filters();
+        QTreeWidget *tree = filters->tree();
+        QComboBox *box = what == QLatin1String("idioma") ? filters->languageBox()
+            : what == QLatin1String("formato")           ? filters->formatBox()
+                                                         : filters->tagBox();
+        const QString text = what == QLatin1String("etiqueta") ? QStringLiteral("Mar") : QString();
+        const auto at = [&] {
+            return what == QLatin1String("etiqueta") ? box->findText(text)
+                                                     : box->findData(what == QLatin1String("idioma") ? QStringLiteral("pt") : QStringLiteral("txt"));
+        };
+        const auto folder = [&] {
+            const QList<QTreeWidgetItem *> found = tree->findItems(QStringLiteral("Oeste"), Qt::MatchExactly | Qt::MatchRecursive);
+            return found.isEmpty() ? nullptr : found.first();
+        };
+        BookEdit put, take;
+        if (what == QLatin1String("idioma")) {
+            put.language = QStringLiteral("pt");
+            take.language = QStringLiteral("es");
+        } else if (what == QLatin1String("etiqueta")) {
+            put.addTags = { text };
+            take.removeTags = { text };
+        }
+        const bool byFile = what == QLatin1String("carpeta") || what == QLatin1String("formato");
+        if (!byFile)
+            f.library->edit({ work }, put);
+        if (what == QLatin1String("carpeta")) {
+            tree->setCurrentItem(folder());
+        } else {
+            QTRY_VERIFY_WITH_TIMEOUT(at() > 0, 15000);
+            box->setCurrentIndex(at());
+        }
+        TRY_TITLES(QStringLiteral("Notas"));
+        f.window->askText = [](const QString &, const QString &) { return QStringLiteral("La mía"); };
+        f.action(QStringLiteral("Guardar esta búsqueda…"))->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(filters->savedSearches().size(), 1, 15000);
+        filters->clear();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 4, 15000);
+        if (byFile) {
+            QVERIFY(QFile::remove(f.path(QStringLiteral("libros/Oeste/Gil, Ana - Notas.txt"))));
+            f.library->scanAll();
+        } else {
+            f.library->edit({ work }, take);
+        }
+        if (what == QLatin1String("carpeta"))
+            QTRY_VERIFY_WITH_TIMEOUT(!folder(), 15000);
+        else
+            QTRY_VERIFY_WITH_TIMEOUT(at() < 0, 15000);
+
+        const auto saved = [&] { return tree->findItems(QStringLiteral("La mía"), Qt::MatchExactly | Qt::MatchRecursive).value(0); };
+        QVERIFY(saved());
+        tree->setCurrentItem(saved());
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->model()->rowCount(), 0, 15000);
+        QVERIFY(filters->hasFilter());
+        QCOMPARE(f.errors, QStringList());
+        // Y sigue así cuando se ponen al día los recuentos.
+        const SignalRecorder facets(f.library.get(), &Library::facetsReady);
+        f.library->loadFacets();
+        QVERIFY(facets.wait());
+        QVERIFY(filters->hasFilter());
+        QCOMPARE(f.window->model()->rowCount(), 0);
+        filters->clear();
+        QTRY_VERIFY_WITH_TIMEOUT(f.window->model()->rowCount() >= 3, 15000);
+    }
+
+    // Filtrando por un autor que se une a otro, o que cambia de nombre, se sigue viendo lo suyo.
+    void theAuthorFilterFollowsTheAuthor()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.chooseRow(0, albatros);
+        QVERIFY(f.window->panel()->book());
+        const NamedRef eva = f.window->panel()->book()->people.first();
+        emit f.window->panel()->authorClicked(eva);
+        TRY_TITLES(albatros);
+        f.library->renameAuthor(eva.id, QStringLiteral("Eva María Nadal"));
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->filters()->author()->name, QStringLiteral("Eva María Nadal"), 15000);
+        TRY_TITLES(albatros);
+        const SignalRecorder authors(f.library.get(), &Library::authorsReady);
+        f.library->loadAuthors();
+        QVERIFY(authors.wait());
+        qint64 julio = 0;
+        for (const AuthorInfo &author : std::get<0>(authors.last())) {
+            if (author.name == QStringLiteral("Julio Ferrán"))
+                julio = author.id;
+        }
+        f.library->mergeAuthors(julio, { eva.id });
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->filters()->author()->id, julio, 15000);
+        TRY_TITLES(albatros, faro, goleta);
+    }
+
+    // La «x» de borrar lo escrito está cuando hay algo escrito, también si no lo ha escrito el usuario.
+    void theClearButtonFollowsTheText()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        QLineEdit *box = f.window->searchBox();
+        const auto shown = [&] {
+            const QToolButton *button = box->findChild<QToolButton *>();
+            return button && button->property("opacity").toDouble() > 0.5;
+        };
+        QTest::keyClicks(box, QStringLiteral("goleta"));
+        TRY_TITLES(goleta);
+        QTRY_VERIFY(shown());
+        f.window->askText = [](const QString &, const QString &) { return QStringLiteral("Goletas"); };
+        f.action(QStringLiteral("Guardar esta búsqueda…"))->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(f.window->filters()->savedSearches().size(), 1, 15000);
+        f.chooseRow(0, goleta);
+        QVERIFY(f.window->panel()->book());
+        emit f.window->panel()->authorClicked(f.window->panel()->book()->people.first());
+        TRY_TITLES(faro, goleta);
+        QCOMPARE(box->text(), QString());
+        QTRY_VERIFY(!shown());
+        QTreeWidget *tree = f.window->filters()->tree();
+        tree->setCurrentItem(tree->findItems(QStringLiteral("Goletas"), Qt::MatchExactly | Qt::MatchRecursive).value(0));
+        TRY_TITLES(goleta);
+        QCOMPARE(box->text(), QStringLiteral("goleta"));
+        QTRY_VERIFY(shown());
+    }
+
+    // Al cambiar de idioma cambia también lo que ya estaba dicho.
+    void noticesChangeLanguageToo()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        f.chooseRow(1, faro);
+        f.library->edit({ f.window->chosenWork() }, [] {
+            BookEdit e;
+            e.title = QStringLiteral("El faro nuevo");
+            return e;
+        }());
+        const auto said = [&] { return f.window->scanBar()->undoLabel()->text(); };
+        QTRY_VERIFY_WITH_TIMEOUT(said().contains(QStringLiteral("Corregido")), 15000);
+        QTranslator translator;
+        QVERIFY(translator.load(QStringLiteral(QM_DIR "/libros_en.qm")));
+        QApplication::installTranslator(&translator);
+        QTRY_VERIFY(!said().contains(QStringLiteral("Corregido")));
+        QVERIFY(said().contains(QStringLiteral("El faro nuevo")));
+        QApplication::removeTranslator(&translator);
+        QTRY_VERIFY(said().contains(QStringLiteral("Corregido")));
+    }
+
+    // Lo leído antes de un cambio puede llegar después: no vale.
+    void rowsReadBeforeAChangeAreIgnored()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        const SearchRow old = Store::open(f.path(QStringLiteral("datos/c.sqlite")))->rows({ f.window->model()->workId(0) }).first();
+        BookEdit e;
+        e.title = QStringLiteral("Albatros corregido");
+        bool changed = false, sent = false;
+        connect(f.library.get(), &Library::changed, f.window.get(), [&] { changed = true; });
+        connect(f.library.get(), &Library::searchDone, f.window.get(), [&] {
+            if (changed && !std::exchange(sent, true))
+                emit f.library->rowsReady({ old }, 1);
+        });
+        f.library->edit({ old.workId }, e);
+        QTRY_VERIFY_WITH_TIMEOUT(sent, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.titles().contains(*e.title), 15000);
+    }
+
+    // Se pide corregir uno, y enseguida otro: se abre el último, una vez.
+    void editingTwoInARow()
+    {
+        Fixture f;
+        f.threeBooks();
+        f.startWithBooks(3);
+        QAction *edit = nullptr;
+        for (QAction *action : f.window->findChildren<QAction *>()) {
+            if (action->shortcut() == QKeySequence(Qt::Key_F2))
+                edit = action;
+        }
+        QVERIFY(edit);
+        f.select({ 0 });
+        edit->trigger();
+        f.select({ 1 });
+        edit->trigger();
+        const auto *dialog = f.dialog<EditDialog>();
+        QVERIFY(dialog);
+        QStringList texts;
+        for (const QLineEdit *line : dialog->findChildren<QLineEdit *>())
+            texts << line->text();
+        QVERIFY(texts.contains(faro));
+        QVERIFY(!texts.contains(albatros));
+        QCOMPARE(f.window->findChildren<EditDialog *>().size(), 1);
     }
 };
 

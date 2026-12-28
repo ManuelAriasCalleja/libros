@@ -1,6 +1,7 @@
 #include "MainWindow.hpp"
 
 #include "CleanupDialog.hpp"
+#include "ConvertDialog.hpp"
 #include "CopyDialog.hpp"
 #include "CoverDelegate.hpp"
 #include "DuplicatesDialog.hpp"
@@ -34,6 +35,7 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QResizeEvent>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
@@ -351,7 +353,10 @@ QWidget *MainWindow::buildLibrary()
     layout->addLayout(top);
     layout->addWidget(splitter_, 1);
 
-    connect(search_, &QLineEdit::textChanged, this, [this] { searchTimer_.start(); });
+    connect(search_, &QLineEdit::textChanged, this, [this] {
+        if (!settingText_)
+            searchTimer_.start();
+    });
     connect(order_, &QComboBox::currentIndexChanged, this, [this] {
         settings_.setSortOrder(order_->currentIndex());
         search();
@@ -435,18 +440,15 @@ QWidget *MainWindow::buildLibrary()
     });
     // Ver lo demás de un autor o de una serie es empezar otra búsqueda.
     connect(panel_, &BookPanel::authorClicked, this, [this](const NamedRef &ref) {
-        const QSignalBlocker blocker(search_);
-        search_->clear();
+        setSearchText({});
         filters_->filterByAuthor(ref);
     });
     connect(panel_, &BookPanel::seriesClicked, this, [this](const NamedRef &ref) {
-        const QSignalBlocker blocker(search_);
-        search_->clear();
+        setSearchText({});
         filters_->filterBySeries(ref);
     });
     connect(panel_, &BookPanel::tagClicked, this, [this](const NamedRef &ref) {
-        const QSignalBlocker blocker(search_);
-        search_->clear();
+        setSearchText({});
         filters_->filterByTag(ref);
     });
     return page;
@@ -461,6 +463,8 @@ void MainWindow::buildMenus()
     collectionsMenu_->addSeparator();
     copyAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::copySelected);
     copyAction_->setShortcut(QKeySequence(Qt::Key_F7));
+    convertAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::convertSelected);
+    convertAction_->setShortcut(QKeySequence(Qt::Key_F8));
     collectionsMenu_->addSeparator();
     moveAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::moveSelectedCollection);
     removeAction_ = collectionsMenu_->addAction(QString(), this, &MainWindow::removeSelectedCollection);
@@ -588,7 +592,7 @@ void MainWindow::connectLibrary()
     });
     connect(&library_, &Library::backupsReady, this, &MainWindow::showBackups);
     connect(&library_, &Library::exported, this, [this](int books, const QString &path) {
-        bar_->showChange(tr("Se han exportado %Ln libro(s) a «%1».", nullptr, books).arg(QFileInfo(path).fileName()), ScanBar::Link::None);
+        showNotice(tr("Se han exportado %Ln libro(s) a «%1».", nullptr, books).arg(QFileInfo(path).fileName()));
     });
     connect(&library_, &Library::problem, this, &MainWindow::report);
     connect(&library_, &Library::collectionsChanged, this, [this] {
@@ -636,13 +640,13 @@ void MainWindow::connectLibrary()
     });
 
     connect(&library_, &Library::changed, this, &MainWindow::onChanged);
-    connect(&library_, &Library::nothingChanged, this, [this] { bar_->showChange(QString(), ScanBar::Link::None); });
+    connect(&library_, &Library::authorFollowed, filters_, &FilterPanel::followAuthor);
+    connect(&library_, &Library::nothingChanged, this, [this] { showNotice({}); });
     connect(&library_, &Library::searchPrepared, this, [this](const QJsonObject &saved, const QString &missing) {
         if (missing.isEmpty()) {
             {
-                const QSignalBlocker blockText(search_);
                 const QSignalBlocker blockOrder(order_);
-                search_->setText(saved.value(QStringLiteral("texto")).toString());
+                setSearchText(saved.value(QStringLiteral("texto")).toString());
                 order_->setCurrentIndex(std::clamp(saved.value(QStringLiteral("orden")).toInt(), 0, order_->count() - 1));
             }
             filters_->fromJson(saved);
@@ -663,11 +667,14 @@ void MainWindow::connectLibrary()
         redoAction_->setText(has ? tr("Re&hacer: %1").arg(withoutMnemonic(describe(change, false))) : tr("Re&hacer"));
         // Ni deshacer ni rehacer: lo que dijera la barra ya no es verdad.
         if (!undoable_ && !redoable_)
-            bar_->showChange(QString(), ScanBar::Link::None);
+            showNotice({});
     });
     connect(&library_, &Library::booksReady, this, [this](const QList<BookView> &books) {
-        if (editWanted_ && !books.isEmpty()) {
-            editWanted_ = false;
+        // Si mientras tanto se han pedido otros, estos ya no son.
+        const bool wanted = !books.isEmpty()
+            && std::all_of(books.cbegin(), books.cend(), [this](const BookView &b) { return editWanted_.contains(b.workId); });
+        if (wanted) {
+            editWanted_.clear();
             showEditor(books);
         }
     });
@@ -788,6 +795,7 @@ void MainWindow::retranslate()
     addAction_->setText(tr("&Añadir carpeta…"));
     updateAction_->setText(tr("Act&ualizar"));
     copyAction_->setText(tr("Copiar al e&Reader…"));
+    convertAction_->setText(tr("Con&vertir a EPUB…"));
     moveAction_->setText(tr("&Cambiar de sitio la colección…"));
     removeAction_->setText(tr("&Quitar la colección…"));
     exportAction_->setText(tr("&Exportar esta lista…"));
@@ -824,6 +832,8 @@ void MainWindow::retranslate()
     filters_->retranslate();
     panel_->retranslate();
     bar_->retranslate();
+    if (shown_)
+        showChange(shown_->first, shown_->second);
     emit model_->headerDataChanged(Qt::Horizontal, 0, BookModel::ColumnCount - 1);
     updateCount();
 }
@@ -832,6 +842,9 @@ void MainWindow::changeEvent(QEvent *event)
 {
     if (event->type() == QEvent::LanguageChange)
         retranslate();
+    // Los traductores e ilustradores llevan su papel detrás del nombre.
+    if (event->type() == QEvent::LanguageChange && model_->rowCount() > 0)
+        refresh();
     QMainWindow::changeEvent(event);
 }
 
@@ -1106,7 +1119,7 @@ QList<qint64> MainWindow::selectedWorks() const
 void MainWindow::updateActions()
 {
     const qsizetype count = selectedRowsOf(list_->selectionModel()).size();
-    for (QAction *action : { copyAction_, editAction_, confirmAction_, resetAction_ })
+    for (QAction *action : { copyAction_, convertAction_, editAction_, confirmAction_, resetAction_ })
         action->setEnabled(count > 0);
     groupAction_->setEnabled(count > 1);
     splitAction_->setEnabled(count == 1);
@@ -1119,7 +1132,7 @@ void MainWindow::showBookMenu(const QPoint &position)
     if (selectedWorks().isEmpty())
         return;
     QMenu menu(this);
-    menu.addAction(copyAction_);
+    menu.addActions({ copyAction_, convertAction_ });
     menu.addSeparator();
     menu.addActions({ editAction_, confirmAction_, resetAction_ });
     menu.addSeparator();
@@ -1148,13 +1161,35 @@ void MainWindow::showCopy(const QList<Device> &devices, const QList<qint64> &wor
     dialog->open();
 }
 
+void MainWindow::convertSelected()
+{
+    const QList<qint64> ids = selectedWorks();
+    if (ids.isEmpty())
+        return;
+    // Donde la última vez; si no la hay, o ya no se puede usar, entre los documentos.
+    QStringList folders { settings_.conversionFolder() };
+    for (const auto location : { QStandardPaths::DocumentsLocation, QStandardPaths::HomeLocation }) {
+        if (const QString place = QStandardPaths::writableLocation(location); !place.isEmpty())
+            folders << place;
+    }
+    auto *dialog = new ConvertDialog(library_, ids, folders, tr("Libros convertidos"), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &ConvertDialog::folderUsed, this,
+        [this](const QString &folder) { settings_.setConversionFolder(folder); });
+    connect(dialog, &ConvertDialog::showRequested, this, [this](const QString &file) {
+        if (!opener_.showInFolder(file))
+            report(tr("No se ha podido abrir la carpeta del libro."));
+    });
+    dialog->open();
+}
+
 void MainWindow::editSelected()
 {
     const QList<qint64> ids = selectedWorks();
     if (ids.isEmpty()
         || !confirmMany(tr("Vas a corregir %Ln libro(s) a la vez. ¿Quieres seguir?", nullptr, int(ids.size())), ids.size(), manyToEdit))
         return;
-    editWanted_ = true;
+    editWanted_ = ids;
     library_.loadBooks(ids);
 }
 
@@ -1264,7 +1299,7 @@ void MainWindow::showDuplicates(const QList<DuplicateGroup> &groups)
     auto *dialog = new DuplicatesDialog(library_, groups, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &DuplicatesDialog::groupRequested, this, [this](const QList<QList<qint64>> &ids) {
-        bar_->showChange(tr("Agrupando los libros…"), ScanBar::Link::None);
+        showNotice(tr("Agrupando los libros…"));
         willChange();
         library_.group(ids);
     });
@@ -1301,8 +1336,7 @@ void MainWindow::showAuthors()
         connect(authors_, &AuthorsDialog::renameRequested, this,
             [this](qint64 id, const QString &name) { library_.renameAuthor(id, name); });
         connect(authors_, &AuthorsDialog::showRequested, this, [this](const AuthorInfo &author) {
-            const QSignalBlocker blocker(search_);
-            search_->clear();
+            setSearchText({});
             filters_->filterByAuthor({ author.id, author.name });
         });
     }
@@ -1318,14 +1352,11 @@ void MainWindow::showWork(qint64 workId)
         search();
         return;
     }
-    {
-        const QSignalBlocker blocker(search_);
-        search_->clear();
-    }
+    setSearchText({});
     filters_->clear();
 }
 
-void MainWindow::onChanged(const Change &change, bool undone)
+void MainWindow::showChange(const Change &change, bool undone)
 {
     // Lo que se ha borrado del todo no se puede deshacer: ni se ofrece.
     const bool forGood = removesFiles(change.type) && change.lost == change.count;
@@ -1333,6 +1364,20 @@ void MainWindow::onChanged(const Change &change, bool undone)
         undone        ? ScanBar::Link::Redo
             : forGood ? ScanBar::Link::None
                       : ScanBar::Link::Undo);
+    shown_ = { change, undone };
+}
+
+void MainWindow::showNotice(const QString &text)
+{
+    shown_.reset();
+    bar_->showChange(text, ScanBar::Link::None);
+}
+
+void MainWindow::onChanged(const Change &change, bool undone)
+{
+    showChange(change, undone);
+    if (filters_->author())
+        library_.followAuthor(*filters_->author());
     // Al agrupar, el libro que se estaba viendo puede ser ahora parte de otro. El de un fichero con algún problema que se
     // ha quitado, en cambio, no estará.
     const bool gone = change.type == ChangeType::DiscardFaulty && !undone;
@@ -1432,6 +1477,13 @@ void MainWindow::fillReviewMenu()
 
 // --- Búsqueda -------------------------------------------------------------------------------
 
+// Sin buscar: quien lo cambia va a hacerlo, con algo más. Con las señales cortadas, la «x» de borrar no se enteraría.
+void MainWindow::setSearchText(const QString &text)
+{
+    const QScopedValueRollback setting(settingText_, true);
+    search_->setText(text);
+}
+
 void MainWindow::search()
 {
     searchTimer_.stop();
@@ -1514,9 +1566,7 @@ void MainWindow::updateCount()
 {
     const int count = model_->rowCount();
     const bool everything = search_->text().trimmed().isEmpty() && !filters_->hasFilter();
-    const QString number = QLocale().toString(count);
-    bar_->setCount(everything ? (count == 1 ? tr("1 libro") : tr("%1 libros").arg(number))
-                              : (count == 1 ? tr("1 libro encontrado") : tr("%1 libros encontrados").arg(number)));
+    bar_->setCount(everything ? tr("%Ln libro(s)", nullptr, count) : tr("%Ln libro(s) encontrado(s)", nullptr, count));
 }
 
 void MainWindow::onCurrentChanged()

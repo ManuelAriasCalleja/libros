@@ -11,6 +11,8 @@
 #include <QPushButton>
 #include <QWidget>
 
+#include <optional>
+
 namespace libros {
 
 class ScanBar : public QWidget {
@@ -73,12 +75,18 @@ private:
     QPushButton *stop_;
     qint64 issues_ = 0;
     int duplicates_ = 0;
-    qint64 added_ = 0;
-    qint64 missing_ = 0;
-    QStringList busy_;
-    bool cancelled_ = false;
     bool scanning_ = false;
-    QStringList unavailable_;
+    // Lo que ha pasado al buscar libros: lo que va, y lo que dice la barra, por si cambia el idioma.
+    struct Outcome {
+        qint64 added = 0;
+        qint64 missing = 0;
+        QStringList busy;
+        QStringList unavailable;
+        bool cancelled = false;
+    };
+    QString outcomeText() const;
+    Outcome current_;
+    std::optional<Outcome> outcome_;
 };
 
 } // namespace libros

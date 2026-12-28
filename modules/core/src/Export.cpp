@@ -1,5 +1,6 @@
 #include "libros/Export.hpp"
 
+#include "Inside.hpp"
 #include "libros/Backups.hpp"
 #include "libros/Errors.hpp"
 #include "libros/DirectoryWalker.hpp"
@@ -18,35 +19,6 @@
 namespace libros {
 
 namespace {
-
-#ifdef Q_OS_LINUX
-constexpr Qt::CaseSensitivity pathCase = Qt::CaseSensitive;
-#else
-constexpr Qt::CaseSensitivity pathCase = Qt::CaseInsensitive;
-#endif
-
-bool isInside(const QString &path, const QString &folder)
-{
-    const QString root = folder.endsWith(QLatin1Char('/')) ? folder : folder + QLatin1Char('/');
-    return path.compare(folder, pathCase) == 0 || path.startsWith(root, pathCase);
-}
-
-// La misma carpeta puede tener dos rutas: montada en otro sitio, o con otras mayúsculas en un disco de
-// Windows. Se mira qué carpeta es, subiendo desde `folder`.
-bool isSameOrInside(const QString &folder, const QString &root)
-{
-    const FolderIdentity wanted = folderIdentity(root);
-    if (wanted == FolderIdentity())
-        return false;
-    for (QString at = folder;;) {
-        if (folderIdentity(at) == wanted)
-            return true;
-        const QString parent = QFileInfo(at).path();
-        if (parent == at || parent.isEmpty())
-            return false;
-        at = parent;
-    }
-}
 
 // Las carpetas de libros no se tocan nunca, y el catálogo no se puede pisar.
 void checkDestination(Store &store, const QString &catalog, const QString &path)

@@ -60,6 +60,8 @@ public:
     using SignatureReader::SignatureReader;
 
     bool extractsMetadata() const override { return true; }
+    // 3: que no se lean los datos que trae no es que esté estropeado.
+    int version() const override { return 3; }
 
     // Los metadatos, si los hay, están en ComicInfo.xml.
     ReadResult read(QIODevice &device) const override
@@ -70,6 +72,12 @@ public:
             const ZipEntry *entry = zip.find(QStringLiteral("ComicInfo.xml"));
             if (!entry)
                 return result;
+            if (entry->encrypted) {
+                result.issue = IssueType::Protected;
+                return result;
+            }
+            if (entry->method != 0 && entry->method != 8)
+                return result; // comprimido de una forma que aquí no se entiende, pero que los lectores de cómics sí
             BookMetadata &m = result.metadata;
             SafeXml xml(decodeXml(zip.read(*entry, 4 * 1024 * 1024)));
             QString number;

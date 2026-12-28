@@ -29,6 +29,37 @@
     </message>
 </context>
 <context>
+    <name>CalibreHelp</name>
+    <message>
+        <source>Abre la tienda de programas de tu ordenador, que puede llamarse «Software», «Centro de aplicaciones», «Gestor de software» o «Discover». Busca «calibre» e instálalo.</source>
+        <translation>Apri il negozio di programmi del tuo computer, che può chiamarsi «Software», «App Center», «Gestore applicazioni» o «Discover». Cerca «calibre» e installalo.</translation>
+    </message>
+    <message>
+        <source>Cuando acabe, vuelve aquí y pulsa «Ya está instalado». No hace falta que abras Calibre.</source>
+        <translation>Quando ha finito, torna qui e fai clic su «È installato». Non serve aprire Calibre.</translation>
+    </message>
+    <message>
+        <source>Pulsa «Ir a la página de Calibre». Se abrirá en tu navegador, en inglés.</source>
+        <translation>Fai clic su «Vai al sito di Calibre». Si aprirà nel browser, in inglese.</translation>
+    </message>
+    <message>
+        <source>Pulsa en ella «Download calibre» y espera a que se descargue.</source>
+        <translation>Lì fai clic su «Download calibre» e aspetta che finisca di scaricarsi.</translation>
+    </message>
+    <message>
+        <source>Abre el fichero descargado y acepta lo que te vaya preguntando. Si Windows pide permiso para instalarlo, di que sí.</source>
+        <translation>Apri il file scaricato e accetta quello che ti chiede. Se Windows chiede il permesso di installarlo, rispondi di sì.</translation>
+    </message>
+    <message>
+        <source>Si ahí no está, pulsa «Ir a la página de Calibre». Está en inglés: copia la orden que hay en «Binary install», pégala en el programa «Terminal» y pulsa Intro.</source>
+        <translation>Se lì non c’è, fai clic su «Vai al sito di Calibre». È in inglese: copia il comando che trovi in «Binary install», incollalo nel programma «Terminale» e premi Invio.</translation>
+    </message>
+    <message>
+        <source>Si ahí no está, abre el programa «Terminal», pega la orden de abajo y pulsa Intro. Te pedirá tu contraseña: mientras la escribes no se ve nada, y es normal.</source>
+        <translation>Se lì non c’è, apri il programma «Terminale», incolla il comando qui sotto e premi Invio. Ti chiederà la password: mentre la scrivi non si vede nulla, ed è normale.</translation>
+    </message>
+</context>
+<context>
     <name>Export</name>
     <message>
         <source>La carpeta en la que quieres guardar no existe.</source>
@@ -241,6 +272,10 @@
             <numerusform>%Ln file non sono stati eliminati, perché sono cambiati o non è possibile.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>El sistema no deja mirar en la carpeta de este libro. Comprueba que tienes permiso para abrirla.</source>
+        <translation>Il sistema non permette di guardare nella cartella di questo libro. Controlla di avere il permesso di aprirla.</translation>
+    </message>
 </context>
 <context>
     <name>Session</name>
@@ -354,6 +389,10 @@
     <message>
         <source>Eso ya no se puede rehacer: desde entonces han cambiado los libros.</source>
         <translation>Questa operazione non si può più ripetere: da allora i libri sono cambiati.</translation>
+    </message>
+    <message>
+        <source>La carpeta de esos libros no está accesible ahora. Si está en otro disco, conéctalo e inténtalo otra vez.</source>
+        <translation>La cartella di quei libri non è raggiungibile in questo momento. Se è su un altro disco, collegalo e riprova.</translation>
     </message>
 </context>
 <context>
@@ -764,6 +803,225 @@
     <message>
         <source>Dónde está</source>
         <translation>Dove si trova</translation>
+    </message>
+</context>
+<context>
+    <name>libros::ConvertDialog</name>
+    <message>
+        <source>Convertir a EPUB</source>
+        <translation>Converti in EPUB</translation>
+    </message>
+    <message>
+        <source>¿Dónde quieres guardar los libros convertidos?</source>
+        <translation>Dove vuoi salvare i libri convertiti?</translation>
+    </message>
+    <message>
+        <source>Orden para instalar Calibre</source>
+        <translation>Comando per installare Calibre</translation>
+    </message>
+    <message>
+        <source>Copiar la &amp;orden</source>
+        <translation>C&amp;opia il comando</translation>
+    </message>
+    <message>
+        <source>C&amp;ambiar…</source>
+        <translation>C&amp;ambia…</translation>
+    </message>
+    <message>
+        <source>Cambiar la carpeta</source>
+        <translation>Cambia la cartella</translation>
+    </message>
+    <message>
+        <source>Progreso</source>
+        <translation>Avanzamento</translation>
+    </message>
+    <message>
+        <source>&amp;Ir a la página de Calibre</source>
+        <translation>&amp;Vai al sito di Calibre</translation>
+    </message>
+    <message>
+        <source>&amp;Ya está instalado</source>
+        <translation>È &amp;installato</translation>
+    </message>
+    <message>
+        <source>&amp;Convertir</source>
+        <translation>&amp;Converti</translation>
+    </message>
+    <message>
+        <source>&amp;Mostrar en carpeta</source>
+        <translation>Mostra &amp;nella cartella</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Annulla</translation>
+    </message>
+    <message>
+        <source>Parar</source>
+        <translation>Interrompi</translation>
+    </message>
+    <message>
+        <source>Cerrar</source>
+        <translation>Chiudi</translation>
+    </message>
+    <message>
+        <source>Buscando Calibre…</source>
+        <translation>Ricerca di Calibre…</translation>
+    </message>
+    <message>
+        <source>Para convertir libros hace falta Calibre, un programa gratuito que no está instalado en este ordenador. Se instala así:</source>
+        <translation>Per convertire i libri serve Calibre, un programma gratuito che non è installato su questo computer. Si installa così:</translation>
+    </message>
+    <message>
+        <source>Todavía no se encuentra Calibre. Si se está instalando, espera a que acabe y vuelve a pulsar «Ya está instalado».</source>
+        <translation>Calibre non è ancora stato trovato. Se è in corso l’installazione, aspetta che finisca e fai di nuovo clic su «È installato».</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se va a hacer una copia en EPUB de %Ln libro(s). Los originales se quedan como están.</source>
+        <translation>
+            <numerusform>Verrà creata una copia in EPUB di %Ln libro. L’originale resta com’è.</numerusform>
+            <numerusform>Verrà creata una copia in EPUB di %Ln libri. Gli originali restano come sono.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Elige la carpeta donde quieres guardarla.</source>
+        <translation>Scegli la cartella in cui salvarla.</translation>
+    </message>
+    <message>
+        <source>Los PDF y los cómics pueden verse peor que el original.</source>
+        <translation>I PDF e i fumetti possono avere un aspetto peggiore dell’originale.</translation>
+    </message>
+    <message>
+        <source>Preparando la conversión…</source>
+        <translation>Preparazione della conversione…</translation>
+    </message>
+    <message>
+        <source>Convirtiendo «%1»: %2 de %3</source>
+        <translation>Conversione di «%1»: %2 di %3</translation>
+    </message>
+    <message>
+        <source>Parando la conversión…</source>
+        <translation>Interruzione della conversione…</translation>
+    </message>
+    <message numerus="yes">
+        <source>Se han convertido %Ln libro(s), y están en «%1».</source>
+        <translation>
+            <numerusform>%Ln libro è stato convertito e si trova in «%1».</numerusform>
+            <numerusform>%Ln libri sono stati convertiti e si trovano in «%1».</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya estaba(n) convertido(s) en esa carpeta.</source>
+        <translation>
+            <numerusform>%Ln libro era già convertito in quella cartella.</numerusform>
+            <numerusform>%Ln libri erano già convertiti in quella cartella.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya está(n) en EPUB, y no hace falta convertirlo(s).</source>
+        <translation>
+            <numerusform>%Ln libro è già in EPUB e non serve convertirlo.</numerusform>
+            <numerusform>%Ln libri sono già in EPUB e non serve convertirli.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No se han podido convertir %Ln libro(s):</source>
+        <translation>
+            <numerusform>Impossibile convertire %Ln libro:</numerusform>
+            <numerusform>Impossibile convertire %Ln libri:</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Esos libros ya no están en el catálogo.</source>
+        <translation>Questi libri non sono più nel catalogo.</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>La conversión se ha parado.</source>
+        <translation>La conversione è stata interrotta.</translation>
+    </message>
+    <message>
+        <source>Calibre ha dejado de funcionar. Vuelve a instalarlo e inténtalo otra vez.</source>
+        <translation>Calibre ha smesso di funzionare. Installalo di nuovo e riprova.</translation>
+    </message>
+    <message>
+        <source>No queda sitio en el disco para seguir. Lo que ya está convertido no se repite.</source>
+        <translation>Sul disco non c’è più spazio per continuare. Quello che è già convertito non verrà rifatto.</translation>
+    </message>
+    <message>
+        <source>En esa carpeta no se puede guardar. Elige otra.</source>
+        <translation>In quella cartella non si può salvare. Scegline un’altra.</translation>
+    </message>
+    <message>
+        <source>No se ha podido completar la conversión.</source>
+        <translation>Non è stato possibile completare la conversione.</translation>
+    </message>
+    <message>
+        <source>está en %1, que Calibre no convierte</source>
+        <translation>è in %1, che Calibre non converte</translation>
+    </message>
+    <message>
+        <source>está protegido contra copia</source>
+        <translation>è protetto dalla copia</translation>
+    </message>
+    <message>
+        <source>su carpeta no está disponible ahora</source>
+        <translation>la sua cartella ora non è disponibile</translation>
+    </message>
+    <message>
+        <source>no se ha podido leer</source>
+        <translation>non è stato possibile leggerlo</translation>
+    </message>
+    <message>
+        <source>Calibre no ha podido convertirlo; puede que esté estropeado</source>
+        <translation>Calibre non è riuscito a convertirlo; forse è danneggiato</translation>
+    </message>
+    <message>
+        <source>Se guardará en «%1», y saldrá en la lista de libros.</source>
+        <translation>Verrà salvata in «%1» e comparirà nell’elenco dei libri.</translation>
+    </message>
+    <message>
+        <source>No se han podido añadir a la lista de libros. La próxima vez que conviertas alguno se volverá a intentar.</source>
+        <translation>Non è stato possibile aggiungerli all’elenco dei libri. Il programma riproverà alla prossima conversione.</translation>
+    </message>
+    <message>
+        <source>Los convertidos salen en la lista de libros, en la colección «%1».</source>
+        <translation>I libri convertiti compaiono nell’elenco dei libri, nella raccolta «%1».</translation>
+    </message>
+    <message>
+        <source>Esa carpeta es parte de la colección «%1», y el programa no guarda nada entre tus libros. Elige otra.</source>
+        <translation>Quella cartella fa parte della raccolta «%1», e il programma non salva nulla tra i tuoi libri. Scegline un’altra.</translation>
+    </message>
+    <message numerus="yes">
+        <source>&amp;Ponerlo(s) junto a su(s) original(es)</source>
+        <translation>
+            <numerusform>&amp;Unisci all’originale</numerusform>
+            <numerusform>&amp;Unisci ai loro originali</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Ahora el original y su EPUB salen como dos libros. Si los pones juntos serán uno solo, con todos sus formatos, y se puede deshacer.</source>
+        <translation>Ora l’originale e il suo EPUB compaiono come due libri. Se li unisci saranno uno solo, con tutti i suoi formati, e si può annullare.</translation>
+    </message>
+    <message>
+        <source>Poniéndolos juntos… Puedes cerrar esta ventana: se hará igual.</source>
+        <translation>Unione in corso… Puoi chiudere questa finestra: verrà fatto comunque.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) ya está(n) junto a su(s) original(es). Se puede deshacer en el menú Editar.</source>
+        <translation>
+            <numerusform>%Ln libro è ora unito al suo originale. Si può annullare dal menu Modifica.</numerusform>
+            <numerusform>%Ln libri sono ora uniti ai loro originali. Si può annullare dal menu Modifica.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) no se ha(n) podido juntar. Mira en «Libros repetidos», en el menú Editar.</source>
+        <translation>
+            <numerusform>%Ln libro non è stato unito. Guarda in «Libri doppi», nel menu Modifica.</numerusform>
+            <numerusform>%Ln libri non sono stati uniti. Guarda in «Libri doppi», nel menu Modifica.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -1471,22 +1729,6 @@ I libri non vengono eliminati: restano nella loro cartella. Si dimentica solo ci
         <translation>Informazioni</translation>
     </message>
     <message>
-        <source>1 libro</source>
-        <translation>1 libro</translation>
-    </message>
-    <message>
-        <source>%1 libros</source>
-        <translation>%1 libri</translation>
-    </message>
-    <message>
-        <source>1 libro encontrado</source>
-        <translation>1 libro trovato</translation>
-    </message>
-    <message>
-        <source>%1 libros encontrados</source>
-        <translation>%1 libri trovati</translation>
-    </message>
-    <message>
         <source>Olvidar esta búsqueda</source>
         <translation>Dimentica questa ricerca</translation>
     </message>
@@ -1752,6 +1994,28 @@ Le correzioni fatte dopo quella data non si vedranno più. Il catalogo attuale n
         <translation>
             <numerusform>Eliminato %Ln file con qualche problema.</numerusform>
             <numerusform>Eliminati %Ln file con qualche problema.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Con&amp;vertir a EPUB…</source>
+        <translation>Con&amp;verti in EPUB…</translation>
+    </message>
+    <message>
+        <source>Libros convertidos</source>
+        <translation>Libri convertiti</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s)</source>
+        <translation>
+            <numerusform>%Ln libro</numerusform>
+            <numerusform>%Ln libri</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln libro(s) encontrado(s)</source>
+        <translation>
+            <numerusform>%Ln libro trovato</numerusform>
+            <numerusform>%Ln libri trovati</numerusform>
         </translation>
     </message>
 </context>

@@ -5,6 +5,7 @@
 #include <QLocale>
 
 #include <algorithm>
+#include <utility>
 
 namespace libros {
 
@@ -74,6 +75,8 @@ void ScanBar::retranslate()
 {
     stop_->setText(tr("Parar"));
     progress_->setAccessibleName(tr("Progreso"));
+    if (outcome_)
+        message_->setText(outcomeText());
     updateIssues();
 }
 
@@ -123,7 +126,11 @@ void ScanBar::arrange()
 
 void ScanBar::setCount(const QString &text) { count_->setText(text); }
 
-void ScanBar::showMessage(const QString &text) { message_->setText(text); }
+void ScanBar::showMessage(const QString &text)
+{
+    outcome_.reset();
+    message_->setText(text);
+}
 
 void ScanBar::showChange(const QString &text, Link link)
 {
@@ -144,6 +151,7 @@ void ScanBar::setDuplicates(int groups)
 
 void ScanBar::start(const QString &collection)
 {
+    outcome_.reset();
     message_->setText(tr("Buscando libros en «%1»…").arg(collection));
     progress_->setRange(0, 0);
     progress_->show();
@@ -179,13 +187,13 @@ void ScanBar::progress(const QString &collection, const ScanProgress &p)
 
 void ScanBar::done(const QString &collection, const ScanSummary &summary)
 {
-    added_ += summary.added;
-    missing_ += summary.missing;
-    cancelled_ = cancelled_ || summary.cancelled;
+    current_.added += summary.added;
+    current_.missing += summary.missing;
+    current_.cancelled = current_.cancelled || summary.cancelled;
     if (summary.busy)
-        busy_ << collection;
+        current_.busy << collection;
     else if (!summary.available)
-        unavailable_ << collection;
+        current_.unavailable << collection;
 }
 
 void ScanBar::finish(qint64 issues)
@@ -193,24 +201,26 @@ void ScanBar::finish(qint64 issues)
     progress_->hide();
     stop_->hide();
     scanning_ = false;
-    QStringList parts;
-    if (!unavailable_.isEmpty())
-        parts << tr("«%1» no está disponible ahora; sus libros siguen en la lista.")
-                     .arg(unavailable_.join(QStringLiteral("», «")));
-    if (!busy_.isEmpty())
-        parts << tr("Otro programa está poniendo al día «%1».").arg(busy_.join(QStringLiteral("», «")));
-    if (added_ > 0)
-        parts << tr("Se han encontrado %Ln libro(s) nuevo(s).", nullptr, int(added_));
-    if (missing_ > 0)
-        parts << tr("%Ln libro(s) ya no está(n) en su carpeta.", nullptr, int(missing_));
-    if (cancelled_)
-        parts << tr("La búsqueda de libros se ha parado; seguirá la próxima vez.");
-    message_->setText(parts.join(QLatin1Char(' ')));
-    added_ = missing_ = 0;
-    cancelled_ = false;
-    unavailable_.clear();
-    busy_.clear();
+    outcome_ = std::exchange(current_, {});
+    message_->setText(outcomeText());
     setIssues(issues);
+}
+
+QString ScanBar::outcomeText() const
+{
+    QStringList parts;
+    if (!outcome_->unavailable.isEmpty())
+        parts << tr("«%1» no está disponible ahora; sus libros siguen en la lista.")
+                     .arg(outcome_->unavailable.join(QStringLiteral("», «")));
+    if (!outcome_->busy.isEmpty())
+        parts << tr("Otro programa está poniendo al día «%1».").arg(outcome_->busy.join(QStringLiteral("», «")));
+    if (outcome_->added > 0)
+        parts << tr("Se han encontrado %Ln libro(s) nuevo(s).", nullptr, int(outcome_->added));
+    if (outcome_->missing > 0)
+        parts << tr("%Ln libro(s) ya no está(n) en su carpeta.", nullptr, int(outcome_->missing));
+    if (outcome_->cancelled)
+        parts << tr("La búsqueda de libros se ha parado; seguirá la próxima vez.");
+    return parts.join(QLatin1Char(' '));
 }
 
 void ScanBar::setIssues(qint64 issues)

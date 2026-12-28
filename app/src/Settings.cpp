@@ -47,6 +47,11 @@ void Settings::setViewer(const QString &format, const QString &id)
     else
         settings_.setValue(key, id);
 }
+QString Settings::conversionFolder() const { return settings_.value(QStringLiteral("carpeta_convertidos")).toString(); }
+void Settings::setConversionFolder(const QString &folder)
+{
+    settings_.setValue(QStringLiteral("carpeta_convertidos"), folder);
+}
 QByteArray Settings::geometry() const { return settings_.value(QStringLiteral("ventana")).toByteArray(); }
 void Settings::setGeometry(const QByteArray &data) { settings_.setValue(QStringLiteral("ventana"), data); }
 QByteArray Settings::splitter() const { return settings_.value(QStringLiteral("paneles")).toByteArray(); }

@@ -173,6 +173,10 @@ lista de los repetidos.
   En Windows solo se cuenta con ella en los discos fijos: en los demás el sistema puede borrar sin decirlo.
 - El libro del fichero quitado se junta con el del que se queda, para no perder lo corregido. Deshacer devuelve lo
   que siga en la papelera; rehacer lo vuelve a comprobar todo.
+- **Vale lo que el usuario vio**: `Discard` lleva cómo eran los dos ficheros al enseñar la lista (`FileStamp`), y si alguno
+  ha cambiado desde entonces, se queda. Si la carpeta no está accesible no se quita nada ni se deshace nada.
+- Al deshacer solo vuelve lo que es suyo: el fichero de la papelera se reconoce por su tamaño y su huella.
+- Un enlace no es una copia, y el fichero al que lleva no se propone.
 - Las pruebas usan una papelera de mentira. La de verdad solo se prueba en Linux, con `XDG_DATA_HOME` en una carpeta
   de prueba. **En Windows no se ha probado con una papelera de verdad**, ni con unidades de red.
 
@@ -195,6 +199,51 @@ se llega desde el aviso de abajo.
 
 La letra de la línea de estado es algo mayor que la del resto (`ScanBar::setBaseFont`), también a petición suya. Si
 los avisos no caben al lado, bajan de línea.
+
+## Hecho: convertir a EPUB
+
+Pedido por Manuel el 28 de diciembre de 2026, que cambió para ello el alcance de las especificaciones. Está en
+*Libros > Convertir a EPUB* (F8) y en el menú de cada libro.
+
+- Lo hace **Calibre**, como programa aparte (`ebook-convert`). `Converter` lo busca en el PATH, en `/opt/calibre`, en lo
+  que apunta su instalador en el registro de Windows y en Flatpak, y lo ejecuta. Si no está, `ConvertDialog` explica cómo
+  instalarlo en ese sistema (`CalibreHelp`: Windows, Debian y Ubuntu, Fedora, openSUSE, Arch y los demás) y vuelve a
+  mirar sin salir de ahí. El programa no instala nada.
+- **Calibre no toca las colecciones**: se le da una copia, y el resultado va a una carpeta «Libros convertidos», en los
+  documentos del usuario o dentro de la que elija. Es siempre una carpeta propia: si se guardaran en la elegida, entraría
+  en el catálogo todo lo demás que hubiera en ella.
+- **Los convertidos salen en el catálogo**: esa carpeta se añade como colección al acabar la primera conversión, y se
+  escanea después de cada una. Es la **única excepción a E-11**, decidida por Manuel el mismo día. La marca
+  `coleccion.de_convertidos` (migración 5), y no el nombre: en cualquier otra se rechaza, también al elegir la carpeta
+  (`conversionPlace`, `convertToEpub`). Exportar y copiar al eReader siguen sin guardar nada en ninguna.
+- El convertido y el original entran como dos libros. **No se agrupan solos**: al acabar, el diálogo ofrece ponerlos juntos
+  (`Library::joinCopies`), y si no se hace siguen entre los repetidos (M-6). Es una operación del historial, como agrupar.
+  - Se hace en el hilo del escaneo, detrás del que mete los convertidos en el catálogo: se puede pedir enseguida.
+  - Mandan los datos del original (`groupWorks` con `keepFirst`), salvo que el usuario haya corregido la copia.
+  - `Store::joinableCopies` deja fuera lo dudoso: una copia que ya es parte de otro libro (se juntarían dos originales),
+    lo que se ha dicho que es distinto, y las que ya estaban en la carpeta si pueden ser de más de un libro.
+- De cada libro se convierte **un** fichero, el del formato que mejor sale (`convertibleFormats`). Los que ya están en
+  EPUB se dejan. En la carpeta solo se añade: lo que ya está convertido no se repite.
+- Llevan el título y los autores del catálogo, también los corregidos: el fichero es nuevo, así que no va contra M-8.
+- Los protegidos no se intentan: ni se le dan a Calibre.
+- Calibre va con una configuración vacía, sin los complementos del usuario. Al parar se le corta a él y a los que haya
+  lanzado, y no queda nada a medias. Lo que hace se comprueba leyéndolo: si no es un epub que se pueda leer, no vale.
+- No se apunta en el historial: es un fichero nuevo que entra al escanear, como cualquier otro, y no una operación sobre
+  los datos.
+- **Cada libro tiene su EPUB** (tabla `convertido`): si dos se llaman igual, el segundo lleva un número, y no se da por
+  convertido con el del otro. El nombre de una copia que el usuario ha borrado no se reutiliza mientras el catálogo la recuerde.
+- Se comprueba antes de cada uno que hay sitio. Si el programa se muere, Calibre se muere con él, y la carpeta de trabajo que
+  quede la quita la siguiente conversión.
+
+Las pruebas usan un Calibre de mentira (`fake_convert`). Al probar a mano, `carpeta_convertidos` tiene que estar en una carpeta
+temporal **que exista**, y además `HOME` en otra: si aquella no vale, el programa propone los documentos de verdad. Con el de
+verdad se ha probado en Linux, con el 8.5 y el 9.21 de su página y libros inventados en mobi, azw3, fb2, docx, odt, rtf, lit, lrf,
+pdb, pdf, txt, cbz y cb7. **No se ha probado** en Windows, ni con el de Flatpak, ni con chm, cbr y djvu.
+
+## Hecho: segunda revisión de errores
+
+El 28 de diciembre de 2026, antes de la 0.4.0. Qué se encontró, qué se comprobó y qué queda, en
+[`docs/revision.md`](revision.md), «Segunda revisión».
 
 ## Descartada: fase 4, texto completo
 
@@ -248,7 +297,9 @@ Hecho:
 - **Dos zooms**: la letra de todo el programa y el tamaño de las portadas de la lista (50-200 %), que
   se mide con la letra del sistema y por eso no cambia con la otra. Al cambiar de tamaño, lo que se
   miraba sigue a la vista. Con 100 000 libros ningún paso pasa de 30 ms (NF-7). Las miniaturas son
-  de 240 × 360: con las portadas muy grandes en pantallas densas se ven algo borrosas.
+  de 480 × 720, lo que miden las portadas más grandes en una pantalla densa. Hasta la 0.3 eran de 240 × 360: esas se
+  vuelven a sacar del libro cuando se ven (`-720` en el nombre distingue las nuevas), y si el disco no está se usan
+  mientras tanto. En memoria se guardan reducidas a unos pocos tamaños (`BookModel::setCoverHeight`).
 
 - **Revisión exhaustiva** ([`docs/revision.md`](revision.md)): qué se miró, qué se encontró y qué queda por
   decidir. Lo que cambia para quien programe:

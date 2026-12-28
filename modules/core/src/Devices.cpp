@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QStorageInfo>
 
 #ifdef Q_OS_WIN
@@ -43,8 +44,11 @@ DeviceKind kindOf(const Volume &volume)
 {
     const QDir root(volume.root);
     const auto has = [&](const char *path) { return root.exists(QString::fromLatin1(path)); };
+    // Que empiece una palabra: un disco que se llama «Bartolino» no es un Tolino.
     const auto labelled = [&](const char *text) {
-        return volume.label.contains(QLatin1String(text), Qt::CaseInsensitive);
+        const QRegularExpression word(QStringLiteral("(?<!\\p{L})%1").arg(QLatin1String(text)),
+            QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        return word.match(volume.label).hasMatch();
     };
     // Primero Tolino: los modernos llevan también las carpetas de Kobo.
     if (has(".tolino") || labelled("tolino"))
@@ -55,7 +59,7 @@ DeviceKind kindOf(const Volume &volume)
         return DeviceKind::Kindle;
     if (labelled("pocketbook") || (has("applications") && has("system/config")))
         return DeviceKind::PocketBook;
-    if (has("NOOK") || labelled("nook"))
+    if (has("NOOK") || labelled("nook") || labelled("mynook"))
         return DeviceKind::Nook;
     return DeviceKind::Other;
 }
@@ -184,9 +188,10 @@ QString deviceFileName(const QString &title, const QString &authors)
         name.chop(1);
 
     static const QStringList reserved { QStringLiteral("con"), QStringLiteral("prn"), QStringLiteral("aux"),
-        QStringLiteral("nul") };
-    const QString lower = name.toLower();
-    const bool port = lower.size() == 4 && lower.back().isDigit()
+        QStringLiteral("nul"), QStringLiteral("conin$"), QStringLiteral("conout$") };
+    // «Aux. Manual» es tan reservado como «Aux».
+    const QString lower = name.section(QLatin1Char('.'), 0, 0).trimmed().toLower();
+    const bool port = lower.size() == 4 && (lower.back().isDigit() || QStringLiteral("¹²³").contains(lower.back()))
         && (lower.startsWith(QLatin1String("com")) || lower.startsWith(QLatin1String("lpt")));
     if (name.isEmpty())
         return QStringLiteral("Libro");

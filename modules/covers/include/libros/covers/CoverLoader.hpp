@@ -21,8 +21,8 @@ class CoverLoader : public QObject {
     Q_OBJECT
 
 public:
-    // Tamaño máximo de las miniaturas.
-    static constexpr QSize thumbnailSize { 240, 360 };
+    // Tamaño máximo de las miniaturas: el de las portadas más grandes de la lista en una pantalla densa.
+    static constexpr QSize thumbnailSize { 480, 720 };
 
     CoverLoader(const QString &cacheFolder, std::shared_ptr<const ReaderRegistry> readers, QObject *parent = nullptr);
     ~CoverLoader() override;
@@ -50,7 +50,8 @@ private:
     };
     void run();
     QImage extract(const FileLocation &file, bool &certain) const;
-    QString cachePath(const FileLocation &file) const;
+    // `suffix`: lo que lleva el nombre detrás de la huella.
+    QString cachePath(const FileLocation &file, const QString &suffix) const;
 
     QString folder_;
     std::shared_ptr<const ReaderRegistry> readers_;

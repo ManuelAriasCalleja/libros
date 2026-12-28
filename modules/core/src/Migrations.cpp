@@ -279,6 +279,37 @@ const QList<Migration> &builtInMigrations()
                     datos TEXT NOT NULL CHECK (json_valid(datos))
                 ) STRICT)"),
             } },
+
+        { 5, QStringLiteral("la colección de los libros convertidos"),
+            {
+                // La única en la que el programa guarda ficheros: los que convierte a petición del usuario (E-11).
+                QStringLiteral("ALTER TABLE coleccion ADD COLUMN de_convertidos INTEGER NOT NULL DEFAULT 0 "
+                               "CHECK (de_convertidos IN (0, 1))"),
+            } },
+
+        { 6, QStringLiteral("de qué libro es cada convertido"),
+            {
+                // Del original se guarda la huella, que es lo que no cambia. `carpeta` es como `coleccion.raiz_clave`: se
+                // apunta al convertirlo, cuando la carpeta puede no ser todavía una colección.
+                QStringLiteral(R"(CREATE TABLE convertido (
+                    carpeta       TEXT NOT NULL,
+                    nombre_clave  TEXT NOT NULL,
+                    huella_rapida INTEGER NOT NULL,
+                    tamano        INTEGER NOT NULL,
+                    PRIMARY KEY (carpeta, nombre_clave)
+                ) STRICT, WITHOUT ROWID)"),
+                QStringLiteral("CREATE INDEX convertido_huella ON convertido (huella_rapida, tamano)"),
+            } },
+
+        { 7, QStringLiteral("los ficheros que se están quitando"),
+            {
+                // Solo tiene algo mientras se quitan, o si el programa murió antes de apuntarlos en `historial`.
+                QStringLiteral(R"(CREATE TABLE quitando (
+                    fichero  INTEGER PRIMARY KEY,
+                    papelera TEXT NOT NULL,
+                    datos    TEXT NOT NULL CHECK (json_valid(datos))
+                ) STRICT)"),
+            } },
     };
     return migrations;
 }

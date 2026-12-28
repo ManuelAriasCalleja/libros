@@ -39,6 +39,10 @@ private slots:
             "Libros");
         row("nook", { "NOOK/My Files/Books" }, "NOOK", true, DeviceKind::Nook, "Nook", "NOOK/My Files/Books");
         row("desconocido", { "eBooks" }, "LECTOR", true, DeviceKind::Other, "LECTOR", "eBooks");
+        // El nombre de la marca, dentro de otra palabra, no dice nada.
+        none("bartolino", { "eBooks" }, "BARTOLINO");
+        none("chinook", { "eBooks" }, "Chinook");
+        row("mynook", {}, "myNOOK", true, DeviceKind::Nook, "Nook", "Libros");
         // Un disco externo no es un eReader, aunque tenga una carpeta de documentos.
         none("disco externo", { "documents", "Books" }, "Copias");
     }
@@ -118,7 +122,11 @@ private slots:
         row("solo signos", "???", "", "Libro");
         row("reservado", "Con", "", "Libro Con");
         row("reservado con número", "COM1", "", "Libro COM1");
+        row("reservado con punto", "Aux. Manual", "", "Libro Aux. Manual");
+        row("reservado con número pequeño", "COM¹", "", "Libro COM¹");
+        row("reservado con dólar", "CONIN$", "", "Libro CONIN$");
         row("parecido a uno reservado", "Coma", "", "Coma");
+        row("parecido a uno reservado, con punto", "Auxilio. Manual", "", "Auxilio. Manual");
         row("tilde aparte", "Ferra\xCC\x81n", "", "Ferrán");
     }
 

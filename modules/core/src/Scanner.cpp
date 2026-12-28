@@ -1,6 +1,7 @@
 #include "libros/Scanner.hpp"
 
 #include "libros/AuthorNames.hpp"
+#include "libros/Cleanup.hpp"
 #include "libros/DirectoryWalker.hpp"
 #include "libros/Errors.hpp"
 #include "libros/FileNames.hpp"
@@ -1208,7 +1209,11 @@ ScanSummary Scanner::scan(qint64 collectionId, const std::atomic<bool> *cancel,
         summary.busy = true;
         return summary;
     }
-    return Run(*this, *collection, cancel, progress).execute();
+    // Antes de que los dé por desaparecidos.
+    const int finished = finishInterruptedCleanup(store_);
+    ScanSummary summary = Run(*this, *collection, cancel, progress).execute();
+    summary.finishedCleanup = finished;
+    return summary;
 }
 
 } // namespace libros

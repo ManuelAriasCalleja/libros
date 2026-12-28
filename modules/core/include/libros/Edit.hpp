@@ -78,6 +78,14 @@ struct DuplicateGroup {
 };
 
 // Un fichero de un libro repetido, con lo que hace falta para decidir si sobra.
+// Cómo era un fichero cuando se vio, para no confundirlo con otro que esté después en su sitio.
+struct FileStamp {
+    qint64 size = -1; // -1: no se sabe, y entonces no es ninguno
+    qint64 mtimeMs = 0;
+    std::optional<quint64> quickHash;
+    bool operator==(const FileStamp &) const = default;
+};
+
 struct RepeatedFile {
     qint64 id = 0;
     qint64 collection = 0;
@@ -91,6 +99,8 @@ struct RepeatedFile {
     bool external = false;    // lo gestiona otro programa (Calibre)
     bool principal = false;   // de él salen los datos del libro
     bool recoverable = true;  // donde está hay papelera
+    bool converted = false;   // lo ha hecho el programa a partir de otro
+    FileStamp stamp;
 };
 
 struct RepeatedBook {
@@ -109,6 +119,9 @@ struct Discard {
     DiscardReason reason = DiscardReason::Identical;
     bool permanent = false; // no hay papelera, y el usuario sabe que se borra del todo
     std::optional<IssueType> issue = std::nullopt; // con `Faulty`, lo que el usuario ha visto que le pasa
+    // Cómo eran los dos en la lista. Un escaneo de después puede haber puesto otro libro en el mismo número.
+    FileStamp seen = {};
+    FileStamp keeperSeen = {};
 };
 
 // Uno que ya se ha quitado.
@@ -121,7 +134,11 @@ struct Discarded {
 struct DiscardedFile {
     qint64 file = 0;
     QString trashed;
+    QString trashedFromRoot; // lo mismo desde la carpeta de la colección, por si el disco está ahora en otro sitio
+    QString root;
     QString path; // absoluta
+    qint64 size = 0;
+    std::optional<quint64> quickHash;
 };
 
 struct AuthorInfo {

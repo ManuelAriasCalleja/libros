@@ -91,7 +91,7 @@ QString plainCondition(const SearchFilter &f)
         if (f.collectionId)
             file += QStringLiteral(" AND f.coleccion = %1").arg(*f.collectionId);
         if (!f.folder.isEmpty())
-            file += QStringLiteral(" AND f.ruta_clave LIKE '%1/%'").arg(pathKey(f.folder));
+            file += QStringLiteral(" AND instr(f.ruta, '%1/') = 1").arg(f.folder);
         if (!f.format.isEmpty())
             file += QStringLiteral(" AND f.formato = '%1'").arg(f.format);
         where += QStringLiteral(" AND EXISTS (SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id WHERE e.obra = o.id AND %1)").arg(file);
@@ -104,10 +104,9 @@ QString plainCondition(const SearchFilter &f)
         where += QStringLiteral(" AND o.serie = %1").arg(*f.seriesId);
     if (f.tagId)
         where += QStringLiteral(" AND EXISTS (SELECT 1 FROM obra_etiqueta t WHERE t.obra = o.id AND t.etiqueta = %1)").arg(*f.tagId);
-    if (f.yearFrom)
-        where += QStringLiteral(" AND o.fecha_orden >= '%1'").arg(year(f.yearFrom));
-    if (f.yearTo)
-        where += QStringLiteral(" AND o.fecha_orden <> '' AND o.fecha_orden < '%1'").arg(year(f.yearTo + 1));
+    if (f.yearFrom || f.yearTo)
+        where += QStringLiteral(" AND EXISTS (SELECT 1 FROM edicion e WHERE e.obra = o.id AND e.fecha <> '' AND e.fecha >= '%1' "
+                                "AND e.fecha < '%2')").arg(year(f.yearFrom), f.yearTo ? year(f.yearTo + 1) : QStringLiteral("a"));
     switch (f.maintenance) {
     case Maintenance::None:
     case Maintenance::ProbableDuplicates: // se mira aparte
@@ -117,7 +116,7 @@ QString plainCondition(const SearchFilter &f)
         break;
     case Maintenance::NoCover:
         where += QStringLiteral(" AND NOT EXISTS (SELECT 1 FROM edicion e JOIN fichero f ON f.edicion = e.id WHERE e.obra = o.id "
-                                "AND (f.portada <> '' OR f.firma_externa <> 0 OR f.formato IN ('cbz', 'cbr')))");
+                                "AND f.estado <> 'desaparecido' AND (f.portada <> '' OR f.firma_externa <> 0 OR f.formato IN ('cbz', 'cbr')))");
         break;
     case Maintenance::NoAuthor:
         where += QStringLiteral(" AND NOT EXISTS (SELECT 1 FROM obra_autor a WHERE a.obra = o.id AND a.papel = 'autor')");
@@ -132,7 +131,9 @@ QString plainCondition(const SearchFilter &f)
         break;
     case Maintenance::Corrected:
         where += QStringLiteral(" AND (EXISTS (SELECT 1 FROM correccion c WHERE c.obra = o.id) OR EXISTS "
-                                "(SELECT 1 FROM correccion c JOIN edicion e ON e.id = c.edicion WHERE e.obra = o.id))");
+                                "(SELECT 1 FROM correccion c WHERE c.edicion = (SELECT f.edicion FROM edicion e JOIN fichero f "
+                                "ON f.edicion = e.id JOIN obra p ON p.id = e.obra WHERE e.obra = o.id "
+                                "ORDER BY (f.id IS p.principal) DESC, f.id LIMIT 1)))");
         break;
     case Maintenance::Grouped:
         where += QStringLiteral(" AND (SELECT count(*) FROM edicion e WHERE e.obra = o.id) > 1");
@@ -223,6 +224,29 @@ private slots:
         QCOMPARE(f.store->scalar(QStringLiteral("PRAGMA foreign_keys")).toInt(), 1);
         QCOMPARE(f.store->scalar(QStringLiteral("PRAGMA journal_mode")).toString(), QStringLiteral("wal"));
         QVERIFY(f.store->integrityProblems().isEmpty());
+    }
+
+    // Las colecciones de antes son de libros del usuario: en ellas no se guarda nada (E-11).
+    void olderCollectionsAreNotForConvertedBooks()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("c.sqlite"));
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("libros")));
+        {
+            QList<Migration> four = builtInMigrations().mid(0, 4);
+            auto old = Store::open(path, four);
+            QCOMPARE(old->schemaVersion(), 4);
+            // Como lo hacía aquella versión, que no conocía la columna.
+            old->scalar(QStringLiteral("INSERT INTO coleccion (nombre, nombre_clave, raiz, raiz_clave, creada) "
+                                       "VALUES ('Mis libros', 'mis libros', ?, ?, '2026-01-01') RETURNING id"),
+                { dir.filePath(QStringLiteral("libros")), dir.filePath(QStringLiteral("libros/")) });
+        }
+        const auto store = Store::open(path);
+        QCOMPARE(store->schemaVersion(), builtInMigrations().last().version);
+        const QList<Collection> all = store->collections();
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first().name, QStringLiteral("Mis libros"));
+        QVERIFY(!all.first().converted);
     }
 
     void migrationKeepsACopy()

@@ -18,3 +18,10 @@ libros_formats_test(tst_library)
 libros_formats_test(tst_copy)
 libros_formats_test(tst_formats)
 libros_formats_test(tst_export)
+
+# El Calibre de mentira de las pruebas; las de la ventana también lo usan.
+qt_add_executable(fake_convert fake_convert.cpp)
+target_link_libraries(fake_convert PRIVATE libros_test_support Qt6::Core)
+libros_formats_test(tst_convert)
+target_compile_definitions(tst_convert PRIVATE FAKE_CONVERT="$<TARGET_FILE:fake_convert>")
+add_dependencies(tst_convert fake_convert)

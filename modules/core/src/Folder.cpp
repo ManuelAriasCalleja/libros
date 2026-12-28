@@ -137,7 +137,10 @@ FolderListing listFolder(const QString &folder, const std::function<bool(const Q
 Presence presenceOf(const QString &path)
 {
     std::error_code error;
-    switch (fs::status(toNativePath(path), error).type()) {
+    const fs::file_type type = fs::status(toNativePath(path), error).type();
+    if (error == std::errc::permission_denied)
+        return Presence::Forbidden;
+    switch (type) {
     case fs::file_type::not_found:
         return Presence::Missing;
     case fs::file_type::none:

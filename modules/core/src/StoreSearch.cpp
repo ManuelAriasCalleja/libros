@@ -152,6 +152,9 @@ QList<qint64> Store::searchIds(const QString &match, SortOrder order, const Sear
             // Todas las rutas que empiezan por «carpeta/»: «0» es el carácter que sigue a «/».
             sql += QStringLiteral(" AND f.ruta_clave >= ? AND f.ruta_clave < ?");
             values << pathKey(filter.folder) + QLatin1Char('/') << pathKey(filter.folder) + QLatin1Char('0');
+            // En Linux puede haber dos que solo se distingan en las mayúsculas.
+            sql += QStringLiteral(" AND f.ruta >= ? AND f.ruta < ?");
+            values << filter.folder + QLatin1Char('/') << filter.folder + QLatin1Char('0');
         }
         if (!filter.format.isEmpty()) {
             sql += QStringLiteral(" AND f.formato = ?");
@@ -169,15 +172,16 @@ QList<qint64> Store::searchIds(const QString &match, SortOrder order, const Sear
         wanted << worksWhere(QStringLiteral("SELECT obra FROM obra_etiqueta WHERE etiqueta = ?"), { *filter.tagId });
     if (filter.yearFrom || filter.yearTo) {
         const auto year = [](int y) { return QStringLiteral("%1").arg(y, 4, 10, QLatin1Char('0')); };
-        // Las que no tienen fecha no son de ningún año.
-        QString sql = QStringLiteral("SELECT id FROM obra WHERE visible = 1 AND fecha_orden > ''");
+        // Vale la fecha de cualquiera de sus ediciones, y no solo la última, que es por la que se ordena: si no, un libro
+        // agrupado no saldría por el año que enseña. Las que no tienen fecha no son de ningún año.
+        QString sql = QStringLiteral("SELECT obra FROM edicion WHERE fecha > ''");
         QVariantList values;
         if (filter.yearFrom) {
-            sql = QStringLiteral("SELECT id FROM obra WHERE visible = 1 AND fecha_orden >= ?");
+            sql = QStringLiteral("SELECT obra FROM edicion WHERE fecha >= ?");
             values << year(filter.yearFrom);
         }
         if (filter.yearTo) {
-            sql += QStringLiteral(" AND fecha_orden < ?");
+            sql += QStringLiteral(" AND fecha < ?");
             values << year(filter.yearTo + 1);
         }
         wanted << worksWhere(sql, values);
@@ -192,7 +196,8 @@ QList<qint64> Store::searchIds(const QString &match, SortOrder order, const Sear
     case Maintenance::NoCover:
         // Los cómics enseñan su primera página, y Calibre suele poner una portada al lado.
         unwanted << worksWhere(QStringLiteral("SELECT e.obra FROM fichero f CROSS JOIN edicion e ON e.id = f.edicion "
-                                              "WHERE f.portada <> '' OR f.firma_externa <> 0 OR f.formato IN ('cbz', 'cbr')"));
+                                              "WHERE f.estado <> 'desaparecido' "
+                                              "AND (f.portada <> '' OR f.firma_externa <> 0 OR f.formato IN ('cbz', 'cbr'))"));
         break;
     case Maintenance::NoAuthor:
         unwanted << worksWhere(QStringLiteral("SELECT obra FROM obra_autor WHERE papel = 'autor'"));
@@ -207,8 +212,12 @@ QList<qint64> Store::searchIds(const QString &match, SortOrder order, const Sear
         wanted << probableDuplicates();
         break;
     case Maintenance::Corrected:
-        wanted << worksWhere(QStringLiteral("SELECT obra FROM correccion WHERE obra IS NOT NULL UNION ALL "
-                                            "SELECT e.obra FROM correccion c CROSS JOIN edicion e ON e.id = c.edicion"));
+        // De las ediciones, la que se enseña: lo corregido en otra no se ve, ni se puede volver atrás.
+        wanted << worksWhere(QStringLiteral(
+            "SELECT obra FROM correccion WHERE obra IS NOT NULL UNION ALL "
+            "SELECT e.obra FROM correccion c CROSS JOIN edicion e ON e.id = c.edicion WHERE e.id = "
+            "(SELECT f.edicion FROM edicion x JOIN fichero f ON f.edicion = x.id JOIN obra o ON o.id = x.obra "
+            "WHERE x.obra = e.obra ORDER BY (f.id IS o.principal) DESC, f.id LIMIT 1)"));
         break;
     case Maintenance::Grouped:
         wanted << worksWhere(QStringLiteral("SELECT obra FROM edicion GROUP BY obra HAVING count(*) > 1"));

@@ -4,6 +4,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QLocale>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -107,6 +108,20 @@ bool isFileCode(const QString &argument)
 {
     return argument == QLatin1String("%f") || argument == QLatin1String("%F") || argument == QLatin1String("%u")
         || argument == QLatin1String("%U");
+}
+
+// Lo que se ejecuta de verdad, detrás de «env» y de sus variables. Si lleva opciones, no se sabe cuál es.
+QString executableOf(const QStringList &exec)
+{
+    if (exec.first().section(QLatin1Char('/'), -1) != QLatin1String("env"))
+        return exec.first();
+    for (const QString &argument : exec.sliced(1)) {
+        if (argument.startsWith(QLatin1Char('-')))
+            break;
+        if (!argument.contains(QLatin1Char('=')))
+            return argument;
+    }
+    return exec.first();
 }
 
 } // namespace
@@ -233,8 +248,13 @@ void DesktopEntries::readList(const QString &file, Associations &defaults, bool 
             : group == QByteArrayView("Added Associations")                           ? &added_
             : user && group == QByteArrayView("Removed Associations")                 ? &removed_
                                                                                       : nullptr;
-        if (associations)
-            (*associations)[QString::fromUtf8(type)] += listOf(QString::fromUtf8(value));
+        if (!associations)
+            return;
+        QStringList ids = listOf(QString::fromUtf8(value));
+        // Las listas van de la que más manda a la que menos: lo que añade una no lo quita otra de después.
+        if (associations == &removed_)
+            ids.removeIf([&](const QString &id) { return added_.value(QString::fromUtf8(type)).contains(id); });
+        (*associations)[QString::fromUtf8(type)] += ids;
     });
 }
 
@@ -264,7 +284,7 @@ QList<Viewer> DesktopEntries::viewers(const QString &format) const
                        && !removed_.value(type).contains(it.key());
                });
         // Un lanzador puede sobrevivir a su programa.
-        if (!opens || QStandardPaths::findExecutable(entry.exec.first()).isEmpty())
+        if (!opens || QStandardPaths::findExecutable(executableOf(entry.exec)).isEmpty())
             continue;
         result.append({ it.key(), entry.name, entry.program, entry.categories,
             it.key() == userDefault         ? Viewer::Default::User
@@ -282,7 +302,9 @@ std::optional<Command> DesktopEntries::command(const QString &id, const QString 
     if (it == entries_.cend())
         return std::nullopt;
     QStringList exec = it->exec;
-    if (std::none_of(exec.cbegin(), exec.cend(), isFileCode))
+    // También puede ir dentro de otra cosa: «--file=%f».
+    static const QRegularExpression code(QStringLiteral("(?<!%)(?:%%)*%[fFuU]"));
+    if (std::none_of(exec.cbegin(), exec.cend(), [](const QString &argument) { return code.match(argument).hasMatch(); }))
         exec << QStringLiteral("%f");
 
     Command command;
@@ -309,13 +331,17 @@ std::optional<Command> DesktopEntries::command(const QString &id, const QString 
                     out += argument[i];
                     continue;
                 }
-                const QChar code = argument[++i];
-                if (code == QLatin1Char('%'))
-                    out += code;
-                else if (code == QLatin1Char('c'))
+                const QChar letter = argument[++i];
+                if (letter == QLatin1Char('%'))
+                    out += letter;
+                else if (letter == QLatin1Char('c'))
                     out += it->name;
-                else if (code == QLatin1Char('k'))
+                else if (letter == QLatin1Char('k'))
                     out += it->file;
+                else if (letter.toLower() == QLatin1Char('f'))
+                    out += path;
+                else if (letter.toLower() == QLatin1Char('u'))
+                    out += QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
                 // Los demás están retirados, y se quitan.
             }
             if (!out.isEmpty() || argument.isEmpty())

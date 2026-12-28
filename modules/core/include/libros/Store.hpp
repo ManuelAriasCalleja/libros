@@ -38,6 +38,7 @@ struct Collection {
     bool available = true;
     bool fullText = true;
     QString lastScan; // vacío si no se ha escaneado nunca
+    bool converted = false; // la de los libros convertidos: la única en la que el programa guarda algo
 };
 
 struct KnownFile {
@@ -98,6 +99,7 @@ struct Issue {
     bool external = false;    // lo gestiona otro programa (Calibre)
     bool removable = false;   // el problema es del libro, y el fichero está a mano
     bool recoverable = true;  // donde está hay papelera; lo dice `Cleanup`
+    FileStamp stamp;
 };
 
 // Dónde está un fichero y de dónde sale su portada.
@@ -117,6 +119,13 @@ struct WorkFile {
     QString path; // absoluta
     QString format;
     bool readable = true; // falso si tiene algún problema
+};
+
+// Un libro y el EPUB que se ha sacado de él.
+struct ConvertedCopy {
+    qint64 workId = 0; // el original
+    QString file; // absoluta
+    bool known = true; // está apuntado que es suyo; si no, solo se sabe por el nombre
 };
 
 struct FileView {
@@ -293,6 +302,10 @@ public:
     // Colecciones. Añadir o mover una que se solape con otra, o que contenga el catálogo,
     // es un error: una carpeta no puede estar en dos colecciones.
     Collection addCollection(const QString &name, const QString &root);
+    // La de los libros convertidos que hay en esa carpeta; si todavía no lo es, la añade.
+    Collection convertedCollection(const QString &root);
+    // ¿Podría ser una colección? No, si se solapa con otra o tiene dentro el catálogo. Puede no existir todavía.
+    bool isFreeRoot(const QString &real);
     QList<Collection> collections();
     std::optional<Collection> collection(qint64 id);
     void setCollectionRoot(qint64 id, const QString &root);
@@ -336,10 +349,14 @@ public:
     // Las obras que cumplen, en orden. Después se piden los datos de las que hagan falta.
     QList<qint64> searchIds(const QString &match, SortOrder order, const SearchFilter &filter = {});
     QList<SearchRow> rows(const QList<qint64> &workIds);
+    // Con qué número y qué nombre está ahora: puede haberse unido a otro, o haber cambiado de nombre.
+    NamedRef currentAuthor(const NamedRef &author);
     Facets facets();
     std::optional<FileLocation> fileLocation(qint64 fileId);
     // Sin los desaparecidos.
     QList<WorkFile> workFiles(qint64 workId);
+    // Los autores como en `SearchRow::authors`, pero como se ordenan: «Ferrán, Julio & Nadal, Eva».
+    QString authorSort(qint64 workId);
     qint64 countMatches(const QString &match);
     std::optional<BookView> book(qint64 workId, BookDetail detail = BookDetail::Full);
     QList<QList<FileView>> exactDuplicates();
@@ -355,7 +372,23 @@ public:
 
     // Agrupación (M-6).
     QList<DuplicateGroup> duplicateGroups();
-    int groupWorks(const QList<QList<qint64>> &groups);
+    // De cada grupo quedan los datos del mejor descrito; o, con `keepFirst`, los del primero, salvo que lo corregido
+    // esté en otro.
+    int groupWorks(const QList<QList<qint64>> &groups, bool keepFirst = false);
+    // Los grupos que juntan cada original con su copia, para lo anterior. Sin las que no están en el catálogo, las que ya
+    // son parte de otro libro y las que el usuario ha dicho que no son el mismo.
+    QList<QList<qint64>> joinableCopies(const QList<ConvertedCopy> &copies);
+    bool isCatalogued(const QString &file);
+    // De quién es cada convertido: el nombre no lo dice, que dos libros pueden llamarse igual. `file` es su ruta, y
+    // `source` la del original.
+    void addConversion(const QString &file, const QString &source);
+    // Los nombres (`pathKey`) de los que hay apuntados en la carpeta; con `workId`, solo los de ese libro.
+    QStringList conversions(const QString &folder, qint64 workId = 0);
+    // El libro al que iría a parar un fichero que apareciera ahí, porque ya hubo uno; 0 si a ninguno.
+    qint64 workAt(const QString &path);
+    // ¿Podría ser de otro libro el convertido que hay ahí, del que no hay nada apuntado?
+    bool mayBelongToAnother(const QString &file, qint64 workId);
+    bool hasFiles(qint64 collectionId); // sin los desaparecidos
     int splitWork(qint64 workId);
     int rejectGroups(const QList<QList<qint64>> &groups);
 
@@ -369,6 +402,11 @@ public:
     int discardFiles(const QList<Discarded> &files);
     // Los que se quitaron en una operación del historial, y los que hay que volver a quitar para rehacer otra.
     QList<DiscardedFile> discardedIn(qint64 changeId);
+    // Mientras se quitan, uno a uno: si el programa muere a mitad, se sabe qué se quitó y dónde está. Lo olvidan
+    // `discardFiles`, al apuntarlos todos, y `forgetPending`.
+    void addPending(const Discarded &file);
+    QList<Discarded> pendingDiscards();
+    void forgetPending(const QList<qint64> &files);
     QList<Discard> discardsToRedo(qint64 undoneId);
 
     // Autores (M-5).
@@ -382,6 +420,9 @@ public:
     // Con `id`, solo si la última sigue siendo esa. `restored`: si lo que se deshace es haber quitado
     // ficheros, los que han vuelto a su sitio.
     std::optional<Change> undo(qint64 id = 0, const QSet<qint64> &restored = {});
+    // Lo mismo, de una limpieza: `bringBack` devuelve los ficheros a su sitio y dice cuáles, sin que entretanto pueda
+    // apuntarse otra cosa. Si lo último no es esa, no se le llama.
+    std::optional<Change> undoDiscard(qint64 id, const std::function<QSet<qint64>()> &bringBack);
     // Rehacer lo deshecho, hasta que se haga otra cosa. Nada, si ya no hay nada que cambiar. `discarded`: si
     // es quitar ficheros, los que se han vuelto a quitar.
     std::optional<Change> lastUndone();
@@ -449,10 +490,11 @@ private:
     bool areDistinct(qint64 a, qint64 b);
     qint64 markDistinct(const QList<qint64> &works, QJsonArray &pairs);
     // Junta las obras de cada grupo en una. Devuelve lo que hace falta para separarlas, y el título de la última.
-    QJsonArray joinWorks(const QList<QList<qint64>> &groups, QString &name);
+    QJsonArray joinWorks(const QList<QList<qint64>> &groups, QString &name, bool keepFirst = false);
     void afterLosingEditions(qint64 workId);
-    void updateDateSort(qint64 workId);
+    void updateSorts(qint64 workId);
     void refreshAuthorSorts();
+    void refreshTitleSorts();
     void updateAuthorSort(qint64 workId);
     void reindexAuthorWorks(qint64 authorId);
     // `request`: lo que se pidió, para poder rehacerlo.
@@ -473,6 +515,7 @@ private:
     std::shared_ptr<const WorkSet> probableDuplicates();
 
     QList<qint64> likelyDuplicatesOf(qint64 workId);
+    std::optional<KnownFile> fileAt(const QString &path);
     KnownFile knownFileFrom(QSqlQuery &query);
     static FileLocation locationFrom(const QSqlQuery &query, int first);
 

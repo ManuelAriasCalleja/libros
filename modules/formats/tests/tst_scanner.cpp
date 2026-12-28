@@ -24,6 +24,10 @@
 #include <memory>
 #include <thread>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
 using namespace libros;
 using namespace libros::test;
 
@@ -1292,7 +1296,41 @@ private slots:
     }
 #endif
 
+    // Más adentro de lo que se mira no se sabe qué hay: no es lo mismo que no haber nada.
+    void tooDeepIsNotEmpty()
+    {
 #ifdef Q_OS_WIN
+        QSKIP("La ruta no cabe en Windows.");
+#endif
+        Fixture f;
+        const QString deep = QStringLiteral("a") + QStringLiteral("/x").repeated(101);
+        f.write(deep + QStringLiteral("/uno.epub"), epub(QStringLiteral("Uno")));
+        f.write(QStringLiteral("a/y/dos.epub"), epub(QStringLiteral("Dos")));
+        const WalkResult walk = walkCollection(f.path(QStringLiteral("a")), [](const QString &) { return FileKind::Book; });
+        QCOMPARE(walk.files.size(), 1);
+        QCOMPARE(walk.unreadableDirs, QStringList { deep.mid(2) });
+    }
+
+#ifdef Q_OS_WIN
+    // Las carpetas acabadas en punto, que Windows no sabe abrir por su nombre: sus libros no han desaparecido.
+    void foldersEndingInADot()
+    {
+        Fixture f;
+        f.write(QStringLiteral("a/uno.epub"), epub(QStringLiteral("Uno")));
+        const QString folder = QStringLiteral("\\\\?\\") + QDir::toNativeSeparators(f.path(QStringLiteral("a/Nadal, E.")));
+        QVERIFY(CreateDirectoryW(reinterpret_cast<const wchar_t *>(folder.utf16()), nullptr));
+        const HANDLE file = CreateFileW(reinterpret_cast<const wchar_t *>((folder + QStringLiteral("\\El faro.epub")).utf16()),
+            GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(file != INVALID_HANDLE_VALUE);
+        CloseHandle(file);
+        const WalkResult walk = walkCollection(f.path(QStringLiteral("a")), [](const QString &) { return FileKind::Book; });
+        DeleteFileW(reinterpret_cast<const wchar_t *>((folder + QStringLiteral("\\El faro.epub")).utf16()));
+        RemoveDirectoryW(reinterpret_cast<const wchar_t *>(folder.utf16()));
+        const bool seen = walk.files.size() == 2;
+        const bool said = !walk.unreadableFiles.isEmpty() || !walk.unreadableDirs.isEmpty();
+        QVERIFY(seen || said);
+    }
+
     // Una unidad entera, como un USB: su raíz ya termina en barra.
     void aWholeDriveIsWalked()
     {

@@ -7,16 +7,21 @@ add_library(libros_core STATIC
     src/CatalogFile.cpp
     src/CatalogFile.hpp
     src/Cleanup.cpp
+    src/Convert.cpp
+    src/Converter.cpp
     src/DeviceCopy.cpp
     src/Devices.cpp
     src/DirectoryWalker.cpp
     src/Errors.cpp
     src/Export.cpp
+    src/FileContents.cpp
     src/FileNames.cpp
     src/Folder.cpp
     src/Folder.hpp
     src/FormatReader.cpp
     src/Hash.cpp
+    src/Inside.cpp
+    src/Inside.hpp
     src/Library.cpp
     include/libros/Library.hpp
     src/Memory.cpp

@@ -14,8 +14,12 @@ add_library(libros_gui STATIC
     src/BookModel.hpp
     src/BookPanel.cpp
     src/BookPanel.hpp
+    src/CalibreHelp.cpp
+    src/CalibreHelp.hpp
     src/CleanupDialog.cpp
     src/CleanupDialog.hpp
+    src/ConvertDialog.cpp
+    src/ConvertDialog.hpp
     src/CopyDialog.cpp
     src/CopyDialog.hpp
     src/CoverDelegate.cpp
@@ -94,7 +98,7 @@ set_target_properties(libros PROPERTIES WIN32_EXECUTABLE TRUE)
 qt_add_translations(libros TS_FILES translations/libros_en.ts translations/libros_es.ts
         translations/libros_de.ts translations/libros_fr.ts translations/libros_it.ts translations/libros_pt.ts
     SOURCES
-        src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CleanupDialog.cpp src/CopyDialog.cpp
+        src/AuthorsDialog.cpp src/BackupsDialog.cpp src/BookModel.cpp src/BookPanel.cpp src/CalibreHelp.cpp src/CleanupDialog.cpp src/ConvertDialog.cpp src/CopyDialog.cpp
         src/CoverDelegate.cpp src/DuplicatesDialog.cpp
         src/EditDialog.cpp src/FilterPanel.cpp src/IssuesDialog.cpp
         src/LanguageNames.cpp src/MainWindow.cpp src/PreferencesDialog.cpp src/RemovalDialog.cpp src/ScanBar.cpp src/Session.cpp src/Viewers.cpp src/main.cpp
