@@ -18,6 +18,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 if ! tail -n +@LINEA@ "$0" | tar -C "$work" -xzf - 2> /dev/null; then
+    if tail -n +@LINEA@ "$0" | gzip -t 2> /dev/null; then
+        t "No se ha podido preparar la instalación. Comprueba que queda sitio en el disco, en «$(dirname "$work")». No se ha tocado nada." \
+            "The installation could not be prepared. Check that there is free disk space in “$(dirname "$work")”. Nothing has been changed." >&2
+        exit 1
+    fi
     t "El instalador está estropeado o no se ha descargado entero. No se ha tocado nada." \
         "The installer is damaged or was not fully downloaded. Nothing has been changed." >&2
     exit 1

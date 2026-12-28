@@ -9,6 +9,10 @@ here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 from=$(dirname "$here")
 . "$here/idioma.sh"
 dest=$HOME/.local/opt/libros
+# Si quien lo usa la ha pasado a otro disco y ha dejado un enlace, se trabaja allí.
+if [ -L "$dest" ] && [ -d "$dest" ]; then dest=$(readlink -f "$dest"); fi
+# Lo que se está preparando. Con un nombre que no se le ponga a otra cosa: «libros.backup» puede ser de alguien.
+draft=$(dirname "$dest")/.libros-instalando
 # Solo se sustituye o se borra una carpeta que haya puesto este programa; y, de ella, lo que puso: la
 # marca lleva la lista. Lo que alguien haya guardado dentro no es suyo.
 mark=.puesto-por-el-instalador
@@ -61,15 +65,33 @@ remove_installed() {
     find "$1" -depth -type d -empty -delete
 }
 
+# Quita lo que se instaló antes, ya apartado; lo que no puso el instalador vuelve a su sitio.
+retire() {
+    local old=$1 file
+    if [ -e "$old/$mark" ]; then remove_installed "$old"; fi
+    if [ ! -e "$old" ]; then return 0; fi
+    contents "$old" | while IFS= read -r -d '' file; do
+        mkdir -p "$dest/$(dirname "$file")" 2> /dev/null && mv -n "$old/$file" "$dest/$file" || true
+    done
+    find "$old" -depth -type d -empty -delete
+    if [ -e "$old" ]; then say info "$(t "En «$old» quedan ficheros que no son de Libros y no han cabido en su sitio." \
+        "Some files that do not belong to Libros could not be put back in their place. They are in “$old”.")"; fi
+}
+
 # Si una vez se quedó a medias, se deja como estaba antes de empezar.
 recover() {
     local left
-    for left in "$dest".??????.anterior; do
-        if [ ! -e "$left/$mark" ]; then continue; fi
-        if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then mv -T "$left" "$dest"; else remove_installed "$left"; fi
+    # Con el nombre de ahora y con el de las versiones de antes. Sin la marca, se cortó después de quitar lo instalado.
+    for left in "$draft".??????.anterior "$dest".??????.anterior; do
+        if [ ! -d "$left" ] || [ -L "$left" ]; then continue; fi
+        if [ -e "$dest" ] || [ -L "$dest" ]; then
+            if [ -e "$dest/$mark" ]; then retire "$left"; fi
+        elif [ -e "$left/$mark" ]; then
+            mv -T "$left" "$dest"
+        fi
     done
     # Lo que se estaba preparando, si ya no hay nadie preparándolo.
-    find "$(dirname "$dest")" -mindepth 1 -maxdepth 1 -type d -name "$(basename "$dest").??????" -mmin +60 2> /dev/null |
+    find "$(dirname "$draft")" -mindepth 1 -maxdepth 1 -type d -name "$(basename "$draft").??????" -mmin +60 2> /dev/null |
         while IFS= read -r left; do if [ -e "$left/$mark" ]; then rm -rf "$left"; fi; done || true
 }
 
@@ -106,7 +128,7 @@ if is_running; then fail "$(t "Libros está abierto. Ciérralo y vuelve a intent
 
 # Se prepara al lado y se cambia de golpe: si algo falla, se queda lo que había.
 mkdir -p "$(dirname "$dest")"
-new=$(mktemp -d "$dest.XXXXXX")
+new=$(mktemp -d "$draft.XXXXXX")
 : > "$new/$mark"
 cp -R -P --preserve=mode,timestamps "$from/." "$new/"
 chmod 755 "$new"
@@ -127,18 +149,7 @@ if ! mv -T "$new" "$dest"; then
     fail "$(t "No se ha podido terminar. Se queda lo que había." "The installation could not be completed. The previous version has been kept.")"
 fi
 new=
-if [ -n "$old" ]; then
-    remove_installed "$old"
-    # Lo que no puso el instalador vuelve a su sitio.
-    if [ -e "$old" ]; then
-        contents "$old" | while IFS= read -r -d '' file; do
-            mkdir -p "$dest/$(dirname "$file")" 2> /dev/null && mv -n "$old/$file" "$dest/$file" || true
-        done
-        find "$old" -depth -type d -empty -delete
-        if [ -e "$old" ]; then say info "$(t "En «$old» quedan ficheros que no son de Libros y no han cabido en su sitio." \
-            "Some files that do not belong to Libros could not be put back in their place. They are in “$old”.")"; fi
-    fi
-fi
+if [ -n "$old" ]; then retire "$old"; fi
 result=$("$dest/share/poner-en-el-menu.sh" --escritorio)
 say info "$(t "Libros se ha instalado." "Libros has been installed.")
 $result"

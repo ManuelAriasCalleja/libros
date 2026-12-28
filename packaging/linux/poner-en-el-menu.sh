@@ -35,10 +35,13 @@ desktop_folder() {
 # ¿Hay ahí un lanzador que no es de este programa?
 is_foreign() { [ -e "$1" ] && ! grep -qx 'StartupWMClass=libros' "$1"; }
 
-is_ours() { [ -f "$1" ] && grep -qxF -- "$exec_line" "$1"; }
+# Abre este programa, aunque alguien le haya añadido algo a la orden.
+is_ours() { [ -f "$1" ] && grep '^Exec=' "$1" | grep -F -- "$quoted" > /dev/null; }
 
 write_launcher() {
     local line new
+    # Si lo han cambiado a mano y sigue abriendo este programa, se queda como está.
+    if is_ours "$1" && ! grep -qxF -- "$exec_line" "$1"; then return 0; fi
     # A un fichero nuevo: si el que hay es un enlace, se sustituye el enlace y no a lo que apunta.
     new=$(mktemp "$1.XXXXXX")
     while IFS= read -r line; do
@@ -47,9 +50,11 @@ write_launcher() {
         Icon=*) printf '%s\n' "$icon_line" ;;
         *) printf '%s\n' "$line" ;;
         esac
-    done < "$here/libros.desktop" > "$new"
-    chmod 755 "$new"
-    mv -f "$new" "$1"
+    done < "$here/libros.desktop" > "$new" && chmod 755 "$new" && mv -f "$new" "$1" && return 0
+    rm -f "$new"
+    t "No se ha podido escribir en «$(dirname "$1")». Comprueba que queda sitio en el disco." \
+        "Could not write to “$(dirname "$1")”. Check that there is free disk space." >&2
+    exit 1
 }
 
 # Cada escritorio decide a su manera si se fía de un icono que abre un programa; además de que sea

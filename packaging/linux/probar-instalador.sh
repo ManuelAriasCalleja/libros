@@ -28,7 +28,7 @@ refuses() { # <texto que tiene que decir> [opciones]
     grep -qF "$text" "$work/salida" || { cat "$work/salida"; die "no dice «$text»"; }
 }
 no_leftovers() {
-    if find "$HOME/.local/opt" -maxdepth 1 -name 'libros.*' 2> /dev/null | grep .; then die "ha dejado restos"; fi
+    if find "$HOME/.local/opt" -maxdepth 1 \( -name 'libros.??????*' -o -name '.libros-*' \) 2> /dev/null | grep .; then die "ha dejado restos"; fi
 }
 
 mkdir -p "$HOME/Mi escritorio" "$HOME/.config" "$work/mis libros"
@@ -50,7 +50,8 @@ no_leftovers
 # Funciona, y el catálogo está donde lo guarda el programa.
 "$dest/bin/libros-cli" coleccion añadir "$work/mis libros" Prueba > /dev/null
 [ -s "$catalog" ] || die "el catálogo no está donde se esperaba"
-"$dest/bin/libros-cli" buscar faro | grep -q 'El faro' || die "no encuentra el libro"
+# Sin «-q»: con él, grep deja de leer en cuanto lo encuentra, y al programa se le corta la salida.
+"$dest/bin/libros-cli" buscar faro | grep 'El faro' > /dev/null || die "no encuentra el libro"
 before=$(sha256sum "$catalog" "$work/mis libros"/*)
 same() { [ "$before" = "$(sha256sum "$catalog" "$work/mis libros"/*)" ] || die "ha tocado el catálogo o los libros: $1"; }
 
@@ -73,6 +74,40 @@ refuses "Se usa:" --otra
 install || { cat "$work/salida"; die "no instala tras quedarse a medias"; }
 [ -s "$dest/mis cosas/nota 1.txt" ] || die "quedarse a medias ha perdido algo"
 no_leftovers
+
+# Si se cortó después de poner lo nuevo, lo que alguien había guardado vuelve a su sitio.
+old=$HOME/.local/opt/.libros-instalando.abc123.anterior
+mkdir -p "$old/mis cosas"
+echo mío > "$old/mis cosas/nota 2.txt"
+install || { cat "$work/salida"; die "no instala tras cortarse al final"; }
+[ -s "$dest/mis cosas/nota 2.txt" ] || die "cortarse al final deja escondido lo que alguien había guardado"
+no_leftovers
+
+# Una copia hecha por el usuario no es del instalador, aunque lleve su marca.
+cp -a "$dest" "$dest.backup"
+echo mío > "$dest.backup/recuerdo.txt"
+touch -d '2 hours ago' "$dest.backup"
+install || { cat "$work/salida"; die "no actualiza con una copia al lado"; }
+[ -s "$dest.backup/recuerdo.txt" ] && [ -x "$dest.backup/bin/libros" ] || die "ha tocado la copia del usuario"
+rm -r "$dest.backup"
+
+# Llevado a otro disco, con un enlace en su sitio: se actualiza allí.
+mkdir "$work/otro disco"
+mv "$dest" "$work/otro disco/libros"
+ln -s "$work/otro disco/libros" "$dest"
+install || { cat "$work/salida"; die "no actualiza a través de un enlace"; }
+[ -L "$dest" ] && [ -x "$work/otro disco/libros/bin/libros" ] || die "ha sustituido el enlace"
+[ -s "$work/otro disco/libros/mis cosas/nota 1.txt" ] || die "ha perdido algo al otro lado del enlace"
+if grep -qF 'quedan ficheros' "$work/salida"; then die "avisa de ficheros que no hay"; fi
+rm "$dest"
+mv "$work/otro disco/libros" "$dest"
+install || die "no actualiza al volver a su sitio"
+no_leftovers
+
+# Lo que alguien ha añadido a la orden del menú se respeta al actualizar, y se quita con él.
+sed -i 's|^Exec=.*|& --catalogo "/media/eva/c.sqlite"|' "$menu"
+install || { cat "$work/salida"; die "no actualiza con el menú cambiado"; }
+grep -q '^Exec=.*c.sqlite' "$menu" || die "ha pisado lo que alguien cambió en el menú"
 
 # Con el programa abierto, ni actualizar ni desinstalar.
 QT_QPA_PLATFORM=offscreen "$dest/bin/libros" --catalogo "$work/otro/c.sqlite" --cache "$work/cache" --ajustes "$work/a.ini" > /dev/null 2>&1 &
@@ -103,7 +138,8 @@ refuses "Se usa:" --otra
 "$dest/desinstalar.sh" > "$work/salida" 2>&1 || { cat "$work/salida"; die "no desinstala"; }
 [ ! -e "$menu" ] && [ ! -e "$icon" ] || die "desinstalar deja los iconos"
 [ "$(find "$dest" -type f | sort)" = "$dest/bin/otra nota.txt
-$dest/mis cosas/nota 1.txt" ] || die "desinstalar no quita lo suyo, o quita lo que no lo es"
+$dest/mis cosas/nota 1.txt
+$dest/mis cosas/nota 2.txt" ] || die "desinstalar no quita lo suyo, o quita lo que no lo es"
 grep -qF 'que no son de Libros' "$work/salida" || die "no dice que quedan cosas"
 rm -r "$dest"
 [ -e "$HOME/Mi escritorio/notas.txt" ] || die "ha borrado algo del escritorio"
